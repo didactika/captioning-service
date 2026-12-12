@@ -158,4 +158,5 @@ PowerShell.
 - [User manual](docs/manual/README.md)
 - [OpenAPI](docs/api/openapi.yaml) and [AsyncAPI](docs/api/asyncapi.yaml)
 - [Architecture and decisions](docs/rup/README.md)
+- [Performance](docs/performance.md): the whole chain measured with the other services.
 - [Changelog](CHANGELOG.md)

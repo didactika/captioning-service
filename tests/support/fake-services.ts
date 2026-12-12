@@ -148,6 +148,9 @@ export class FakeServices {
                 if (method === "GET") return existing ? send(200, { kind: "caption", key: attachment[1], origin: existing.origin }, { etag: existing.etag }) : send(404, { code: "not_found" });
 
                 if (method === "PUT") {
+                    const unknown = Object.keys(body ?? {}).filter((key) => !["label", "language", "origin", "media_type", "content", "encoding"].includes(key));
+
+                    if (unknown.length > 0) return send(400, { code: "invalid_request", detail: `Unrecognized key: ${unknown.join(", ")}` });
                     if (headers["if-none-match"] === "*" && existing) return send(412, { code: "precondition_failed" });
                     if (headers["if-match"] && headers["if-match"] !== existing?.etag) return send(412, { code: "precondition_failed" });
 

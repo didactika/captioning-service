@@ -32,7 +32,7 @@ export interface AttachmentRecord {
 /** What is written as an attachment. */
 export interface AttachmentWrite {
     readonly label: string;
-    readonly languages: string[];
+    readonly language: string;
     readonly origin: "generated";
     readonly media_type: string;
     readonly content: string;

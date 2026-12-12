@@ -67,7 +67,7 @@ export class TrackPublicationRunner implements ProcessRunner {
             if (!kept) {
                 await this.files.putAttachment(captioning.fileUuid, "caption", key, {
                     label: TrackNaming.label(language, this.labelSuffix),
-                    languages: [language],
+                    language,
                     origin: "generated",
                     media_type: "text/vtt",
                     content: track.content,
