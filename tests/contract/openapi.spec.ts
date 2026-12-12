@@ -1,0 +1,73 @@
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { OpenApiContract, type RecordedAnswer } from "../support/contract";
+import { createTestApplication, resetDatabase, writeKeys, type TestKey } from "../support/test-application";
+
+describe("the OpenAPI contract", () => {
+    const contract = new OpenApiContract();
+    const answers: RecordedAnswer[] = [];
+    let app: NestFastifyApplication;
+    let admin: TestKey;
+    let reader: TestKey;
+    let stranger: TestKey;
+
+    beforeAll(async () => {
+        const keys = await writeKeys([{ id: "admin" }, { id: "reader", scopes: ["captionings:read"] }, { id: "stranger", scopes: ["captionings:read", "captionings:write"] }]);
+
+        admin = keys.admin!;
+        reader = keys.reader!;
+        stranger = keys.stranger!;
+        app = await createTestApplication();
+        await resetDatabase(app);
+    });
+
+    afterAll(async () => {
+        await app.close();
+    });
+
+    const call = async (method: "GET" | "POST" | "DELETE", url: string, route: string, key: TestKey | null, body?: unknown): Promise<RecordedAnswer> => {
+        const response = await app.inject({ method, url, headers: { ...(key ? key.header : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) }, payload: body === undefined ? undefined : JSON.stringify(body) });
+        const contentType = String(response.headers["content-type"] ?? "");
+        const answer = { method, route, status: response.statusCode, contentType, body: contentType.includes("json") && response.body ? JSON.parse(response.body) : response.body };
+
+        answers.push(answer);
+
+        return answer;
+    };
+
+    it("answers every operation as the contract describes", async () => {
+        const list = "/v1/captionings";
+        const one = "/v1/captionings/{uuid}";
+        const body = { request: { uuid: "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", reference: "course-2026/unit-01" }, file: { uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, target_languages: ["en"] };
+
+        await call("GET", "/health/live", "/health/live", null);
+        await call("GET", "/health/ready", "/health/ready", null);
+        await call("GET", list, list, null);
+        await call("POST", list, list, reader, body);
+        await call("POST", list, list, admin, { file: {} });
+        await call("POST", list, list, admin, { file: body.file, target_languages: Array.from({ length: 21 }, (_, index) => `x${String.fromCharCode(97 + index)}`) });
+
+        const created = await call("POST", list, list, admin, body);
+        const uuid = (created.body as { uuid: string }).uuid;
+
+        await call("POST", list, list, admin, body);
+        await call("POST", list, list, stranger, body);
+        await call("GET", `${list}?limit=10&status=waiting&reference=course-2026%2Funit-01&file_uuid=${body.file.uuid}`, list, admin);
+        await call("GET", `/v1/captionings/${uuid}`, one, reader);
+        await call("GET", "/v1/captionings/00000000-0000-4000-8000-000000000000", one, admin);
+        await call("DELETE", `/v1/captionings/${uuid}`, one, admin);
+        await call("DELETE", "/v1/captionings/00000000-0000-4000-8000-000000000000", one, admin);
+        await call("GET", "/v1/operations/queue", "/v1/operations/queue", admin);
+        await call("GET", "/v1/operations/metrics", "/v1/operations/metrics", admin);
+
+        expect(answers.flatMap((answer) => contract.check(answer))).toEqual([]);
+    });
+
+    it("has every route of the service and no route the service lacks", () => {
+        const served = new Set(answers.map((answer) => `${answer.method} ${answer.route}`));
+        const declared = contract.operations();
+
+        expect(declared.filter((operation) => !served.has(operation))).toEqual([]);
+        expect([...served].filter((operation) => !declared.includes(operation))).toEqual([]);
+    });
+});

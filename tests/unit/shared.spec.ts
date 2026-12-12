@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import EnvironmentValidator from "../../src/config/environment.validator";
+import { ExtensionModules } from "../../src/modules/extensions/extension-modules";
+import { AddressGuard } from "../../src/shared/utils/address-guard";
+import CursorUtils from "../../src/shared/utils/cursor.utils";
+import RetryBackoffUtils from "../../src/shared/utils/retry-backoff.utils";
+import { Semaphore } from "../../src/shared/utils/semaphore";
+
+describe("the address guard", () => {
+    const guard = new AddressGuard([], false);
+
+    it("refuses private, loopback and link-local addresses and non-HTTPS ones", async () => {
+        for (const address of ["https://127.0.0.1/a", "https://10.0.0.5/a", "https://169.254.169.254/latest", "https://[::1]/a", "https://192.168.1.1/a", "http://media.example.org/a", "https://user:pass@media.example.org/a"]) {
+            await expect(guard.check(address)).rejects.toMatchObject({ status: 422 });
+        }
+    });
+
+    it("tells private addresses from public ones", () => {
+        expect(AddressGuard.isPrivate("172.16.0.1")).toBe(true);
+        expect(AddressGuard.isPrivate("100.64.0.1")).toBe(true);
+        expect(AddressGuard.isPrivate("::ffff:10.0.0.1")).toBe(true);
+        expect(AddressGuard.isPrivate("fd00::1")).toBe(true);
+        expect(AddressGuard.isPrivate("93.184.216.34")).toBe(false);
+    });
+
+    it("keeps to the allowed hosts when there is a list", async () => {
+        await expect(new AddressGuard(["media.example.org"], true).check("https://other.example.org/a")).rejects.toMatchObject({ code: "address_host_not_allowed" });
+        await expect(new AddressGuard(["media.example.org"], true).check("https://media.example.org/a")).resolves.toBeInstanceOf(URL);
+    });
+});
+
+describe("the environment", () => {
+    const base = { DATABASE_URL: "postgresql://u:p@db.example.org:5432/service", PUBLIC_BASE_URL: "https://service.example.org" };
+
+    it("gives defaults and turns lists and flags into values", () => {
+        const values = EnvironmentValidator.validate("api", { ...base, AUTH_KEYS_FILE: "/run/secrets/keys.json", CORS_ORIGINS: "https://a.example.org, https://b.example.org", EVENTS_ENABLED: "false" });
+
+        expect(values).toMatchObject({ APP_PORT: 3000, EVENT_NAMESPACE: "captioning", EVENTS_ENABLED: false, CORS_ORIGINS: ["https://a.example.org", "https://b.example.org"] });
+    });
+
+    it("fails at once, listing every problem, when it is not usable", () => {
+        expect(() => EnvironmentValidator.validate("api", { DATABASE_URL: "mysql://x", PUBLIC_BASE_URL: "nope" })).toThrow(/DATABASE_URL[\s\S]*PUBLIC_BASE_URL/);
+        expect(() => EnvironmentValidator.validate("api", base)).toThrow("set AUTH_KEYS_FILE, AUTH_JWT_ISSUER or both");
+        expect(() => EnvironmentValidator.validate("api", { ...base, AUTH_JWT_ISSUER: "https://issuer.example.org" })).toThrow("AUTH_JWT_AUDIENCE is required");
+        expect(() => EnvironmentValidator.validate("api", { ...base, AUTH_KEYS_FILE: "/k", EVENT_NAMESPACE: "Bad Namespace" })).toThrow("EVENT_NAMESPACE");
+    });
+
+    it("asks each runtime only for what it uses", () => {
+        expect(EnvironmentValidator.validate("publisher", { DATABASE_URL: base.DATABASE_URL, RABBITMQ_URL: "amqps://u:p@broker.example.org/vhost" })).toMatchObject({ EVENT_EXCHANGE: "events" });
+        expect(() => EnvironmentValidator.validate("publisher", { DATABASE_URL: base.DATABASE_URL })).toThrow("RABBITMQ_URL");
+        expect(EnvironmentValidator.validate("worker", { DATABASE_URL: base.DATABASE_URL, FILE_MANAGER_URL: "https://files.example.org" })).toMatchObject({ WORKER_CONCURRENCY: 8, SERVICES_TRANSPORT: "bus" });
+        expect(() => EnvironmentValidator.validate("worker", { DATABASE_URL: base.DATABASE_URL })).toThrow("FILE_MANAGER_URL");
+        expect(EnvironmentValidator.validate("keys", {})).toMatchObject({ SERVICE_NAME: "captioning-service" });
+    });
+});
+
+describe("small utilities", () => {
+    it("writes and reads cursors and refuses foreign ones", () => {
+        const cursor = CursorUtils.encode({ created_at: "2026-12-11T09:00:00.000Z", uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" });
+
+        expect(CursorUtils.decode(cursor, ["created_at", "uuid"])).toEqual({ created_at: "2026-12-11T09:00:00.000Z", uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" });
+        expect(() => CursorUtils.decode("bm90IGpzb24", ["created_at"])).toThrow();
+    });
+
+    it("waits longer after each failed attempt, up to a ceiling", () => {
+        for (let attempt = 1; attempt <= 12; attempt++) {
+            expect(RetryBackoffUtils.delayMs(attempt)).toBeLessThan(15 * 60 * 1000);
+        }
+
+        const from = new Date("2026-12-11T09:00:00.000Z");
+
+        expect(RetryBackoffUtils.nextAttemptAt(1, from).getTime()).toBeGreaterThanOrEqual(from.getTime());
+    });
+
+    it("never runs more tasks at once than its limit and keeps the order of results", async () => {
+        let running = 0;
+        let peak = 0;
+        const results = await Semaphore.map([5, 1, 4, 2, 3], 2, async (value) => {
+            running++;
+            peak = Math.max(peak, running);
+            await new Promise((resolve) => setTimeout(resolve, value * 5));
+            running--;
+
+            return value * 10;
+        });
+
+        expect(results).toEqual([50, 10, 40, 20, 30]);
+        expect(peak).toBe(2);
+    });
+
+    it("loads no extension unless named, and refuses unknown ones", () => {
+        expect(ExtensionModules.load([])).toEqual([]);
+        expect(() => ExtensionModules.load(["missing-extension"])).toThrow("there is no extension called missing-extension");
+        expect(() => ExtensionModules.load(["../escape"])).toThrow("not a valid module name");
+    });
+});

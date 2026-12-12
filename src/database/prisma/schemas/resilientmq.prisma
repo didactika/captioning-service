@@ -1,0 +1,82 @@
+/// Inbox, outbox and metric storage owned by @resilientmq/prisma-connector.
+///
+/// These models are the connector's contract, not this service's: their shape
+/// is what its atomic claims, leases and fencing tokens read and write, so a
+/// field added or renamed here is a store the library can no longer drive.
+/// Regenerate them with `npx resilientmq-prisma schema print --provider
+/// postgresql --metrics` rather than editing them by hand.
+model ResilientMqInboxEvent {
+  id             String    @id @default(cuid())
+  namespace      String
+  serviceId      String
+  messageId      String
+  type           String?
+  payloadJson    Json      @db.JsonB
+  routingKey     String?
+  propertiesJson Json?     @db.JsonB
+  status         String
+  attempt        Int       @default(0)
+  instanceId     String?
+  fencingToken   String?
+  leaseExpiresAt DateTime?
+  lastAttemptAt  DateTime?
+  completedAt    DateTime?
+  errorName      String?
+  errorMessage   String?
+  errorStack     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([namespace, serviceId, messageId])
+  @@index([namespace, status, leaseExpiresAt])
+  @@map("inbox_events")
+  @@schema("resilientmq")
+}
+
+model ResilientMqOutboxEvent {
+  id             String    @id @default(cuid())
+  namespace      String
+  messageId      String
+  type           String?
+  payloadJson    Json      @db.JsonB
+  routingKey     String?
+  propertiesJson Json?     @db.JsonB
+  status         String
+  attempt        Int       @default(0)
+  serviceId      String?
+  instanceId     String?
+  fencingToken   String?
+  leaseExpiresAt DateTime?
+  nextAttemptAt  DateTime?
+  lastAttemptAt  DateTime?
+  publishedAt    DateTime?
+  errorName      String?
+  errorMessage   String?
+  errorStack     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([namespace, messageId])
+  @@index([namespace, status, nextAttemptAt, leaseExpiresAt])
+  @@map("outbox_events")
+  @@schema("resilientmq")
+}
+
+model ResilientMqMetricEvent {
+  id         String   @id @default(cuid())
+  namespace  String
+  name       String
+  timestamp  DateTime
+  messageId  String?
+  serviceId  String?
+  instanceId String?
+  attempt    Int?
+  durationMs Int?
+  errorName  String?
+  createdAt  DateTime @default(now())
+
+  @@index([namespace, timestamp])
+  @@index([namespace, name, timestamp])
+  @@map("metric_events")
+  @@schema("resilientmq")
+}

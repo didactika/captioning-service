@@ -1,0 +1,22 @@
+import { Module } from "@nestjs/common";
+import { CaptioningsModule } from "../captionings/captionings.module";
+import { ClientsModule } from "../clients/clients.module";
+import { EventsModule } from "../events/events.module";
+import { QueueModule } from "../queue/queue.module";
+import { Dispatcher } from "./dispatcher";
+import { StartRunner } from "./start.runner";
+import { TrackPublicationRunner } from "./track-publication.runner";
+import { TranscriptReadyRunner } from "./transcript-ready.runner";
+import { TranscriptionPollRunner } from "./transcription-poll.runner";
+import { TranslationPollRunner } from "./translation-poll.runner";
+import { TranslationReadyRunner } from "./translation-ready.runner";
+
+const RUNNERS = [StartRunner, TranscriptionPollRunner, TranscriptReadyRunner, TranslationPollRunner, TranslationReadyRunner, TrackPublicationRunner];
+
+/** The jobs of a captioning: start, polls, results and the publication of each track. */
+@Module({
+    imports: [CaptioningsModule, ClientsModule, EventsModule, QueueModule],
+    providers: [Dispatcher, ...RUNNERS],
+    exports: [...RUNNERS, CaptioningsModule],
+})
+export class WorkModule {}

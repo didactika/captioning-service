@@ -1,0 +1,59 @@
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { PrismaService } from "../../src/database/prisma.service";
+import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
+import { FakeServices } from "../support/fake-services";
+import { drainQueue } from "../support/queue-drain";
+import { createTestApplication, outboxEvents, resetDatabase } from "../support/test-application";
+
+const FILE = "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e";
+
+describe("captionings, with the other services reached through their API", () => {
+    const services = new FakeServices();
+    let app: NestFastifyApplication;
+
+    beforeAll(async () => {
+        process.env.SERVICES_TRANSPORT = "api";
+        process.env.DEFAULT_TARGET_LANGUAGES = "en,it";
+        await services.start();
+        app = await createTestApplication();
+    });
+
+    afterAll(async () => {
+        await app.close();
+        await services.stop();
+        delete process.env.SERVICES_TRANSPORT;
+    });
+
+    beforeEach(async () => {
+        await resetDatabase(app);
+        services.reset();
+        services.files.set(FILE, { uuid: FILE, media_type: "video/mp4", renditions: [{ key: "original", kind: "original", has_audio: true, has_video: true, size_bytes: 9000 }] });
+        services.transcript = { language: "es", segments: [{ start_ms: 0, end_ms: 1500, text: "Hola a todos." }, { start_ms: 1600, end_ms: 3000, text: "Empezamos." }] };
+    });
+
+    it("asks, polls and stores every track without a single message on the bus", async () => {
+        await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid: randomUUID(), priority: "normal" }, file: { uuid: FILE } });
+
+        for (let round = 0; round < 6; round++) await drainQueue(app);
+
+        const captioning = await app.get(PrismaService).captioning.findFirstOrThrow({ include: { tracks: { orderBy: { language: "asc" } } } });
+        const posted = services.calls.filter((call) => call.method === "POST").map((call) => `${call.service} ${call.path}`);
+
+        expect(captioning.status).toBe("COMPLETED");
+        expect(captioning.tracks.map((track) => [track.language, track.status])).toEqual([["en", "STORED"], ["es", "STORED"], ["it", "FAILED"]]);
+        expect(posted).toEqual([`fm /v1/files/${FILE}/grants`, "tr /v1/transcriptions", "tl /v1/translations"]);
+        expect(services.attachments.get(FakeServices.attachmentKey(FILE, "en-auto"))!.content).toContain("en: Hola a todos.");
+        expect((await outboxEvents(app)).map((event) => event.name).filter((name) => ["transcribe_media", "translate_content"].includes(name))).toEqual([]);
+        expect(await app.get(PrismaService).webserviceLog.count({ where: { webserviceName: "transcription.get" } })).toBeGreaterThan(0);
+    });
+
+    it("fails the captioning when the transcription service refuses it", async () => {
+        services.files.set(FILE, { uuid: FILE, media_type: "video/mp4", renditions: [] });
+        await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid: randomUUID(), priority: "normal" }, file: { uuid: FILE } });
+        await drainQueue(app);
+
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { reason_code: "no_audio" } });
+    });
+});
