@@ -1,16 +1,5 @@
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-
-/** The part of a Fastify reply this class writes to. */
-interface FastifyReplyLike {
-    header(name: string, value: string): unknown;
-}
-
-interface FastifyInstanceLike {
-    addHook(
-        name: "onSend",
-        hook: (_request: unknown, reply: FastifyReplyLike, payload: unknown, done: (error: null, payload: unknown) => void) => void,
-    ): void;
-}
+import type { FastifyInstanceLike } from "../../types/http/security-headers.types";
 
 /**
  * The headers every answer of the API carries, and the one it does not.

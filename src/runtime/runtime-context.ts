@@ -4,7 +4,7 @@ import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fa
 import qs from "qs";
 import LoggingConfig from "../config/logging.config";
 import SecurityHeaders from "../shared/http/security-headers";
-import type { RuntimeName } from "../config/schemas/runtime.schema";
+import type { RuntimeName } from "../types/config/runtime.types";
 
 /**
  * How every entry point of the service starts and dies.

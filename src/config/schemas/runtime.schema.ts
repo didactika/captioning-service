@@ -10,9 +10,7 @@ import { DependenciesEnvironmentSchema, NamespacesEnvironmentSchema } from "./se
 import { SubscriberEnvironmentSchema } from "./subscriber.schema";
 import { WorkerEnvironmentSchema } from "./worker.schema";
 import type { EnvironmentSection } from "../../types/config/environment-section.types";
-
-/** The processes the image runs, one per `src/main.<name>.ts`. */
-export type RuntimeName = "api" | "worker" | "publisher" | "subscriber" | "keys";
+import type { RuntimeName } from "../../types/config/runtime.types";
 
 const BASE: readonly EnvironmentSection[] = [ServiceEnvironmentSchema, DatabaseEnvironmentSchema];
 

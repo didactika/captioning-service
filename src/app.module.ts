@@ -6,7 +6,7 @@ import { PublisherModule } from "./modules/events/publisher.module";
 import { SubscriberModule } from "./modules/orders/subscriber.module";
 import { ExtensionModules } from "./modules/extensions/extension-modules";
 import { WorkerModule } from "./modules/worker/worker.module";
-import type { RuntimeName } from "./config/schemas/runtime.schema";
+import type { RuntimeName } from "./types/config/runtime.types";
 
 /**
  * The modules each process loads. What matters is what is left out: the API

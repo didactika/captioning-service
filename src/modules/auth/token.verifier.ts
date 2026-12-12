@@ -4,9 +4,7 @@ import { createLocalJWKSet, createRemoteJWKSet, importSPKI, jwtVerify, type JWTP
 
 import { readFile } from "node:fs/promises";
 import type { Identity } from "../../types/auth/identity.types";
-
-/** A public key read from a PEM file. */
-type PublicKey = Awaited<ReturnType<typeof importSPKI>>;
+import type { PublicKey } from "../../types/auth/token.types";
 
 /**
  * Checks JWTs signed by the issuer the service trusts: signature with one of

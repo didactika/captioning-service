@@ -104,15 +104,3 @@ export const CaptioningListQuerySchema = PageQuerySchema.extend({
     reference: z.string().max(200).optional(),
     file_uuid: z.uuid().optional(),
 }).strict();
-
-export type CaptioningBody = z.infer<typeof CaptioningBodySchema>;
-
-export type CaptionFileOrder = z.infer<typeof CaptionFileOrderSchema>;
-
-export type FileAvailable = z.infer<typeof FileAvailableSchema>;
-
-export type TranscriptionCompleted = z.infer<typeof TranscriptionCompletedSchema>;
-
-export type TranslationCompleted = z.infer<typeof TranslationCompletedSchema>;
-
-export type CaptioningListQuery = z.infer<typeof CaptioningListQuerySchema>;

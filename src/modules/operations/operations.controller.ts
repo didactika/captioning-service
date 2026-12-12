@@ -1,12 +1,7 @@
 import { Controller, Get, Headers, Res } from "@nestjs/common";
 import { PublicRoute, RequireScope } from "../auth/auth.decorators";
 import { OperationsService } from "./operations.service";
-
-interface ReplyLike {
-    status(code: number): ReplyLike;
-    header(name: string, value: string): ReplyLike;
-    send(body: unknown): void;
-}
+import type { ReplyLike } from "../../types/http/http.types";
 
 /**
  * Queue, metrics and health.

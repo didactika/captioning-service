@@ -21,6 +21,17 @@ export default tseslint.config(
     },
   },
   {
+    files: ["src/**/*.ts", "tests/**/*.ts"],
+    ignores: ["src/types/**", "tests/support/types/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        { selector: "TSInterfaceDeclaration", message: "Interfaces live in src/types/<feature>/ (tests: tests/support/types/)." },
+        { selector: "TSTypeAliasDeclaration", message: "Type aliases live in src/types/<feature>/ (tests: tests/support/types/)." },
+      ],
+    },
+  },
+  {
     files: ["**/*.mjs"],
     languageOptions: {
       globals: { ...globals.node },

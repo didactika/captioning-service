@@ -6,20 +6,7 @@ import { randomBytes } from "node:crypto";
 import { PrismaService } from "../../src/database/prisma.service";
 import ServiceKeyFormat from "../../src/modules/auth/service-key.format";
 import { SCOPES } from "../../src/types/auth/identity.types";
-
-/** A service key made for a test. */
-export interface TestKey {
-    readonly id: string;
-    readonly token: string;
-    readonly header: { authorization: string };
-}
-
-/** A key to declare in the keys file. */
-export interface KeySpec {
-    readonly id: string;
-    readonly scopes?: readonly string[];
-    readonly expiresAt?: string;
-}
+import type { KeySpec, TestKey } from "./types/test-application.types";
 
 /**
  * Writes the keys file with these keys and returns their tokens.

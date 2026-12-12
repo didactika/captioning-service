@@ -9,11 +9,12 @@ import { CaptioningsService } from "../../src/modules/captionings/captionings.se
 import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
-import { FakeServices, type FakeSegment } from "../support/fake-services";
+import { FakeServices } from "../support/fake-services";
+import type { FakeSegment } from "../support/types/fake-services.types";
 import { drainQueue } from "../support/queue-drain";
-import { createTestApplication, outboxEvents, resetDatabase, writeKeys, type TestKey } from "../support/test-application";
-
-type Json = Record<string, any>;
+import { createTestApplication, outboxEvents, resetDatabase, writeKeys } from "../support/test-application";
+import type { TestKey } from "../support/types/test-application.types";
+import type { Json } from "../support/types/common.types";
 
 const FILE = "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e";
 

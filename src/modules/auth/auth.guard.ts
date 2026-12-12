@@ -7,13 +7,7 @@ import ServiceKeyFormat from "./service-key.format";
 import { ServiceKeyStore } from "./service-key.store";
 import { TokenVerifier } from "./token.verifier";
 import type { Identity } from "../../types/auth/identity.types";
-
-interface RequestLike {
-    headers: Record<string, string | string[] | undefined>;
-    identity?: Identity;
-    method?: string;
-    routeOptions?: { url?: string };
-}
+import type { RequestLike } from "../../types/auth/auth.types";
 
 /**
  * Lets a request through only with a valid service key or token that has the

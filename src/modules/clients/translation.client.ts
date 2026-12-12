@@ -2,20 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { HttpJsonClient } from "./http-json.client";
-import type { SegmentBody } from "../../types/events/event.types";
-
-/** A translation, as its API tells it. */
-export interface RemoteTranslation {
-    readonly uuid: string;
-    readonly status: "queued" | "planning" | "translating" | "completed" | "failed" | "canceled";
-    readonly targets: { language: string; status: string; routes: { model: string }[]; failure: { reason_code: string; message: string } | null }[];
-    readonly failure: { reason_code: string; message: string } | null;
-}
-
-/** The result of one target language, as its API gives it. */
-export interface RemoteTargetResult {
-    readonly target: { language: string; routes: { model: string }[]; content: { type: "segments"; items: SegmentBody[] } };
-}
+import type { RemoteTargetResult, RemoteTranslation } from "../../types/clients/translation.types";
 
 /**
  * The client of the API of the translation service, for `SERVICES_TRANSPORT`

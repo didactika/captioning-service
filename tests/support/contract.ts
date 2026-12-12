@@ -3,17 +3,7 @@ import addFormats from "ajv-formats";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "yaml";
-
-type Json = Record<string, unknown>;
-
-/** A recorded answer of the API. */
-export interface RecordedAnswer {
-    readonly method: string;
-    readonly route: string;
-    readonly status: number;
-    readonly contentType: string;
-    readonly body: unknown;
-}
+import type { Json, RecordedAnswer } from "./types/contract.types";
 
 /**
  * The OpenAPI contract of the repository, with a validator per answer.

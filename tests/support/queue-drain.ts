@@ -9,12 +9,8 @@ import { TranscriptionPollRunner } from "../../src/modules/work/transcription-po
 import { TranslationPollRunner } from "../../src/modules/work/translation-poll.runner";
 import { TranslationReadyRunner } from "../../src/modules/work/translation-ready.runner";
 import { RetentionRunner } from "../../src/modules/worker/runners/retention.runner";
-import type { ProcessOutcome, ProcessRunner } from "../../src/types/queue/process-queue.types";
-
-/** An outcome with the type of the job it belongs to. */
-export interface DrainedOutcome extends ProcessOutcome {
-    readonly type: ProcessType;
-}
+import type { ProcessRunner } from "../../src/types/queue/process-queue.types";
+import type { DrainedOutcome } from "./types/queue-drain.types";
 
 /**
  * Runs queued jobs one by one, in the order they were queued, whatever their

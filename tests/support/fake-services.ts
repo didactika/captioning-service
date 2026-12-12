@@ -1,40 +1,9 @@
 import { createHash } from "node:crypto";
 import http from "node:http";
+import type { FakeAttachment, FakeCall, FakeFile, FakeSegment } from "./types/fake-services.types";
 
 /** The port the tests reach the stand-in services on. */
 export const FAKE_SERVICES_PORT = 58590;
-
-/** A file the stand-in file manager knows. */
-export interface FakeFile {
-    readonly uuid: string;
-    readonly media_type: string;
-    readonly renditions: { key: string; kind: string; has_audio: boolean; has_video: boolean; size_bytes: number | null }[];
-}
-
-/** An attachment the stand-in file manager keeps. */
-export interface FakeAttachment {
-    origin: "generated" | "manual";
-    content: string;
-    label: string;
-    etag: string;
-}
-
-/** One call received, with the service it went to. */
-export interface FakeCall {
-    readonly service: "fm" | "tr" | "tl";
-    readonly method: string;
-    readonly path: string;
-    readonly headers: http.IncomingHttpHeaders;
-    readonly body: Record<string, unknown> | null;
-}
-
-/** A segment, as the stand-in services write them. */
-export interface FakeSegment {
-    start_ms: number;
-    end_ms: number;
-    text: string;
-    language?: string;
-}
 
 /**
  * Stand-ins for the file manager (`/fm`), the transcription service (`/tr`)

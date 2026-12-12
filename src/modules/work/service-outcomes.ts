@@ -1,12 +1,7 @@
 import type { ProcessQueue } from "@prisma/client";
 import { ServiceError } from "../clients/service.error";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
-import type { ProcessOutcome } from "../../types/queue/process-queue.types";
-
-/** What a job does about an error of another service. */
-export type ServiceVerdict =
-    | { readonly action: "wait" | "retry"; readonly outcome: ProcessOutcome }
-    | { readonly action: "fail"; readonly code: string; readonly message: string };
+import type { ServiceVerdict } from "../../types/work/service-outcomes.types";
 
 /**
  * Decides what a job does about an error of another service: wait when it is

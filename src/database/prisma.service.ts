@@ -4,13 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import { Pool } from "pg";
 import DatabaseUrlUtils from "../shared/utils/database-url.utils";
 import { registerPrismaClient } from "./transaction-context";
-
-/** What Prisma hands a `warn`/`error` log listener. */
-interface PrismaLogEvent {
-    timestamp: Date;
-    message: string;
-    target: string;
-}
+import type { PrismaLogEvent } from "../types/database/prisma.types";
 
 /** How many times startup tries to reach the database before giving up. */
 const CONNECTION_ATTEMPTS = 5;

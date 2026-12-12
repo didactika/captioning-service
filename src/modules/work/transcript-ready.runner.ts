@@ -14,14 +14,7 @@ import ServiceOutcomes from "./service-outcomes";
 import type { SegmentBody } from "../../types/events/event.types";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
-
-/** A part of a result as {@link InboundService} keeps it. */
-export interface KeptPart {
-    readonly language: string | null;
-    readonly sha256: string;
-    readonly model: string | null;
-    readonly segments: SegmentBody[];
-}
+import type { KeptPart } from "../../types/work/transcript-ready.types";
 
 /**
  * `TRANSCRIPT_READY`: once every part of the transcription arrived, joins them

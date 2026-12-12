@@ -2,23 +2,9 @@ import { Logger } from "@nestjs/common";
 import { JobWebServiceStatus, type Prisma } from "@prisma/client";
 import { readFileSync } from "node:fs";
 import { PrismaService } from "../../database/prisma.service";
-import { ServiceError, type ServiceErrorKind } from "./service.error";
-
-/** An answer of another service. */
-export interface HttpAnswer<T> {
-    readonly status: number;
-    readonly body: T;
-    readonly headers: Headers;
-}
-
-/** How to reach another service. */
-export interface ServiceEndpoint {
-    /** The name used in the logs and in `webservice_log`. */
-    readonly name: string;
-    readonly baseUrl: string;
-    readonly key: string;
-    readonly timeoutMs: number;
-}
+import { ServiceError } from "./service.error";
+import type { ServiceErrorKind } from "../../types/clients/service-error.types";
+import type { HttpAnswer, ServiceEndpoint } from "../../types/clients/http-json.types";
 
 /**
  * Calls the HTTP API of another service with its key, writes every call to

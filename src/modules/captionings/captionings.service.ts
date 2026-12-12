@@ -9,22 +9,8 @@ import CursorUtils from "../../shared/utils/cursor.utils";
 import { EventOutbox } from "../events/event-outbox";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
-import CaptioningViews, { type CaptioningView } from "./captioning.views";
-import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, FileAvailable } from "./captioning.schemas";
-
-/** Who asks: a caller of the API, the bus, or the file manager through its events. */
-export interface Requester {
-    readonly subject: string;
-    readonly source: CaptioningSource;
-    readonly seesAll: boolean;
-}
-
-/** A captioning after it was asked for. */
-export interface Submission {
-    readonly captioning: Captioning;
-    /** False when the `request.uuid` already existed and nothing new was created. */
-    readonly created: boolean;
-}
+import CaptioningViews from "./captioning.views";
+import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 
 /** The requester of every order that arrives through the bus. */
 export const ORDER_REQUESTER: Requester = { subject: "order", source: CaptioningSource.order, seesAll: true };
@@ -34,18 +20,6 @@ export const FILE_REQUESTER: Requester = { subject: "file-manager", source: Capt
 
 /** How a priority becomes a priority of the queue: lower is claimed first. */
 export const QUEUE_PRIORITY: Readonly<Record<string, number>> = { high: 50, normal: 100, low: 150 };
-
-interface NewCaptioning {
-    readonly uuid: string;
-    readonly reference?: string;
-    readonly priority: "high" | "normal" | "low";
-    readonly fileUuid: string;
-    readonly sourceLanguage?: string;
-    readonly targets: readonly string[];
-    readonly library?: string;
-    readonly fileName?: string;
-    readonly rendition?: string;
-}
 
 /**
  * Starts, cancels and reads captionings. A captioning starts from the API,

@@ -3,15 +3,10 @@ import { CaptioningSource } from "@prisma/client";
 import { CurrentIdentity, RequireScope } from "../auth/auth.decorators";
 import { AuditService } from "../audit/audit.service";
 import { CaptioningBodySchema, CaptioningListQuerySchema } from "./captioning.schemas";
-import { CaptioningsService, type Requester } from "./captionings.service";
-import type { CaptioningView } from "./captioning.views";
+import { CaptioningsService } from "./captionings.service";
+import type { CaptioningView, Requester } from "../../types/captionings/captionings.types";
 import type { Identity } from "../../types/auth/identity.types";
-
-interface ReplyLike {
-    status(code: number): ReplyLike;
-    header(name: string, value: string): ReplyLike;
-    send(body: unknown): void;
-}
+import type { ReplyLike } from "../../types/http/http.types";
 
 /** `/v1/captionings`: the same requests as the orders, and their status, tracks and history. */
 @Controller("v1/captionings")

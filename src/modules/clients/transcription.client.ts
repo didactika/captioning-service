@@ -2,20 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { HttpJsonClient } from "./http-json.client";
-import type { SegmentBody } from "../../types/events/event.types";
-
-/** A transcription, as its API tells it. */
-export interface RemoteTranscription {
-    readonly uuid: string;
-    readonly status: "queued" | "planning" | "transcribing" | "assembling" | "completed" | "failed" | "canceled";
-    readonly language: string | null;
-    readonly failure: { reason_code: string; message: string; retryable: boolean } | null;
-}
-
-/** The result of a transcription, as its API gives it. */
-export interface RemoteTranscript {
-    readonly transcript: { language: string | null; segments: SegmentBody[] };
-}
+import type { RemoteTranscript, RemoteTranscription } from "../../types/clients/transcription.types";
 
 /**
  * The client of the API of the transcription service, for `SERVICES_TRANSPORT`

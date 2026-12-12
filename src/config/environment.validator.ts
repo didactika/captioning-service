@@ -1,6 +1,7 @@
-import RuntimeSchema, { type RuntimeName } from "./schemas/runtime.schema";
+import RuntimeSchema from "./schemas/runtime.schema";
+import type { RuntimeName } from "../types/config/runtime.types";
 
-export type { RuntimeName } from "./schemas/runtime.schema";
+export type { RuntimeName } from "../types/config/runtime.types";
 
 /**
  * Checks the environment of a process at start-up and fails at once, listing

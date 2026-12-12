@@ -1,7 +1,9 @@
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { OpenApiContract, type RecordedAnswer } from "../support/contract";
-import { createTestApplication, resetDatabase, writeKeys, type TestKey } from "../support/test-application";
+import { OpenApiContract } from "../support/contract";
+import type { RecordedAnswer } from "../support/types/contract.types";
+import { createTestApplication, resetDatabase, writeKeys } from "../support/test-application";
+import type { TestKey } from "../support/types/test-application.types";
 
 describe("the OpenAPI contract", () => {
     const contract = new OpenApiContract();

@@ -2,41 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { HttpJsonClient } from "./http-json.client";
-
-/** A rendition of a file, as the file manager tells it. */
-export interface Rendition {
-    readonly key: string;
-    readonly kind: "original" | "video" | "audio";
-    readonly has_audio: boolean;
-    readonly has_video: boolean;
-    readonly size_bytes: number | null;
-}
-
-/** A file, with its renditions and the references of its attachments. */
-export interface ManagedFile {
-    readonly uuid: string;
-    readonly library: { provider: string; external_id: string };
-    readonly name: string;
-    readonly media_type: string;
-    readonly status: string;
-    readonly languages?: string[];
-    readonly renditions?: Rendition[];
-}
-
-/** The record of an attachment, and the fingerprint to send back to change it. */
-export interface AttachmentRecord {
-    readonly origin: "generated" | "manual";
-    readonly etag: string | null;
-}
-
-/** What is written as an attachment. */
-export interface AttachmentWrite {
-    readonly label: string;
-    readonly language: string;
-    readonly origin: "generated";
-    readonly media_type: string;
-    readonly content: string;
-}
+import type { AttachmentRecord, AttachmentWrite, ManagedFile } from "../../types/clients/file-manager.types";
 
 /**
  * The client of the API of the file manager: files with their renditions,

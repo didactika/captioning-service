@@ -11,13 +11,6 @@ export const ACTIVE_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.WA
 /** The statuses a track ends in. */
 export const FINAL_TRACK_STATUSES: readonly TrackStatus[] = [TrackStatus.STORED, TrackStatus.KEPT, TrackStatus.FAILED, TrackStatus.CANCELED];
 
-/** One step of the history of a captioning. */
-export interface HistoryEntry {
-    readonly status: string;
-    readonly at: string;
-    readonly reason?: string;
-}
-
 /**
  * The only place that moves a captioning from one status to another. Every
  * move is conditional on the status the caller saw and runs in the

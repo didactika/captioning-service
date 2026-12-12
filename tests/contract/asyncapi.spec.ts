@@ -19,8 +19,7 @@ import { ServiceWorker } from "../../src/modules/worker/service.worker";
 import { FakeServices } from "../support/fake-services";
 import { drainQueue } from "../support/queue-drain";
 import { createTestApplication, resetDatabase } from "../support/test-application";
-
-type Json = Record<string, any>;
+import type { Json } from "../support/types/common.types";
 
 describe("the AsyncAPI contract", () => {
     const document = parse(readFileSync(path.join(process.cwd(), "docs", "api", "asyncapi.yaml"), "utf8")) as Json;

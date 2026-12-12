@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Prisma, PrismaClient } from "@prisma/client";
-
-export type DatabaseClient = PrismaClient | Prisma.TransactionClient;
+import type { DatabaseClient } from "../types/database/transaction-context.types";
 
 const transactionStorage = new AsyncLocalStorage<Prisma.TransactionClient>();
 let rootClient: PrismaClient | null = null;

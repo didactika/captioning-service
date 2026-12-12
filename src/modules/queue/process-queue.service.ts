@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { Prisma, ProcessStatus, type ProcessQueue, type ProcessType } from "@prisma/client";
 import { createHash } from "node:crypto";
-import { activeClient, runTransaction, type DatabaseClient } from "../../database/transaction-context";
+import { activeClient, runTransaction } from "../../database/transaction-context";
+import type { DatabaseClient } from "../../types/database/transaction-context.types";
 import { PrismaService } from "../../database/prisma.service";
 import { PROCESS_IDENTITY_RESOLVER } from "./process-identity.token";
 import type { IProcessQueue } from "../../types/queue/process-queue.interface";

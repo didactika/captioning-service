@@ -1,0 +1,83 @@
+import type { Captioning, CaptioningSource } from "@prisma/client";
+import type { z } from "zod";
+import type { CaptionFileOrderSchema, CaptioningBodySchema, CaptioningListQuerySchema, FileAvailableSchema, TranscriptionCompletedSchema, TranslationCompletedSchema } from "../../modules/captionings/captioning.schemas";
+import type { FailureBody } from "../events/event.types";
+import type { HistoryEntry } from "./captioning-ledger.types";
+
+/** What {@link CaptioningBodySchema} accepts, once validated. */
+export type CaptioningBody = z.infer<typeof CaptioningBodySchema>;
+
+/** What {@link CaptionFileOrderSchema} accepts, once validated. */
+export type CaptionFileOrder = z.infer<typeof CaptionFileOrderSchema>;
+
+/** What {@link FileAvailableSchema} accepts, once validated. */
+export type FileAvailable = z.infer<typeof FileAvailableSchema>;
+
+/** What {@link TranscriptionCompletedSchema} accepts, once validated. */
+export type TranscriptionCompleted = z.infer<typeof TranscriptionCompletedSchema>;
+
+/** What {@link TranslationCompletedSchema} accepts, once validated. */
+export type TranslationCompleted = z.infer<typeof TranslationCompletedSchema>;
+
+/** What {@link CaptioningListQuerySchema} accepts, once validated. */
+export type CaptioningListQuery = z.infer<typeof CaptioningListQuerySchema>;
+
+/** A track of a captioning, as the API shows it. */
+export interface TrackView {
+    language: string;
+    kind: string;
+    status: string;
+    key: string | null;
+    model: string | null;
+    sha256: string | null;
+    failure: FailureBody | null;
+    stored_at: string | null;
+}
+
+/** A captioning as the API shows it. */
+export interface CaptioningView {
+    uuid: string;
+    reference: string | null;
+    priority: string;
+    source: string;
+    status: string;
+    file: { uuid: string; library: string | null; name: string | null };
+    source_language: string | null;
+    language: string | null;
+    target_languages: string[];
+    transcription: { uuid: string | null };
+    translation: { uuid: string | null };
+    tracks: TrackView[];
+    failure: FailureBody | null;
+    history: HistoryEntry[];
+    created_at: string;
+    started_at: string | null;
+    finished_at: string | null;
+}
+
+/** Who asks: a caller of the API, the bus, or the file manager through its events. */
+export interface Requester {
+    readonly subject: string;
+    readonly source: CaptioningSource;
+    readonly seesAll: boolean;
+}
+
+/** A captioning after it was asked for. */
+export interface Submission {
+    readonly captioning: Captioning;
+    /** False when the `request.uuid` already existed and nothing new was created. */
+    readonly created: boolean;
+}
+
+/** A captioning about to be created, with its file and the languages to caption. */
+export interface NewCaptioning {
+    readonly uuid: string;
+    readonly reference?: string;
+    readonly priority: "high" | "normal" | "low";
+    readonly fileUuid: string;
+    readonly sourceLanguage?: string;
+    readonly targets: readonly string[];
+    readonly library?: string;
+    readonly fileName?: string;
+    readonly rendition?: string;
+}

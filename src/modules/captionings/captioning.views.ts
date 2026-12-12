@@ -1,39 +1,7 @@
 import type { Captioning, Track } from "@prisma/client";
-import type { HistoryEntry } from "./captioning-ledger";
+import type { HistoryEntry } from "../../types/captionings/captioning-ledger.types";
 import type { FailureBody } from "../../types/events/event.types";
-
-/** A track of a captioning, as the API shows it. */
-export interface TrackView {
-    language: string;
-    kind: string;
-    status: string;
-    key: string | null;
-    model: string | null;
-    sha256: string | null;
-    failure: FailureBody | null;
-    stored_at: string | null;
-}
-
-/** A captioning as the API shows it. */
-export interface CaptioningView {
-    uuid: string;
-    reference: string | null;
-    priority: string;
-    source: string;
-    status: string;
-    file: { uuid: string; library: string | null; name: string | null };
-    source_language: string | null;
-    language: string | null;
-    target_languages: string[];
-    transcription: { uuid: string | null };
-    translation: { uuid: string | null };
-    tracks: TrackView[];
-    failure: FailureBody | null;
-    history: HistoryEntry[];
-    created_at: string;
-    started_at: string | null;
-    finished_at: string | null;
-}
+import type { CaptioningView } from "../../types/captionings/captionings.types";
 
 /** Turns rows into what the API answers. */
 export default class CaptioningViews {

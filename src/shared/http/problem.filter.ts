@@ -2,16 +2,8 @@ import { Catch, HttpException, Logger, type ArgumentsHost, type ExceptionFilter 
 import { ThrottlerException } from "@nestjs/throttler";
 import { ZodError } from "zod";
 import { ProblemError } from "./problem.error";
-
-interface ReplyLike {
-    status(code: number): ReplyLike;
-    header(name: string, value: string): ReplyLike;
-    send(body: unknown): void;
-}
-
-interface RequestLike {
-    url?: string;
-}
+import type { ReplyLike } from "../../types/http/http.types";
+import type { RequestLike } from "../../types/http/problem.types";
 
 /**
  * Writes every error as `application/problem+json`: a known error with its own

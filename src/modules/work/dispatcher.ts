@@ -6,10 +6,7 @@ import { TranslationClient } from "../clients/translation.client";
 import { QUEUE_PRIORITY } from "../captionings/captionings.service";
 import { EventOutbox } from "../events/event-outbox";
 import { ProcessQueueService } from "../queue/process-queue.service";
-import type { ServiceEvent } from "../../types/events/event.types";
-
-/** The order `transcribe_media` or `translate_content`, without its namespace. */
-type Order = Extract<ServiceEvent, { name: "transcribe_media" | "translate_content" }>;
+import type { Order } from "../../types/work/dispatcher.types";
 
 /**
  * Sends work to transcription and translation the way `SERVICES_TRANSPORT`
