@@ -587,7 +587,7 @@ components:
                 properties: { kind: {type: string}, severity: {type: string, enum: [warning, error]}, details_version: {type: integer}, details: {type: object} }
       examples:
         - name: jobFailed
-          payload: { uuid: 9a76b421-bd29-4f66-bc8a-821005a36844, fired_at: '2026-12-11T09:12:44.010Z', notification: {kind: captioning_job_failed, severity: error, details_version: 1, details: {job_type: TRACK_PUBLICATION, captioning_uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, language: en, reason_code: file_manager_unavailable, attempts: 6}} }
+          payload: { uuid: 9a76b421-bd29-4f66-bc8a-821005a36844, fired_at: '2026-12-11T09:12:44.010Z', notification: {kind: captioning_job_failed, severity: error, details_version: 1, details: {job_type: TRACK_PUBLICATION, captioning_uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, language: en, reason_code: file_manager_unavailable, attempts: 10}} }
   schemas:
     Envelope:
       type: object

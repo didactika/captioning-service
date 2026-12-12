@@ -80,4 +80,13 @@ describe("the background work", () => {
 
         expect((await outboxEvents(app)).map((event) => event.name)).toEqual(["captioning_failed", "notification_generated"]);
     });
+
+    it("gives up on a job that keeps asking to be tried again once it reaches the attempt ceiling", () => {
+        const worker = app.get(ServiceWorker) as unknown as { maxAttempts: number; buildProcessUpdate(process: unknown, outcome: unknown): { status: ProcessStatus; attempts: number } };
+        const job = (attempts: number) => ({ id: 1, type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PROCESSING, attempts, details: {} });
+        const retry = { id: 1, result: "retry", error: new Error("The service it calls failed") };
+
+        expect(worker.buildProcessUpdate(job(0), retry)).toMatchObject({ status: ProcessStatus.RETRYING, attempts: 1 });
+        expect(worker.buildProcessUpdate(job(worker.maxAttempts - 1), retry)).toMatchObject({ status: ProcessStatus.FAILED, attempts: worker.maxAttempts });
+    });
 });

@@ -501,7 +501,8 @@ export abstract class BaseWorker {
      *
      * Waiting is not failing: `notYet` and `missingInfo` leave the counter
      * alone, so a process blocked on a dependency is never exhausted by waiting
-     * for it.
+     * for it. `retry` and `failed` both spend an attempt, and the last one
+     * allowed ends the process in FAILED.
      *
      * @param process - The process as it was claimed.
      * @param outcome - What the subclass reported.
@@ -522,7 +523,6 @@ export abstract class BaseWorker {
             case "notYet":
                 return { status: ProcessStatus.PENDING, attempts: process.attempts };
             case "retry":
-                return { status: ProcessStatus.RETRYING, attempts: spent };
             default:
                 return spent < this.maxAttempts
                     ? { status: ProcessStatus.RETRYING, attempts: spent }

@@ -36,7 +36,7 @@ export type ProcessOutcomeResult =
     | "succeeded"
     /** Went wrong. Retried until the ceiling, then given up on. */
     | "failed"
-    /** Went wrong in a way worth trying again soon, such as a rate limit. */
+    /** Went wrong in a way worth trying again soon, such as a rate limit. Spends an attempt like `failed`, so it also ends at the ceiling. */
     | "retry"
     /** A dependency is not ready. Returned to the queue without cost. */
     | "notYet"
