@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: lint, types and contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+        env:
+          DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: node tools/validate-contracts.mjs
+      - run: npm run build
+
+  test:
+    name: tests against real servers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Start PostgreSQL and RabbitMQ
+        run: docker compose -f tests/compose.yaml up -d --wait --wait-timeout 180 || docker compose -f tests/compose.yaml up -d
+      - run: npm ci
+      - run: npx prisma generate
+        env:
+          DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+      - name: Wait for every server
+        run: node tools/wait-for-test-servers.mjs
+      - run: npx vitest run --coverage
+      - name: Logs of the servers when something failed
+        if: failure()
+        run: docker compose -f tests/compose.yaml logs --tail 200
+
+  image:
+    name: image and manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          tags: captioning-service:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build the migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: migrate
+          tags: captioning-service:ci-migrate
+          load: true
+          cache-from: type=gha
+      - name: The migration image migrates an empty database
+        run: |
+          docker run -d --name migrate-db -e POSTGRES_PASSWORD=ci -p 127.0.0.1:5432:5432 postgres:17-alpine
+          for attempt in $(seq 1 30); do docker exec migrate-db pg_isready -U postgres && break; sleep 1; done
+          docker run --rm --read-only --tmpfs /tmp --network host -e DATABASE_URL=postgresql://postgres:ci@127.0.0.1:5432/postgres captioning-service:ci-migrate
+          docker rm -f migrate-db
+      - name: The image starts and refuses an unusable environment
+        run: |
+          set +e
+          output=$(docker run --rm --read-only --cap-drop ALL captioning-service:ci 2>&1)
+          code=$?
+          echo "$output" | tail -5
+          test $code -ne 0 && echo "$output" | grep -q "environment is not usable"
+      - name: Kubernetes manifests build
+        run: |
+          cp etc/kubernetes/overlays/example/captioning-service.env.example etc/kubernetes/overlays/example/captioning-service.env
+          mkdir -p etc/kubernetes/overlays/example/secrets
+          echo '{"keys":[]}' > etc/kubernetes/overlays/example/secrets/keys.json
+          for key in file-manager-key transcription-key translation-key; do echo "svk_example.key" > etc/kubernetes/overlays/example/secrets/$key; done
+          kubectl kustomize etc/kubernetes/overlays/example > /dev/null
+      - name: Compose file is valid
+        run: |
+          cp etc/compose/captioning-service.env.example etc/compose/captioning-service.env
+          POSTGRES_PASSWORD=example docker compose -f etc/compose/docker-compose.yaml --profile events config > /dev/null
+
+  verify:
+    name: verify
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [static, test, image]
+    steps:
+      - name: Every job passed
+        run: |
+          for result in "${{ needs.static.result }}" "${{ needs.test.result }}" "${{ needs.image.result }}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A required job did not succeed: $result"
+              exit 1
+            fi
+          done
