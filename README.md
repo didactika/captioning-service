@@ -1,3 +1,161 @@
 # captioning-service
 
-Work in progress towards version 1.0.0.
+Caption tracks for every audio and video of a file manager, in the languages you choose,
+without ever replacing a caption written by a person.
+
+The captioning service joins three others. When the file manager says a new medium is
+available (or when someone asks for it), it has the transcription service turn its audio into
+text, the translation service turn that text into other languages, and stores one WebVTT
+caption track per language as an attachment of the file. It never touches the media itself:
+it asks the file manager for a short read grant and hands that address to the transcription
+service.
+
+| What | How |
+|---|---|
+| Starting | On its own when the file manager publishes `file_available` (`AUTO_CAPTION`), with the order `caption_file`, or with `POST /v1/captionings` |
+| Languages | `DEFAULT_TARGET_LANGUAGES` for every file, or those asked for; the language of the speech gets the original track |
+| Reaching the others | `SERVICES_TRANSPORT`: orders and events on the bus (`bus`), their API with polling (`api`), or orders with the API as a fallback (`both`); the file manager always through its API |
+| Tracks | `<language>-auto` captions, labelled in their own language (`Español (auto)`), stored only if absent or generated and unchanged; a caption put there by a person is kept |
+| Not falling over | Every step is a job on a PostgreSQL queue; at most `TRANSCRIPTION_MAX_IN_FLIGHT` and `TRANSLATION_MAX_IN_FLIGHT` captionings are sent at once; a read grant that stopped working is renewed |
+| Following | `GET /v1/captionings/{uuid}`: status, tracks, history and the `request.uuid` sent to transcription and translation, to follow it there |
+
+Version **1.0.0**. Licence: [Apache-2.0](LICENSE).
+
+## Dependencies
+
+| Service | What the captioning needs from it | How |
+|---|---|---|
+| File manager | `file_available` and `file_deleted`; `GET /v1/files/{uuid}`, `POST /v1/files/{uuid}/grants`, `GET` and `PUT /v1/files/{uuid}/attachments/caption/{key}` | Its events on the bus; its API with a key with `files:read`, `grants:create` and `attachments:write` |
+| Transcription | `transcribe_media`, `cancel_transcription`; `language_detected`, `transcription_completed`, `transcription_failed` | Orders and events, or `POST`/`GET /v1/transcriptions` with `transcriptions:read` and `transcriptions:write` |
+| Translation | `translate_content`, `cancel_translation`; `translation_completed`, `translation_failed`, `translation_request_completed` | Orders and events, or `POST`/`GET /v1/translations` with `translations:read` and `translations:write` |
+
+`docs/api/asyncapi.yaml` lists every message it takes and sends, with the fields it reads.
+
+## How it works
+
+```text
+file manager ──file_available──► subscriber ──► captioning waiting + CAPTIONING_START
+worker ──CAPTIONING_START──► file manager: read grant of the lightest rendition with audio
+       ──transcribe_media──► transcription
+transcription ──transcription_completed (parts)──► subscriber ──► TRANSCRIPT_READY
+worker ──TRANSCRIPT_READY──► original track; translate_content ──► translation
+translation ──translation_completed (per language, parts)──► subscriber ──► TRANSLATION_READY
+worker ──TRACK_PUBLICATION (per track)──► file manager: PUT caption, with a condition
+       the last track closes the captioning ──► captioning_completed
+```
+
+A captioning goes through `waiting`, `transcribing`, `translating` and ends `completed` (at
+least one track stored or kept, or no speech at all), `failed` or `canceled`. The subscriber
+never calls the network: it keeps what arrives and queues jobs; messages may come in any order
+and more than once.
+
+It runs as four processes of one image, plus a migration image:
+
+| Process | Entry point | What it does |
+|---|---|---|
+| `api` | `dist/main.api.js` | The HTTP API v1 |
+| `worker` | `dist/main.worker.js` | Starts, polls, results, publications and retention; the only one that calls the other services |
+| `subscriber` | `dist/main.subscriber.js` | Takes its orders and the events of the other services |
+| `publisher` | `dist/main.publisher.js` | Sends its events and its orders to the other services |
+
+## Quick start with Docker Compose
+
+```bash
+cd etc/compose
+cp captioning-service.env.example captioning-service.env   # set the addresses of the other services
+mkdir -p secrets
+echo "svk_captioning.…" > secrets/file-manager-key          # keys the other services gave you
+echo "svk_captioning.…" > secrets/transcription-key
+echo "svk_captioning.…" > secrets/translation-key
+docker compose run --rm --no-deps --entrypoint node api dist/main.keys.js \
+  --id admin --scopes captionings:read,captionings:write,operations:read
+# paste the printed entry into secrets/keys.json as {"keys": [ ... ]} and keep the key
+POSTGRES_PASSWORD=change-me docker compose --profile events up -d
+```
+
+With `SERVICES_TRANSPORT=api` the bus is only needed to hear about new files; set
+`AUTO_CAPTION=false` and ask for captionings through the API to run without it.
+
+## Kubernetes
+
+`etc/kubernetes/base` holds the deployments of the four processes, the migration job, the
+service, a pod disruption budget and network policies (only the API takes traffic). The
+overlay in `etc/kubernetes/overlays/example` sets the addresses of the other services and the
+three secrets the base expects: `captioning-service-env` (`DATABASE_URL`, `RABBITMQ_URL`),
+`captioning-service-keys` (`keys.json`) and `captioning-service-services` (the keys of the
+file manager, transcription and translation).
+
+```bash
+kubectl apply -k etc/kubernetes/overlays/example
+```
+
+## Configuration
+
+Every variable is validated at start-up, per process. `.env.example` lists them all.
+
+| Variable | Default | What |
+|---|---|---|
+| `DATABASE_URL` | | PostgreSQL |
+| `PUBLIC_BASE_URL`, `APP_PORT`, `RATE_LIMIT_PER_MINUTE` | , `3000`, `600` | The API |
+| `AUTH_KEYS_FILE`, `AUTH_JWT_*` | | Who may use the API |
+| `AUTO_CAPTION` | `true` | Caption every new medium the file manager announces |
+| `CAPTION_MEDIA_TYPES` | `video/,audio/` | Media types captioned on their own |
+| `DEFAULT_TARGET_LANGUAGES` | none | Languages every file is captioned into, besides that of its speech |
+| `CAPTION_KEY_SUFFIX`, `CAPTION_LABEL_SUFFIX` | `-auto`, ` (auto)` | How tracks are named |
+| `REPLACE_MANUAL_CAPTIONS` | `false` | Replace a caption put there by a person |
+| `MAX_TARGETS` | `20` | Most target languages in one captioning |
+| `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `21600`, `2` | Life of the read grant, and how many times it is renewed |
+| `SERVICES_TRANSPORT` | `bus` | `bus`, `api` or `both` |
+| `FILE_MANAGER_URL`, `FILE_MANAGER_KEY_FILE` | | The API of the file manager and its key |
+| `TRANSCRIPTION_URL`, `TRANSCRIPTION_KEY_FILE`, `TRANSLATION_URL`, `TRANSLATION_KEY_FILE` | | Their APIs and keys, for `api` and `both` |
+| `FILE_MANAGER_EVENT_NAMESPACE`, `TRANSCRIPTION_EVENT_NAMESPACE`, `TRANSLATION_EVENT_NAMESPACE` | `file-manager`, `transcription`, `translation` | Their namespaces on the bus |
+| `POLL_INTERVAL_MS`, `POLL_FALLBACK_MS` | `15000`, `600000` | Polling with `api`, and the wait before polling with `both` |
+| `SERVICE_TIMEOUT_MS` | `60000` | Longest wait for a call |
+| `TRANSCRIPTION_MAX_IN_FLIGHT`, `TRANSLATION_MAX_IN_FLIGHT` | `8`, `8` | Captionings sent at once to each |
+| `EVENTS_ENABLED`, `EVENT_NAMESPACE`, `EVENT_MAX_BYTES` | `true`, `captioning`, 1 MiB | Its events |
+| `RABBITMQ_URL`, `EVENT_EXCHANGE`, `ORDER_QUEUE` | , `events`, `captioning.inbox` | The bus |
+| `WORKER_*`, `RETENTION_*` | | The worker, and how long each record is kept |
+
+## Access
+
+Every route needs `Authorization: Bearer <credential>` except the health routes: a service key
+made with `node dist/main.keys.js` or a JWT of a trusted issuer.
+
+| Scope | Allows |
+|---|---|
+| `captionings:read` | Read the own captionings |
+| `captionings:write` | Ask for and cancel captionings |
+| `captionings:read_all` | Read every captioning, also those started by orders or by new files |
+| `operations:read` | Queue and metrics |
+
+## Events
+
+| Event | When |
+|---|---|
+| `captioning_started` | A captioning was created |
+| `caption_published` | A track was stored, or a caption put there by a person was kept |
+| `captioning_completed` | Every track has ended, with the outcome of each |
+| `captioning_failed` | The captioning cannot be completed, with a stable `reason_code` |
+| `captioning_canceled` | It was canceled, by request or because its file was deleted |
+| `notification_generated` | A background job ended in FAILED |
+
+## Development
+
+```bash
+npm ci
+docker compose -f tests/compose.yaml up -d   # PostgreSQL and RabbitMQ
+npm run lint && npm run typecheck
+node tools/validate-contracts.mjs
+npx vitest run
+```
+
+The tests talk to stand-ins for the file manager, transcription and translation with the same
+routes (`tests/support/fake-services.ts`), and to a real RabbitMQ. On Windows run vitest from
+PowerShell.
+
+## Documentation
+
+- [User manual](docs/manual/README.md)
+- [OpenAPI](docs/api/openapi.yaml) and [AsyncAPI](docs/api/asyncapi.yaml)
+- [Architecture and decisions](docs/rup/README.md)
+- [Changelog](CHANGELOG.md)
