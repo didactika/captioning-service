@@ -146,6 +146,7 @@ npm ci
 docker compose -f tests/compose.yaml up -d   # PostgreSQL and RabbitMQ
 npm run lint && npm run typecheck
 node tools/validate-contracts.mjs
+node tools/build-postman.mjs                 # the Postman collection, written from the OpenAPI document
 npx vitest run
 ```
 

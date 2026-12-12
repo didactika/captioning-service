@@ -30,6 +30,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: node tools/validate-contracts.mjs
+      - run: node tools/build-postman.mjs --check
       - run: npm run build
 
   test:
