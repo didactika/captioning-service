@@ -92,7 +92,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               examples:
                 many:
-                  value: { type: 'https://captioning.example.org/problems/too-many-languages', title: Unprocessable content, status: 422, detail: At most 20 target languages., code: too_many_languages }
+                  value: { type: 'https://captioning.example.org/problems/too-many-languages', title: Unprocessable request, status: 422, detail: At most 20 target languages., code: too_many_languages }
         '429': { $ref: '#/components/responses/RateLimited' }
     get:
       tags: [captionings]

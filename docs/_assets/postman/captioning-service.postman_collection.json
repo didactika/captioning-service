@@ -357,7 +357,7 @@
                   "value": "application/problem+json"
                 }
               ],
-              "body": "{\n  \"type\": \"https://captioning.example.org/problems/too-many-languages\",\n  \"title\": \"Unprocessable content\",\n  \"status\": 422,\n  \"detail\": \"At most 20 target languages.\",\n  \"code\": \"too_many_languages\"\n}"
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/too-many-languages\",\n  \"title\": \"Unprocessable request\",\n  \"status\": 422,\n  \"detail\": \"At most 20 target languages.\",\n  \"code\": \"too_many_languages\"\n}"
             },
             {
               "name": "429 limited",
