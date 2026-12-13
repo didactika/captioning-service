@@ -1,0 +1,24 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Operator" as O
+participant "OperationsController" as OC
+participant "OperationsService" as OS
+participant "ServiceWorker" as W
+participant "RetentionRunner" as RR
+participant "CaptioningLedger" as L
+database "PostgreSQL" as D
+
+O -> OC : GET /v1/operations/queue, /v1/operations/metrics
+OC -> OS : figures
+OS -> D : jobs by type and status, durations
+OC --> O : JSON or Prometheus text
+W -> D : every RETENTION_INTERVAL_MS, RETENTION_CLEANUP per kind
+W -> RR : RETENTION_CLEANUP
+RR -> D : delete in batches of 5,000
+W -> L : a job reached WORKER_MAX_ATTEMPTS
+L -> D : track or captioning FAILED, notification_generated
+
+@enduml

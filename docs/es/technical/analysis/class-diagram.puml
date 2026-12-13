@@ -1,0 +1,70 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class "Captionings API" as api <<boundary>>
+class "Operations API" as opsApi <<boundary>>
+class "Order consumer" as consumer <<boundary>>
+class "Event relay" as relay <<boundary>>
+class "Worker" as worker <<boundary>>
+class "File manager" as fm <<boundary>>
+class "Transcription service" as ts <<boundary>>
+class "Translation service" as tl <<boundary>>
+class "keys command" as keys <<boundary>>
+
+class "Captioning intake" as intake <<control>>
+class "Captioning reader" as reader <<control>>
+class "Captioning ledger" as ledger <<control>>
+class "Inbound" as inbound <<control>>
+class "Message guard" as guard <<control>>
+class "Dispatcher" as dispatcher <<control>>
+class "Start runner" as start <<control>>
+class "Ready runners" as ready <<control>>
+class "Track publication runner" as publish <<control>>
+class "Event outbox" as outbox <<control>>
+class "Operations reader" as ops <<control>>
+class "Retention runner" as retention <<control>>
+
+class "Captioning" as captioning <<entity>>
+class "Track" as track <<entity>>
+class "Result part" as part <<entity>>
+class "Job" as job <<entity>>
+class "Message" as message <<entity>>
+
+api --> intake
+api --> reader
+api --> ledger
+consumer --> guard
+consumer --> intake
+consumer --> inbound
+consumer --> ledger
+intake --> captioning
+intake --> job
+reader --> captioning
+reader --> track
+inbound --> part
+inbound --> job
+ledger --> captioning
+ledger --> outbox
+worker --> start
+worker --> ready
+worker --> publish
+worker --> retention
+start --> fm
+start --> dispatcher
+ready --> track
+ready --> dispatcher
+dispatcher --> ts
+dispatcher --> tl
+dispatcher --> outbox
+publish --> fm
+publish --> ledger
+outbox --> message
+relay --> message
+opsApi --> ops
+ops --> job
+retention --> captioning
+keys ..> guard : keys for
+@enduml

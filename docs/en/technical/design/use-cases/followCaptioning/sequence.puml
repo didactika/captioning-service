@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Requester" as R
+participant "CaptioningsController" as CC
+participant "CaptioningsService" as CS
+participant "CaptioningViews" as V
+database "PostgreSQL" as D
+
+R -> CC : GET /v1/captionings/{uuid}
+CC -> CS : get(requester, uuid)
+CS -> D : the captioning, if visible, and its tracks
+alt not visible
+  CS --> CC : 404
+else
+  CS -> V : view
+  CC --> R : 200 status, tracks, history, requests sent
+end
+R -> CC : GET /v1/captionings?status=&reference=&file_uuid=&cursor=
+CC -> CS : list(requester, query)
+CS -> D : newest first, one page
+CC --> R : 200 items, next_cursor
+
+@enduml

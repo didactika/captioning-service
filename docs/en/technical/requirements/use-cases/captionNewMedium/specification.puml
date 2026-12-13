@@ -1,0 +1,23 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "captionNewMedium" as captionNewMedium {
+  state " " as Announced
+  state " " as Started
+  state " " as Ignored
+
+  [*] --> Announced
+  Announced --> Ignored : System leaves alone a file it should not caption
+  Announced --> Started : System stores the captioning into the default languages and queues its start
+  Ignored --> [*]
+  Started --> [*]
+
+  note on link
+    File manager: file_available
+    System: captioning_started
+  end note
+}
+
+@enduml

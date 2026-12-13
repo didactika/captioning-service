@@ -1,0 +1,25 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "requestCaptioning" as requestCaptioning {
+  state " " as Start
+  state " " as Checked
+  state " " as Stored
+  state " " as Refused
+
+  [*] --> Start
+  Start --> Checked : Requester names a file and, optionally, the languages and a priority
+  Checked --> Refused : System refuses a second captioning of the file, too many languages or automatic captions it keeps
+  Checked --> Stored : System stores the captioning and queues its start, or returns the one already stored
+  Refused --> [*]
+  Stored --> [*]
+
+  note on link
+    Requester: POST /v1/captionings
+    System: 201 new, 200 repeated
+  end note
+}
+
+@enduml

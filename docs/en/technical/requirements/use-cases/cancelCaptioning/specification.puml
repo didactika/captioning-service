@@ -1,0 +1,24 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "cancelCaptioning" as cancelCaptioning {
+  state " " as Asked
+  state " " as Canceled
+  state " " as Unchanged
+
+  [*] --> Asked
+  Asked --> Unchanged : System leaves a captioning that has ended as it is
+  Asked --> Canceled : System cancels the captioning, its open tracks and the work it asked for
+  Unchanged --> [*]
+  Canceled --> [*]
+
+  note on link
+    Requester: DELETE /v1/captionings/{uuid}
+    Ordering service: cancel_captioning
+    File manager: file_deleted
+  end note
+}
+
+@enduml

@@ -1,0 +1,24 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Requester" as user <<actor>>
+class "Captionings API" as api <<boundary>>
+class "Order consumer" as consumer <<boundary>>
+class "Captioning ledger" as ledger <<control>>
+class "Remote cancellation runner" as remote <<control>>
+class "Event outbox" as outbox <<control>>
+class "Captioning" as captioning <<entity>>
+class "Track" as track <<entity>>
+
+user --> api : 1: DELETE
+consumer --> ledger : 1b: cancel_captioning or file_deleted
+api --> ledger : 2: cancel(uuid)
+ledger --> captioning : 3: CANCELED, if in progress
+ledger --> track : 4: open tracks CANCELED
+ledger --> outbox : 5: captioning_canceled, cancel orders
+ledger --> remote : 6: REMOTE_CANCELLATION with the API transport
+
+@enduml

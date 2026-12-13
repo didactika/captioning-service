@@ -1,0 +1,82 @@
+@startuml
+!theme plain
+hide empty members
+hide circle
+skinparam linetype polyline
+skinparam nodesep 60
+skinparam ranksep 70
+top to bottom direction
+
+package "Level 1 - Core" <<level1>> {
+  class Captioning {
+    uuid
+    reference
+    priority
+    source
+    status
+    history
+    targets
+  }
+}
+
+package "Level 2 - Structural" <<level2>> {
+  class File {
+    uuid
+    media_type
+    languages
+  }
+  class Track {
+    language
+    kind
+    status
+    key
+  }
+  class "Remote request" as Remote {
+    service
+    request uuid
+  }
+}
+
+package "Level 3 - Detail" <<level3>> {
+  class Rendition {
+    key
+    has_audio
+    size
+  }
+  class "Result part" as Part {
+    origin
+    index, count
+    segments
+  }
+  class Job {
+    type
+    status
+    attempts
+  }
+}
+
+package "Level 4 - Support" <<level4>> {
+  class "Read grant" as Grant {
+    url
+    expires_at
+  }
+  class Credential {
+    id
+    scopes
+  }
+  class Message {
+    type
+    fired_at
+  }
+}
+
+Credential "1" -down- "0..*" Captioning : owns
+Captioning "0..*" -down- "1" File : captions
+Captioning "1" *-down- "0..*" Track : produces
+Captioning "1" o-down- "0..2" Remote : asks
+File "1" *-down- "1..*" Rendition : has
+Remote "1" o-down- "0..*" Part : answers in
+Captioning "1" o-down- "0..*" Job : is worked by
+Rendition "1" -down- "0..*" Grant : is read with
+Captioning "1" .down. "0..*" Message : is announced by
+@enduml

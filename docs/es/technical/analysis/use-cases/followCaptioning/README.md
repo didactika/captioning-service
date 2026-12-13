@@ -1,0 +1,33 @@
+---
+id: UC-005
+name: followCaptioning
+title: Seguir los subtitulados
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# UC-005 Seguir los subtitulados — realización de análisis
+
+| Resumen | Requisitos | Análisis | Diseño | Implementación | Pruebas |
+| --- | --- | --- | --- | --- | --- |
+| [Casos de uso](../../../requirements/use-case-overview.svg) | [Requisitos](../../../requirements/use-cases/followCaptioning/README.md) | **Análisis** | [Diseño](../../../design/use-cases/followCaptioning/README.md) | [Implementación](../../../implementation/use-cases/followCaptioning/README.md) | [Pruebas](../../../implementation/use-cases/followCaptioning/README.md#pruebas) |
+
+Requisitos: [README](../../../requirements/use-cases/followCaptioning/README.md)
+
+## Clases participantes
+
+| Clase | Estereotipo | Responsabilidad |
+| --- | --- | --- |
+| Captionings API | boundary | Lee un subtitulado o una página. |
+| Captioning reader | control | Aplica la visibilidad y la paginación. |
+| Captioning views | control | Convierte las filas guardadas en lo que muestra la API. |
+| Captioning, Track | entity | El subtitulado y sus pistas. |
+
+## Colaboración
+
+![Colaboración](./collaboration.svg)
+
+## Notas
+
+Los subtitulados que inicia `file_available` pertenecen al propio servicio; un solicitante los ve con `captionings:read_all`.

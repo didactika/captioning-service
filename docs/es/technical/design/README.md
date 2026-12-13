@@ -1,0 +1,93 @@
+---
+id: DES
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# Diseño
+
+## Arquitectura
+
+El servicio de subtitulado es un orquestador en TypeScript con NestJS y Fastify. No tiene motor propio: une un gestor de archivos, un servicio de transcripción y un servicio de traducción, guarda el estado de cada subtitulado en PostgreSQL y se comunica con los demás mediante órdenes y eventos en RabbitMQ, por sus API HTTP o por ambos.
+
+El servicio es una sola imagen que se ejecuta como procesos separados. Cada uno carga solo los módulos que usa y valida solo las variables que lee:
+
+| Proceso | Punto de entrada | Qué hace |
+| --- | --- | --- |
+| `api` | `src/main.api.ts` | Sirve la API HTTP: pide, lista, lee y cancela subtitulados; cola, métricas y salud. |
+| `subscriber` | `src/main.subscriber.ts` | Consume sus órdenes y los eventos de los otros tres servicios; guarda lo que llega y encola trabajos, sin llamar a la red. |
+| `worker` | `src/main.worker.ts` | Ejecuta los trabajos de la cola: inicios, consultas, resultados, publicaciones de pistas, cancelaciones remotas y retención. Es el único proceso que llama a los demás servicios. |
+| `publisher` | `src/main.publisher.ts` | Envía desde la bandeja de salida los eventos del servicio y sus órdenes a los demás servicios. |
+| `keys` | `src/main.keys.ts` | Crea claves, las imprime y termina. |
+
+Tres rasgos dan forma al diseño. Primero, **cada paso es un trabajo** guardado en la base de datos, así que un fallo repite un paso, cada pista se guarda en su propio trabajo y los límites de trabajo en curso frenan lo que los demás servicios no pueden asumir. Segundo, **cada mensaje se aplica una sola vez y se envía con su cambio**: una bandeja de entrada toma cada mensaje una vez, cada cambio depende del estado, así que cualquier orden de llegada lleva al mismo estado, y una bandeja de salida envía lo que se guardó. Tercero, **el transporte es configuración**: los mismos pasos llegan a los demás servicios por órdenes y eventos, por sus API o por ambos.
+
+El código se organiza por funcionalidad en `src/modules`, y cada `interface` y `type` vive en `src/types/<funcionalidad>/`.
+
+| Módulo | Responsabilidad |
+| --- | --- |
+| `auth`, `audit` | Claves de servicio y tokens con permisos; quién hizo qué por la API, y cada rechazo. |
+| `captionings` | `CaptioningsService` inicia, cancela y lee subtitulados; `CaptioningLedger` cambia su estado y avisa a los demás servicios; `InboundService` recoge lo que dicen los demás; `TrackLedger` termina la publicación de una pista. |
+| `clients` | `FileManagerClient`, `TranscriptionClient` y `TranslationClient` sobre `HttpJsonClient`: cada llamada queda registrada y cada respuesta que no es un éxito se convierte en un `ServiceError` con un tipo. |
+| `work` | `Dispatcher`, `FileManagerOrders`, los ejecutores de cada trabajo y `ServiceOutcomes`, que decide si esperar, reintentar o fallar. |
+| `tracks` | `SubtitleFormats` escribe WebVTT; `TrackNaming` rellena las plantillas de clave y etiqueta; `SegmentFingerprint` calcula la huella de una lista de segmentos. |
+| `orders` | El consumidor, enlazado con una clave de enrutado exacta por mensaje. |
+| `events` | Bandeja de salida, publicador, firmas y campos sellados. |
+| `queue`, `worker` | La cola de trabajos en PostgreSQL, su worker y la retención. |
+| `operations` | Salud, cola y métricas. |
+| `extensions` | Módulos de API que añade un despliegue y nombra en `EXTENSION_MODULES`. El servicio no trae ninguno. |
+
+| Trabajo | Qué hace |
+| --- | --- |
+| `CAPTIONING_START` | Espera a que haya sitio por debajo de `TRANSCRIPTION_MAX_IN_FLIGHT`, consigue el permiso de lectura (o lo pide por orden) y pide la transcripción. |
+| `TRANSCRIPTION_POLL`, `TRANSLATION_POLL` | Leen la transcripción o la traducción por la API y se la pasan a `InboundService`. |
+| `TRANSCRIPT_READY` | Une la transcripción, escribe la pista original y pide la traducción. |
+| `TRANSLATION_READY` | Une un idioma y escribe su pista. |
+| `TRACK_PUBLICATION` | Guarda una pista, por la API con una condición o con la orden `store_attachment`. |
+| `REMOTE_CANCELLATION` | Cancela por su API la transcripción o la traducción que había pedido un subtitulado cancelado. |
+| `RETENTION_CLEANUP` | Borra un tipo de registro que superó su retención, por lotes. |
+
+## Clases de diseño
+
+![Clases de diseño](./class-diagram.svg)
+
+## Componentes
+
+![Componentes](./components/components.svg)
+
+## Despliegue
+
+![Despliegue](./deployment/deployment.svg)
+
+La misma imagen se ejecuta con Docker Compose (`etc/compose/docker-compose.yaml`) y con Kubernetes (`etc/kubernetes/base`). En Kubernetes cada proceso tiene su deployment y un job aplica las migraciones. El worker solo necesita las direcciones y las claves de los demás servicios para los transportes que usan sus API.
+
+## Modelo de datos
+
+![Modelo de datos](./data-model/data-model.svg)
+
+| Esquema | Tabla | Guarda | Hasta |
+| --- | --- | --- | --- |
+| `captioning` | `captioning` | Cada subtitulado: quién lo inició y cómo, su `reference` y su prioridad, el archivo y la versión, los idiomas pedidos y detectados, los destinos, el estado y el historial, el fallo, las peticiones enviadas y cuántos permisos de lectura se renovaron. | `RETENTION_REQUEST_DAYS` después de terminar |
+| `captioning` | `track` | Cada pista, una por idioma: tipo, estado, el contenido WebVTT mientras espera a guardarse, huella, modelo, clave y fallo. | Con su subtitulado; su contenido se vacía cuando termina |
+| `captioning` | `result_part` | Cada parte de un resultado recibido de otro servicio, con su índice y su número total. | Hasta que se unen las partes o termina el subtitulado |
+| `operations` | `process_queue` | Los trabajos anteriores con su estado, intentos, prioridad, disponibilidad y reserva; un `dedupe_key` único impide una segunda copia de un trabajo sin terminar. | `RETENTION_FINISHED_JOB_DAYS` o `RETENTION_FAILED_JOB_DAYS` |
+| `operations` | `webservice_log` | Cada llamada a la API de otro servicio: nombre, estado, ruta sin identificadores, resultado y `durationMs`. | `RETENTION_OUTBOUND_CALL_DAYS` |
+| `operations` | `audit_log` | Quién pidió o canceló qué subtitulado por la API, y cada llamada rechazada. | `RETENTION_AUDIT_DAYS` |
+| `operations` | `deleted_record` | Marcas de registros borrados, para que un mensaje tardío no los resucite. | `RETENTION_DELETED_RECORD_DAYS` |
+| `resilientmq` | `inbox_events`, `outbox_events`, `metric_events` | Mensajes recibidos, eventos y órdenes por enviar y métricas de la librería de mensajería. | `RETENTION_MESSAGE_DAYS`, `RETENTION_METRIC_DAYS` |
+
+En `public` solo vive la tabla de migraciones aplicadas, `_prisma_migrations`. Las pistas y las partes apuntan a su subtitulado con `ON DELETE CASCADE`. Cada cambio de estado es un `UPDATE` condicional que añade al historial en la misma sentencia. El servicio no guarda medios ni subtítulos una vez guardados en el gestor de archivos.
+
+## Realizaciones de los casos de uso
+
+| ID | Caso de uso | Secuencia |
+| --- | --- | --- |
+| UC-001 | [Subtitular por sí solo un medio nuevo](./use-cases/captionNewMedium/README.md) | [secuencia](./use-cases/captionNewMedium/sequence.svg) |
+| UC-002 | [Pedir un subtitulado](./use-cases/requestCaptioning/README.md) | [secuencia](./use-cases/requestCaptioning/sequence.svg) |
+| UC-003 | [Pedir un subtitulado por el bus](./use-cases/orderCaptioning/README.md) | [secuencia](./use-cases/orderCaptioning/sequence.svg) |
+| UC-004 | [Subtitular un archivo](./use-cases/captionFile/README.md) | [secuencia](./use-cases/captionFile/sequence.svg) |
+| UC-005 | [Seguir los subtitulados](./use-cases/followCaptioning/README.md) | [secuencia](./use-cases/followCaptioning/sequence.svg) |
+| UC-006 | [Cancelar un subtitulado](./use-cases/cancelCaptioning/README.md) | [secuencia](./use-cases/cancelCaptioning/sequence.svg) |
+| UC-007 | [Operar el servicio](./use-cases/operateService/README.md) | [secuencia](./use-cases/operateService/sequence.svg) |
+| UC-008 | [Crear claves](./use-cases/createKeys/README.md) | [secuencia](./use-cases/createKeys/sequence.svg) |

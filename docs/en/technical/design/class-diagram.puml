@@ -1,0 +1,114 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class CaptioningsController {
+  create()
+  list()
+  get()
+  cancel()
+}
+class OperationsController {
+  queue()
+  metrics()
+  live()
+  ready()
+}
+class OrderSubscriberService {
+  start()
+  handlers()
+}
+class CaptioningsService {
+  submit()
+  submitOrder()
+  fromFileAvailable()
+  fromFileDeleted()
+  cancel()
+  cancelOrder()
+  get()
+  list()
+}
+class InboundService {
+  grantIssued()
+  transcriptionPart()
+  translationPart()
+  captionStored()
+}
+class CaptioningLedger {
+  move()
+  fail()
+  cancel()
+  closeIfDone()
+  completeWithoutSpeech()
+}
+class TrackLedger {
+  published()
+}
+class CaptioningViews
+class ServiceWorker
+class StartRunner
+class TranscriptionPollRunner
+class TranscriptReadyRunner
+class TranslationPollRunner
+class TranslationReadyRunner
+class TrackPublicationRunner
+class RemoteCancellationRunner
+class RetentionRunner
+class Dispatcher
+class FileManagerOrders
+class ServiceOutcomes
+class FileManagerClient
+class TranscriptionClient
+class TranslationClient
+class HttpJsonClient
+class SubtitleFormats
+class TrackNaming
+class SegmentFingerprint
+class EventOutbox {
+  record()
+}
+class EventPublisherService
+class MessageGuard
+
+CaptioningsController --> CaptioningsService
+CaptioningsService --> CaptioningLedger
+CaptioningsService --> CaptioningViews
+OrderSubscriberService --> MessageGuard
+OrderSubscriberService --> CaptioningsService
+OrderSubscriberService --> InboundService
+InboundService --> CaptioningLedger
+CaptioningLedger --> EventOutbox
+TrackLedger --> CaptioningLedger
+ServiceWorker --> StartRunner
+ServiceWorker --> TranscriptionPollRunner
+ServiceWorker --> TranscriptReadyRunner
+ServiceWorker --> TranslationPollRunner
+ServiceWorker --> TranslationReadyRunner
+ServiceWorker --> TrackPublicationRunner
+ServiceWorker --> RemoteCancellationRunner
+ServiceWorker --> RetentionRunner
+StartRunner --> FileManagerClient
+StartRunner --> FileManagerOrders
+StartRunner --> Dispatcher
+TranscriptionPollRunner --> InboundService
+TranslationPollRunner --> InboundService
+TranscriptReadyRunner --> SegmentFingerprint
+TranscriptReadyRunner --> SubtitleFormats
+TranscriptReadyRunner --> Dispatcher
+TranslationReadyRunner --> SubtitleFormats
+TrackPublicationRunner --> TrackNaming
+TrackPublicationRunner --> FileManagerClient
+TrackPublicationRunner --> FileManagerOrders
+TrackPublicationRunner --> TrackLedger
+TrackPublicationRunner --> ServiceOutcomes
+Dispatcher --> TranscriptionClient
+Dispatcher --> TranslationClient
+Dispatcher --> EventOutbox
+FileManagerOrders --> EventOutbox
+FileManagerClient --|> HttpJsonClient
+TranscriptionClient --|> HttpJsonClient
+TranslationClient --|> HttpJsonClient
+EventPublisherService ..> EventOutbox : sends what it saved
+@enduml

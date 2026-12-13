@@ -1,0 +1,23 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Operator" as op <<actor>>
+class "Operations API" as api <<boundary>>
+class "Operations reader" as reader <<control>>
+class "Service worker" as worker <<control>>
+class "Retention runner" as retention <<control>>
+class "Captioning ledger" as ledger <<control>>
+class "Job" as job <<entity>>
+class "Captioning" as captioning <<entity>>
+
+op --> api : 1: health, queue, metrics
+api --> reader : 2: figures
+reader --> job : 3: counts and durations
+worker --> retention : 4: RETENTION_CLEANUP per kind of record
+retention --> captioning : 5: deletes ended ones past retention
+worker --> ledger : 6: a job FAILED fails its track or captioning
+
+@enduml

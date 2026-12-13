@@ -1,0 +1,22 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "followCaptioning" as followCaptioning {
+  state " " as Asked
+  state " " as Shown
+  state " " as Hidden
+
+  [*] --> Asked
+  Asked --> Hidden : System answers 404 for a captioning the requester may not see
+  Asked --> Shown : System shows the captioning with its tracks, history and requests sent, or a page
+  Hidden --> [*]
+  Shown --> [*]
+
+  note on link
+    Requester: GET /v1/captionings, GET /v1/captionings/{uuid}
+  end note
+}
+
+@enduml

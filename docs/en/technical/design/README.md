@@ -1,0 +1,93 @@
+---
+id: DES
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# Design
+
+## Architecture
+
+The captioning service is an orchestrator in TypeScript with NestJS and Fastify. It has no engine of its own: it joins a file manager, a transcription service and a translation service, keeps the state of every captioning in PostgreSQL, and talks to the others by orders and events on RabbitMQ, through their HTTP APIs, or both.
+
+The service is one image that runs as separate processes. Each one loads only the modules it uses and validates only the variables it reads:
+
+| Process | Entry point | What it does |
+| --- | --- | --- |
+| `api` | `src/main.api.ts` | Serves the HTTP API: asks for, lists, reads and cancels captionings; queue, metrics and health. |
+| `subscriber` | `src/main.subscriber.ts` | Consumes its orders and the events of the other three services; keeps what arrives and queues jobs, without calling the network. |
+| `worker` | `src/main.worker.ts` | Runs the jobs of the queue: starts, polls, results, publications of tracks, remote cancellations and retention. The only process that calls the other services. |
+| `publisher` | `src/main.publisher.ts` | Sends the events of the service and its orders to the other services, from the outbox. |
+| `keys` | `src/main.keys.ts` | Creates keys, prints them and exits. |
+
+Three traits shape the design. First, **every step is a job** kept in the database, so a crash repeats one step, each track is stored by its own job, and limits of work in flight hold back what the other services cannot take. Second, **every message is applied once and sent with its change**: an inbox takes each message once, every change is conditional on the status so any order of arrival reaches the same state, and an outbox sends what was saved. Third, **the transport is configuration**: the same steps reach the other services by orders and events, through their APIs, or both.
+
+The code is organised by feature under `src/modules`, and every `interface` and `type` lives in `src/types/<feature>/`.
+
+| Module | Responsibility |
+| --- | --- |
+| `auth`, `audit` | Service keys and tokens with scopes; who did what through the API, and every refusal. |
+| `captionings` | `CaptioningsService` starts, cancels and reads captionings; `CaptioningLedger` changes their status and tells the other services; `InboundService` takes what the others tell; `TrackLedger` ends the publication of a track. |
+| `clients` | `FileManagerClient`, `TranscriptionClient`, `TranslationClient` over `HttpJsonClient`: every call logged, every answer that is not a success turned into a `ServiceError` with a kind. |
+| `work` | `Dispatcher`, `FileManagerOrders`, the runners of each job, and `ServiceOutcomes`, which decides wait, retry or fail. |
+| `tracks` | `SubtitleFormats` writes WebVTT; `TrackNaming` fills the key and label templates; `SegmentFingerprint` computes the fingerprint of a list of segments. |
+| `orders` | The subscriber, bound with one exact routing key per message. |
+| `events` | Outbox, publisher, signatures and sealed fields. |
+| `queue`, `worker` | The job queue in PostgreSQL, its worker and retention. |
+| `operations` | Health, queue and metrics. |
+| `extensions` | API modules a deployment adds and names in `EXTENSION_MODULES`. The service ships none. |
+
+| Job | What it does |
+| --- | --- |
+| `CAPTIONING_START` | Waits for room under `TRANSCRIPTION_MAX_IN_FLIGHT`, gets the read grant (or asks for it by order) and asks for the transcription. |
+| `TRANSCRIPTION_POLL`, `TRANSLATION_POLL` | Read the transcription or the translation through the API and hand it to `InboundService`. |
+| `TRANSCRIPT_READY` | Joins the transcript, writes the original track and asks for the translation. |
+| `TRANSLATION_READY` | Joins one language and writes its track. |
+| `TRACK_PUBLICATION` | Stores one track, through the API with a condition or by the order `store_attachment`. |
+| `REMOTE_CANCELLATION` | Cancels through their API the transcription or translation a canceled captioning had asked for. |
+| `RETENTION_CLEANUP` | Deletes one kind of record past its retention, in batches. |
+
+## Design classes
+
+![Design classes](./class-diagram.svg)
+
+## Components
+
+![Components](./components/components.svg)
+
+## Deployment
+
+![Deployment](./deployment/deployment.svg)
+
+The same image runs with Docker Compose (`etc/compose/docker-compose.yaml`) and with Kubernetes (`etc/kubernetes/base`). In Kubernetes each process has its deployment and a job applies the migrations. The worker needs the addresses and keys of the other services only for the transports that use their APIs.
+
+## Data model
+
+![Data model](./data-model/data-model.svg)
+
+| Schema | Table | Keeps | Until |
+| --- | --- | --- | --- |
+| `captioning` | `captioning` | Each captioning: who started it and how, its `reference` and priority, the file and rendition, the languages asked for and found, the targets, the status and history, the failure, the requests sent and how many read grants were renewed. | `RETENTION_REQUEST_DAYS` after it ended |
+| `captioning` | `track` | Each track, one per language: kind, status, the WebVTT content while it waits to be stored, fingerprint, model, key, failure. | With its captioning; its content is emptied once it ends |
+| `captioning` | `result_part` | Each part of a result received from another service, with its index and count. | Until the parts are joined, or the captioning ends |
+| `operations` | `process_queue` | The jobs above with their status, attempts, priority, availability and lease; a unique `dedupe_key` refuses a second copy of an unfinished job. | `RETENTION_FINISHED_JOB_DAYS` or `RETENTION_FAILED_JOB_DAYS` |
+| `operations` | `webservice_log` | Every call to the API of another service: name, status, path without identifiers, result and `durationMs`. | `RETENTION_OUTBOUND_CALL_DAYS` |
+| `operations` | `audit_log` | Who asked for or canceled which captioning through the API, and every refused call. | `RETENTION_AUDIT_DAYS` |
+| `operations` | `deleted_record` | Marks of deleted records, so a late message does not bring them back. | `RETENTION_DELETED_RECORD_DAYS` |
+| `resilientmq` | `inbox_events`, `outbox_events`, `metric_events` | Messages received, events and orders to send, and metrics of the messaging library. | `RETENTION_MESSAGE_DAYS`, `RETENTION_METRIC_DAYS` |
+
+Only the table of applied migrations, `_prisma_migrations`, lives in `public`. Tracks and parts reference their captioning with `ON DELETE CASCADE`. Every move of status is a conditional `UPDATE` that appends to the history in the same statement. The service keeps no media and no caption once it is stored.
+
+## Use-case realizations
+
+| ID | Use case | Sequence |
+| --- | --- | --- |
+| UC-001 | [Caption a new medium on its own](./use-cases/captionNewMedium/README.md) | [sequence](./use-cases/captionNewMedium/sequence.svg) |
+| UC-002 | [Ask for a captioning](./use-cases/requestCaptioning/README.md) | [sequence](./use-cases/requestCaptioning/sequence.svg) |
+| UC-003 | [Order a captioning on the bus](./use-cases/orderCaptioning/README.md) | [sequence](./use-cases/orderCaptioning/sequence.svg) |
+| UC-004 | [Caption a file](./use-cases/captionFile/README.md) | [sequence](./use-cases/captionFile/sequence.svg) |
+| UC-005 | [Follow captionings](./use-cases/followCaptioning/README.md) | [sequence](./use-cases/followCaptioning/sequence.svg) |
+| UC-006 | [Cancel a captioning](./use-cases/cancelCaptioning/README.md) | [sequence](./use-cases/cancelCaptioning/sequence.svg) |
+| UC-007 | [Operate the service](./use-cases/operateService/README.md) | [sequence](./use-cases/operateService/sequence.svg) |
+| UC-008 | [Create keys](./use-cases/createKeys/README.md) | [sequence](./use-cases/createKeys/sequence.svg) |

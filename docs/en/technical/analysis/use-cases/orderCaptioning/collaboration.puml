@@ -1,0 +1,24 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Ordering service" as svc <<actor>>
+class "Order consumer" as consumer <<boundary>>
+class "Message guard" as guard <<control>>
+class "Captioning intake" as intake <<control>>
+class "Event outbox" as outbox <<control>>
+class "Event relay" as relay <<boundary>>
+class "Captioning" as captioning <<entity>>
+class "Message" as message <<entity>>
+
+svc --> consumer : 1: caption_file
+consumer --> message : 2: inbox, applied once
+consumer --> guard : 3: signature
+consumer --> intake : 4: submitOrder(order)
+intake --> captioning : 5: stores it, or fails it
+intake --> outbox : 6: captioning_started or captioning_failed
+relay --> svc : 7: the events, later
+
+@enduml

@@ -1,0 +1,33 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam componentStyle rectangle
+
+package "Captioning service (one image)" {
+  [api] as api
+  [subscriber] as subscriber
+  [worker] as worker
+  [publisher] as publisher
+  [keys] as keys
+}
+database "PostgreSQL" as db
+queue "RabbitMQ" as bus
+package "Other services" {
+  [file manager] as fm
+  [transcription] as ts
+  [translation] as tl
+}
+
+api --> db
+subscriber --> db
+worker --> db
+publisher --> db
+bus --> subscriber : orders and events of the others
+publisher --> bus : events and orders
+worker --> fm : API, when FILE_MANAGER_TRANSPORT=api
+worker --> ts : API, when SERVICES_TRANSPORT=api or both
+worker --> tl : API, when SERVICES_TRANSPORT=api or both
+fm --> bus
+ts --> bus
+tl --> bus
+@enduml

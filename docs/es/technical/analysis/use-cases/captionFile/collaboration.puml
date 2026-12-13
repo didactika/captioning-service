@@ -1,0 +1,40 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Worker" as worker <<boundary>>
+class "Start runner" as start <<control>>
+class "Dispatcher" as dispatcher <<control>>
+class "Inbound" as inbound <<control>>
+class "Transcript ready runner" as tready <<control>>
+class "Translation ready runner" as lready <<control>>
+class "Track publication runner" as publish <<control>>
+class "Captioning ledger" as ledger <<control>>
+class "File manager" as fm <<boundary>>
+class "Transcription service" as ts <<boundary>>
+class "Translation service" as tl <<boundary>>
+class "Captioning" as captioning <<entity>>
+class "Track" as track <<entity>>
+class "Result part" as part <<entity>>
+
+worker --> start : 1: CAPTIONING_START
+start --> fm : 2: read grant of the audio
+start --> dispatcher : 3: transcribe
+dispatcher --> ts : 4: transcribe_media or POST
+ts --> inbound : 5: parts of the transcript
+inbound --> part : 6: keeps each part once
+worker --> tready : 7: TRANSCRIPT_READY
+tready --> track : 8: original track
+tready --> dispatcher : 9: translate
+dispatcher --> tl : 10: translate_content or POST
+tl --> inbound : 11: parts of each language
+worker --> lready : 12: TRANSLATION_READY
+lready --> track : 13: translated track
+worker --> publish : 14: TRACK_PUBLICATION
+publish --> fm : 15: store the caption with a condition
+publish --> ledger : 16: close the captioning with its last track
+ledger --> captioning : 17: completed or failed
+
+@enduml

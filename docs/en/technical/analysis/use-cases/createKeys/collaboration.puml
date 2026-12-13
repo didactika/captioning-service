@@ -1,0 +1,19 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Operator" as op <<actor>>
+class "keys command" as cmd <<boundary>>
+class "Key factory" as factory <<control>>
+class "Service key" as key <<entity>>
+class "Message keys" as mkeys <<entity>>
+
+op --> cmd : 1: arguments
+cmd --> factory : 2: create
+factory --> key : 3: secret and Argon2id hash
+factory --> mkeys : 4: Ed25519 and X25519 pairs
+cmd --> op : 5: prints
+
+@enduml
