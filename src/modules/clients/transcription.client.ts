@@ -14,7 +14,7 @@ export class TranscriptionClient extends HttpJsonClient {
         super({
             name: "transcription",
             baseUrl: config.get<string>("TRANSCRIPTION_URL") ?? "http://transcription.invalid",
-            key: HttpJsonClient.keyFrom(config.get<string>("TRANSCRIPTION_KEY_FILE"), config.get<string>("TRANSCRIPTION_KEY")),
+            key: config.get<string>("SERVICES_TRANSPORT") !== "bus" ? HttpJsonClient.keyFrom(config.get<string>("TRANSCRIPTION_KEY_FILE"), config.get<string>("TRANSCRIPTION_KEY")) : "",
             timeoutMs: config.getOrThrow<number>("SERVICE_TIMEOUT_MS"),
         }, prisma);
     }

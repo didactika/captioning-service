@@ -90,13 +90,15 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409':
-          description: Another requester already used this `request.uuid`, or the file already has automatic captions and `EXISTING_AUTO_CAPTIONS` is `keep`.
+          description: Another requester already used this `request.uuid`, the file already has a captioning in progress, or it already has automatic captions and `EXISTING_AUTO_CAPTIONS` is `keep`.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               examples:
                 taken:
                   value: { type: 'https://captioning.example.org/problems/request-uuid-taken', title: Conflict, status: 409, detail: Another requester already used this request.uuid., code: request_uuid_taken }
+                inProgress:
+                  value: { type: 'https://captioning.example.org/problems/captioning-in-progress', title: Conflict, status: 409, detail: The file already has a captioning in progress; cancel it or wait for it to end., code: captioning_in_progress }
                 autoCaptionsExist:
                   value: { type: 'https://captioning.example.org/problems/auto-captions-exist', title: Conflict, status: 409, detail: 'The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.', code: auto_captions_exist }
         '422':
@@ -144,7 +146,7 @@ paths:
                         priority: normal
                         source: event
                         status: transcribing
-                        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: 'bunny-stream:100001', name: Lesson 01 }
+                        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: 'local:media', name: Lesson 01 }
                         source_language: null
                         language: null
                         target_languages: [en, fr]
@@ -341,7 +343,7 @@ components:
         priority: high
         source: api
         status: completed
-        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: 'bunny-stream:100001', name: Lesson 01 }
+        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: 'local:media', name: Lesson 01 }
         source_language: es
         language: es
         target_languages: [en, pt]
@@ -350,7 +352,7 @@ components:
         tracks:
           - { language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, stored_at: '2026-12-11T09:02:18.300Z' }
           - { language: en, kind: translated, status: stored, key: en-auto, model: opus-mt-es-en, sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e, failure: null, stored_at: '2026-12-11T09:02:31.000Z' }
-          - { language: pt, kind: translated, status: kept, key: pt-auto, model: opus-mt-es-pt, sha256: null, failure: null, stored_at: '2026-12-11T09:02:31.400Z' }
+          - { language: pt, kind: translated, status: kept, key: pt-auto, model: opus-mt-es-pt, sha256: 9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6, failure: null, stored_at: '2026-12-11T09:02:31.400Z' }
         failure: null
         history:
           - { status: waiting, at: '2026-12-11T09:00:00.100Z' }
@@ -547,7 +549,7 @@ components:
       type: object
       required: [reason_code, message, retryable]
       properties:
-        reason_code: { type: string, description: 'Stable code: no_audio, auto_captions_exist, file_manager_<code>, transcription_<code>, translation_<code>, result_mismatch, no_track_stored, retries_exhausted…' }
+        reason_code: { type: string, description: 'Stable code: no_audio, auto_captions_exist, captioning_in_progress, too_many_languages, file_manager_<code>, transcription_<code>, translation_<code>, result_mismatch, no_track_stored, retries_exhausted…' }
         message: { type: string }
         retryable: { type: boolean }
     Track:

@@ -28,6 +28,14 @@ export interface TrackJobDetails extends CaptioningJobDetails {
     language: string;
 }
 
+/** The requests a canceled captioning had asked of transcription and translation through their API. */
+export interface RemoteCancellationDetails extends CaptioningJobDetails {
+    /** The `request.uuid` of its transcription, when it was still running. */
+    transcriptionUuid?: string;
+    /** The `request.uuid` of its translation, when it was still running. */
+    translationUuid?: string;
+}
+
 /** One target swept past its retention. */
 export interface RetentionCleanupDetails extends ProcessDetailsBase {
     target:
@@ -51,6 +59,7 @@ export interface ProcessDetailsByType {
     [ProcessType.TRANSLATION_READY]: TrackJobDetails;
     [ProcessType.TRACK_PUBLICATION]: TrackJobDetails;
     [ProcessType.RETENTION_CLEANUP]: RetentionCleanupDetails;
+    [ProcessType.REMOTE_CANCELLATION]: RemoteCancellationDetails;
 }
 
 /** The payload of any job. */

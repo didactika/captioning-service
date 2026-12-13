@@ -15,7 +15,7 @@ export class FileManagerClient extends HttpJsonClient {
         super({
             name: "file-manager",
             baseUrl: config.get<string>("FILE_MANAGER_URL") ?? "http://file-manager.invalid",
-            key: HttpJsonClient.keyFrom(config.get<string>("FILE_MANAGER_KEY_FILE"), config.get<string>("FILE_MANAGER_KEY")),
+            key: config.get<string>("FILE_MANAGER_TRANSPORT") === "api" ? HttpJsonClient.keyFrom(config.get<string>("FILE_MANAGER_KEY_FILE"), config.get<string>("FILE_MANAGER_KEY")) : "",
             timeoutMs: config.getOrThrow<number>("SERVICE_TIMEOUT_MS"),
         }, prisma);
     }

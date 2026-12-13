@@ -24,9 +24,6 @@ import { CaptioningsService } from "../captionings/captionings.service";
 import { InboundService } from "../captionings/inbound.service";
 import type { z } from "zod";
 
-/** The orders the service takes, by name; the type of each is `<EVENT_NAMESPACE>.<name>`. */
-export const ORDER_NAMES = ["transcribe_media", "cancel_captioning"] as const;
-
 /**
  * Reads, from `ORDER_QUEUE`, the orders of the service (`caption_file`,
  * `cancel_captioning`) and the events it works with: `file_available` and
@@ -134,8 +131,8 @@ export class OrderSubscriberService implements OnApplicationShutdown {
 
         const answers = this.config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus"
             ? [
-                on(`${files}.read_grant_issued`, ReadGrantIssuedSchema, async (event) => event.request.reference && await this.inbound.grantIssued(event.request.reference, { url: event.grant.url, rendition: event.grant.rendition })),
-                on(`${files}.read_grant_refused`, ReadGrantRefusedSchema, async (event) => event.request.reference && await this.inbound.grantRefused(event.request.reference, event.failure)),
+                on(`${files}.read_grant_issued`, ReadGrantIssuedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.grantIssued(event.request.reference, { url: event.grant.url, rendition: event.grant.rendition })),
+                on(`${files}.read_grant_refused`, ReadGrantRefusedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.grantRefused(event.request.reference, event.failure)),
                 on(`${files}.attachment_stored`, AttachmentStoredSchema, async (event) => await this.inbound.captionStored(event.requester, event.request?.reference, event.attachment.key, false)),
                 on(`${files}.attachment_refused`, AttachmentRefusedSchema, async (event) => event.failure.reason_code === "manual_exists"
                     ? await this.inbound.captionStored(event.requester, event.request.reference, event.attachment.key, true)

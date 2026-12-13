@@ -3,7 +3,7 @@ import RuntimeContext from "./runtime/runtime-context";
 import { OrderSubscriberService } from "./modules/orders/order-subscriber.service";
 
 /**
- * The subscriber runtime: takes the orders `transcribe_media` and
+ * The subscriber runtime: takes the orders `caption_file` and
  * `cancel_captioning` from the bus and stores them as requests.
  */
 async function bootstrap(): Promise<void> {

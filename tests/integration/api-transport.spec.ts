@@ -1,4 +1,5 @@
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { ProcessType } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaService } from "../../src/database/prisma.service";
@@ -55,5 +56,21 @@ describe("captionings, with the other services reached through their API", () =>
         await drainQueue(app);
 
         expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { reason_code: "no_audio" } });
+    });
+
+    it("tells transcription through its API when a captioning is canceled", async () => {
+        const uuid = randomUUID();
+
+        await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid, priority: "normal" }, file: { uuid: FILE } });
+        await drainQueue(app, [ProcessType.CAPTIONING_START]);
+
+        const captioning = await app.get(PrismaService).captioning.findUniqueOrThrow({ where: { uuid } });
+
+        expect(captioning.status).toBe("TRANSCRIBING");
+
+        await app.get(CaptioningsService).cancelOrder(uuid);
+        await drainQueue(app, [ProcessType.REMOTE_CANCELLATION]);
+
+        expect(services.calls.filter((call) => call.method === "DELETE").map((call) => `${call.service} ${call.path}`)).toEqual([`tr /v1/transcriptions/${captioning.transcriptionUuid}`]);
     });
 });

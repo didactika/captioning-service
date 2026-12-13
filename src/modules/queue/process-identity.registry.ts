@@ -15,7 +15,8 @@ import type {
 @Injectable()
 export class ProcessIdentityRegistry implements ProcessIdentityResolver {
     private static readonly READERS: ProcessIdentityReaders = {
-        [ProcessType.CAPTIONING_START]: ({ captioningUuid }) => [captioningUuid],
+        [ProcessType.CAPTIONING_START]: ({ captioningUuid, grant }) => [captioningUuid, grant ? "granted" : "start"],
+        [ProcessType.REMOTE_CANCELLATION]: ({ captioningUuid }) => [captioningUuid],
         [ProcessType.TRANSCRIPTION_POLL]: ({ captioningUuid }) => [captioningUuid],
         [ProcessType.TRANSCRIPT_READY]: ({ captioningUuid }) => [captioningUuid],
         [ProcessType.TRANSLATION_POLL]: ({ captioningUuid }) => [captioningUuid],

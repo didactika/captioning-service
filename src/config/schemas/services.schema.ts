@@ -10,6 +10,7 @@ import type { EnvironmentSection } from "../../types/config/environment-section.
  */
 export const NamespacesEnvironmentSchema: EnvironmentSection = {
     shape: {
+        SERVICES_TRANSPORT: z.enum(["bus", "api", "both"]).default("bus"),
         FILE_MANAGER_TRANSPORT: z.enum(["bus", "api"]).default("bus"),
         FILE_MANAGER_EVENT_NAMESPACE: EnvironmentValues.name("file-manager"),
         TRANSCRIPTION_EVENT_NAMESPACE: EnvironmentValues.name("transcription"),
@@ -28,7 +29,6 @@ export const NamespacesEnvironmentSchema: EnvironmentSection = {
  */
 export const DependenciesEnvironmentSchema: EnvironmentSection = {
     shape: {
-        SERVICES_TRANSPORT: z.enum(["bus", "api", "both"]).default("bus"),
         FILE_MANAGER_URL: z.url({ protocol: /^https?$/ }).optional(),
         FILE_MANAGER_KEY: z.string().optional(),
         FILE_MANAGER_KEY_FILE: z.string().optional(),
@@ -45,5 +45,16 @@ export const DependenciesEnvironmentSchema: EnvironmentSection = {
         TRANSCRIPTION_MAX_IN_FLIGHT: EnvironmentValues.integer(8, 1, 10_000),
         TRANSLATION_MAX_IN_FLIGHT: EnvironmentValues.integer(8, 1, 10_000),
     },
-    check: (values) => (values.FILE_MANAGER_TRANSPORT === "api" && !values.FILE_MANAGER_URL ? ["FILE_MANAGER_TRANSPORT=api needs FILE_MANAGER_URL"] : []),
+    check: (values) => {
+        const problems: string[] = [];
+        const throughApi = values.SERVICES_TRANSPORT !== "bus";
+        const onBus = values.SERVICES_TRANSPORT !== "api" || values.FILE_MANAGER_TRANSPORT === "bus";
+
+        if (values.FILE_MANAGER_TRANSPORT === "api" && !values.FILE_MANAGER_URL) problems.push("FILE_MANAGER_TRANSPORT=api needs FILE_MANAGER_URL");
+        if (throughApi && !values.TRANSCRIPTION_URL) problems.push(`SERVICES_TRANSPORT=${String(values.SERVICES_TRANSPORT)} needs TRANSCRIPTION_URL`);
+        if (throughApi && !values.TRANSLATION_URL) problems.push(`SERVICES_TRANSPORT=${String(values.SERVICES_TRANSPORT)} needs TRANSLATION_URL`);
+        if (onBus && values.EVENTS_ENABLED === false) problems.push("EVENTS_ENABLED=false stops every order on the bus: set SERVICES_TRANSPORT=api and FILE_MANAGER_TRANSPORT=api, or turn events on");
+
+        return problems;
+    },
 };

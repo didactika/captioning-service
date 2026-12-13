@@ -75,6 +75,7 @@ export class CaptioningsService {
 
         const repeated = body.request.uuid ? await this.prisma.captioning.findUnique({ where: { uuid: body.request.uuid } }) : null;
 
+        if (!repeated && await this.inProgress(body.file.uuid)) throw ProblemError.conflict("captioning_in_progress", "The file already has a captioning in progress; cancel it or wait for it to end.");
         if (!repeated && !body.force && await this.keeps(body.file.uuid)) {
             throw ProblemError.conflict("auto_captions_exist", "The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.");
         }
@@ -96,21 +97,48 @@ export class CaptioningsService {
      * @returns The captioning and whether it is new.
      */
     public async submitOrder(order: CaptionFileOrder): Promise<Submission> {
-        const refused = !order.force && !(await this.prisma.captioning.findUnique({ where: { uuid: order.request.uuid } })) && await this.keeps(order.file.uuid);
+        const targets = order.target_languages ?? this.defaultTargets;
+        const refusal = await this.prisma.captioning.findUnique({ where: { uuid: order.request.uuid } }) ? null : await this.refusalOf(order, targets.length);
         const submission = await this.create(ORDER_REQUESTER, {
             uuid: order.request.uuid,
             ...(order.request.reference ? { reference: order.request.reference } : {}),
             priority: order.request.priority,
             fileUuid: order.file.uuid,
             ...(order.source_language ? { sourceLanguage: order.source_language } : {}),
-            targets: (order.target_languages ?? this.defaultTargets).slice(0, this.maxTargets),
+            targets: targets.slice(0, this.maxTargets),
         });
 
-        if (refused && submission.created) {
-            await this.ledger.fail(order.request.uuid, { reason_code: "auto_captions_exist", message: "The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.", retryable: false });
-        }
+        if (refusal && submission.created) await this.ledger.fail(order.request.uuid, { ...refusal, retryable: false });
 
         return submission;
+    }
+
+    /**
+     * Why an order may not start, when it may not: too many languages, a
+     * captioning of the file already in progress, or automatic captions kept.
+     * The captioning is then created and failed at once, so that the requester
+     * hears it in `captioning_failed`.
+     *
+     * @param order - The order.
+     * @param targets - How many target languages it asks for.
+     * @returns The reason, or `null`.
+     */
+    private async refusalOf(order: CaptionFileOrder, targets: number): Promise<{ reason_code: string; message: string } | null> {
+        if (targets > this.maxTargets) return { reason_code: "too_many_languages", message: `At most ${this.maxTargets} target languages.` };
+        if (await this.inProgress(order.file.uuid)) return { reason_code: "captioning_in_progress", message: "The file already has a captioning in progress." };
+        if (!order.force && await this.keeps(order.file.uuid)) return { reason_code: "auto_captions_exist", message: "The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them." };
+
+        return null;
+    }
+
+    /**
+     * Whether a file has a captioning in progress: a file never has two at once.
+     *
+     * @param fileUuid - The file.
+     * @returns Whether it has.
+     */
+    private async inProgress(fileUuid: string): Promise<boolean> {
+        return await this.prisma.captioning.count({ where: { fileUuid, status: { in: [...ACTIVE_STATUSES] } } }) > 0;
     }
 
     /**
@@ -151,7 +179,7 @@ export class CaptioningsService {
             priority: "normal",
             fileUuid: event.file.uuid,
             ...(event.file.languages.length === 1 ? { sourceLanguage: event.file.languages[0]!.toLowerCase() } : {}),
-            targets: this.defaultTargets,
+            targets: this.defaultTargets.slice(0, this.maxTargets),
             library: `${event.file.library.provider}:${event.file.library.external_id}`,
             fileName: event.file.name,
             rendition: rendition.key,

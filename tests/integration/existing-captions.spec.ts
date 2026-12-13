@@ -86,4 +86,23 @@ describe("a file whose automatic captions are kept", () => {
 
         expect(started.map((one) => one.fileUuid)).toEqual(["9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"]);
     });
+
+    it("refuses a second captioning of a file in progress, and an order with too many languages", async () => {
+        await app.get(PrismaService).captioning.create({ data: { uuid: randomUUID(), source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "WAITING", history: [] } });
+
+        const refused = await app.inject({ method: "POST", url: "/v1/captionings", headers: { ...keys.writer!.header, "content-type": "application/json" }, payload: { file: { uuid: FILE }, force: true } });
+        const busy = randomUUID();
+        const many = randomUUID();
+
+        expect(refused.statusCode).toBe(409);
+        expect(JSON.parse(refused.body)).toMatchObject({ code: "captioning_in_progress" });
+
+        await deliver("captioning.caption_file", { request: { uuid: busy }, file: { uuid: FILE }, force: true });
+        await deliver("captioning.caption_file", { request: { uuid: many }, file: { uuid: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d" }, target_languages: Array.from({ length: 21 }, (_, index) => `l${String.fromCharCode(97 + index)}`) });
+
+        const prisma = app.get(PrismaService);
+
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: busy } })).toMatchObject({ status: "FAILED", failure: { reason_code: "captioning_in_progress" } });
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: many } })).toMatchObject({ status: "FAILED", failure: { reason_code: "too_many_languages" } });
+    });
 });

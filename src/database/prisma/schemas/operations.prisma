@@ -22,6 +22,7 @@ enum ProcessType {
   TRANSLATION_READY
   TRACK_PUBLICATION
   RETENTION_CLEANUP
+  REMOTE_CANCELLATION
 
   @@schema("operations")
 }

@@ -47,7 +47,9 @@ export default class TrackNaming {
 
     private static nameOf(language: string): string {
         try {
-            return new Intl.DisplayNames([language], { type: "language" }).of(language) ?? language;
+            const name = new Intl.DisplayNames([language], { type: "language" }).of(language) ?? language;
+
+            return name.toLowerCase() === "root" ? language : name;
         } catch {
             return language;
         }

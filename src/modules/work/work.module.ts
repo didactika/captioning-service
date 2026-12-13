@@ -7,12 +7,13 @@ import { Dispatcher } from "./dispatcher";
 import { FileManagerOrders } from "./file-manager-orders";
 import { StartRunner } from "./start.runner";
 import { TrackPublicationRunner } from "./track-publication.runner";
+import { RemoteCancellationRunner } from "./remote-cancellation.runner";
 import { TranscriptReadyRunner } from "./transcript-ready.runner";
 import { TranscriptionPollRunner } from "./transcription-poll.runner";
 import { TranslationPollRunner } from "./translation-poll.runner";
 import { TranslationReadyRunner } from "./translation-ready.runner";
 
-const RUNNERS = [StartRunner, TranscriptionPollRunner, TranscriptReadyRunner, TranslationPollRunner, TranslationReadyRunner, TrackPublicationRunner];
+const RUNNERS = [StartRunner, TranscriptionPollRunner, TranscriptReadyRunner, TranslationPollRunner, TranslationReadyRunner, TrackPublicationRunner, RemoteCancellationRunner];
 
 /** The jobs of a captioning: start, polls, results and the publication of each track. */
 @Module({

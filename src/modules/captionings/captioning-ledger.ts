@@ -1,8 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningStatus, Prisma, TrackStatus, type Captioning } from "@prisma/client";
+import { CaptioningStatus, Prisma, ProcessType, TrackStatus, type Captioning } from "@prisma/client";
 import { activeClient, runTransaction } from "../../database/transaction-context";
 import { EventOutbox } from "../events/event-outbox";
+import { ProcessQueueService } from "../queue/process-queue.service";
 import type { CaptioningReferenceBody, FailureBody, ServiceEvent, TrackOutcomeBody } from "../../types/events/event.types";
 
 /** The statuses of a captioning that is still being worked on. */
@@ -34,10 +35,11 @@ export class CaptioningLedger {
     public constructor(
         config: ConfigService,
         private readonly outbox: EventOutbox,
+        private readonly queue: ProcessQueueService,
     ) {
-        this.ordersOnBus = (config.get<string>("SERVICES_TRANSPORT") ?? "bus") !== "api";
-        this.transcriptionNamespace = config.get<string>("TRANSCRIPTION_EVENT_NAMESPACE") ?? "transcription";
-        this.translationNamespace = config.get<string>("TRANSLATION_EVENT_NAMESPACE") ?? "translation";
+        this.ordersOnBus = config.getOrThrow<string>("SERVICES_TRANSPORT") !== "api";
+        this.transcriptionNamespace = config.getOrThrow<string>("TRANSCRIPTION_EVENT_NAMESPACE");
+        this.translationNamespace = config.getOrThrow<string>("TRANSLATION_EVENT_NAMESPACE");
     }
 
     /**
@@ -115,6 +117,7 @@ export class CaptioningLedger {
             if (!canceled || !before) return null;
 
             await this.closeTracks(uuid, TrackStatus.CANCELED, null);
+            await this.cancelThroughApi(before);
             await this.outbox.record([...this.cancelOrders(before), { name: "captioning_canceled", body: { captioning: CaptioningLedger.referenceOf(canceled), file: { uuid: canceled.fileUuid } } }]);
 
             return canceled;
@@ -195,6 +198,17 @@ export class CaptioningLedger {
             data: { status, content: null, ...(failure ? { failure: failure as unknown as Prisma.InputJsonValue } : {}) },
         });
         await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid } });
+    }
+
+    private async cancelThroughApi(captioning: Captioning): Promise<void> {
+        if (this.ordersOnBus) return;
+
+        const transcriptionUuid = captioning.status === CaptioningStatus.TRANSCRIBING ? captioning.transcriptionUuid : null;
+        const translationUuid = captioning.status === CaptioningStatus.TRANSLATING && !captioning.translationDone ? captioning.translationUuid : null;
+
+        if (!transcriptionUuid && !translationUuid) return;
+
+        await this.queue.enqueue(ProcessType.REMOTE_CANCELLATION, { captioningUuid: captioning.uuid, ...(transcriptionUuid ? { transcriptionUuid } : {}), ...(translationUuid ? { translationUuid } : {}) });
     }
 
     private cancelOrders(captioning: Captioning): ServiceEvent[] {

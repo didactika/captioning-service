@@ -8,6 +8,7 @@ import { ProcessQueueService } from "../queue/process-queue.service";
 import { RoutedWorker } from "../queue/routed.worker";
 import { StartRunner } from "../work/start.runner";
 import { TrackPublicationRunner } from "../work/track-publication.runner";
+import { RemoteCancellationRunner } from "../work/remote-cancellation.runner";
 import { TranscriptReadyRunner } from "../work/transcript-ready.runner";
 import { TranscriptionPollRunner } from "../work/transcription-poll.runner";
 import { TranslationPollRunner } from "../work/translation-poll.runner";
@@ -65,6 +66,7 @@ export class ServiceWorker extends RoutedWorker {
         translationReady: TranslationReadyRunner,
         publication: TrackPublicationRunner,
         retention: RetentionRunner,
+        cancellation: RemoteCancellationRunner,
     ) {
         super(queue);
 
@@ -81,6 +83,7 @@ export class ServiceWorker extends RoutedWorker {
             [ProcessType.TRANSLATION_READY]: { runner: translationReady, concurrency: 2 },
             [ProcessType.TRACK_PUBLICATION]: { runner: publication, concurrency },
             [ProcessType.RETENTION_CLEANUP]: { runner: retention, concurrency: 1 },
+            [ProcessType.REMOTE_CANCELLATION]: { runner: cancellation, concurrency },
         };
     }
 

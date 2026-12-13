@@ -4,6 +4,7 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { ProcessQueueService } from "../../src/modules/queue/process-queue.service";
 import { StartRunner } from "../../src/modules/work/start.runner";
 import { TrackPublicationRunner } from "../../src/modules/work/track-publication.runner";
+import { RemoteCancellationRunner } from "../../src/modules/work/remote-cancellation.runner";
 import { TranscriptReadyRunner } from "../../src/modules/work/transcript-ready.runner";
 import { TranscriptionPollRunner } from "../../src/modules/work/transcription-poll.runner";
 import { TranslationPollRunner } from "../../src/modules/work/translation-poll.runner";
@@ -32,6 +33,7 @@ export async function drainQueue(app: NestFastifyApplication, types?: readonly P
         [ProcessType.TRANSLATION_READY]: app.get(TranslationReadyRunner),
         [ProcessType.TRACK_PUBLICATION]: app.get(TrackPublicationRunner),
         [ProcessType.RETENTION_CLEANUP]: app.get(RetentionRunner),
+        [ProcessType.REMOTE_CANCELLATION]: app.get(RemoteCancellationRunner),
     };
     const outcomes: DrainedOutcome[] = [];
     const waiting = new Set<number>();

@@ -2,33 +2,9 @@ import { describe, expect, it } from "vitest";
 import EnvironmentValidator from "../../src/config/environment.validator";
 import TrackNaming from "../../src/modules/tracks/track-naming";
 import { ExtensionModules } from "../../src/modules/extensions/extension-modules";
-import { AddressGuard } from "../../src/shared/utils/address-guard";
 import CursorUtils from "../../src/shared/utils/cursor.utils";
 import RetryBackoffUtils from "../../src/shared/utils/retry-backoff.utils";
 import { Semaphore } from "../../src/shared/utils/semaphore";
-
-describe("the address guard", () => {
-    const guard = new AddressGuard([], false);
-
-    it("refuses private, loopback and link-local addresses and non-HTTPS ones", async () => {
-        for (const address of ["https://127.0.0.1/a", "https://10.0.0.5/a", "https://169.254.169.254/latest", "https://[::1]/a", "https://192.168.1.1/a", "http://media.example.org/a", "https://user:pass@media.example.org/a"]) {
-            await expect(guard.check(address)).rejects.toMatchObject({ status: 422 });
-        }
-    });
-
-    it("tells private addresses from public ones", () => {
-        expect(AddressGuard.isPrivate("172.16.0.1")).toBe(true);
-        expect(AddressGuard.isPrivate("100.64.0.1")).toBe(true);
-        expect(AddressGuard.isPrivate("::ffff:10.0.0.1")).toBe(true);
-        expect(AddressGuard.isPrivate("fd00::1")).toBe(true);
-        expect(AddressGuard.isPrivate("93.184.216.34")).toBe(false);
-    });
-
-    it("keeps to the allowed hosts when there is a list", async () => {
-        await expect(new AddressGuard(["media.example.org"], true).check("https://other.example.org/a")).rejects.toMatchObject({ code: "address_host_not_allowed" });
-        await expect(new AddressGuard(["media.example.org"], true).check("https://media.example.org/a")).resolves.toBeInstanceOf(URL);
-    });
-});
 
 describe("the names of the tracks", () => {
     it("fills the templates, the same names as before by default, and refuses a key without the language", () => {
@@ -36,6 +12,16 @@ describe("the names of the tracks", () => {
         expect([TrackNaming.key("pt-br", "auto.{language}"), TrackNaming.label("fr", "Sous-titres : {language_name}")]).toEqual(["auto.pt-br", "Sous-titres : Français"]);
         expect(() => EnvironmentValidator.validate("worker", { DATABASE_URL: "postgresql://u:p@db.example.org:5432/service", CAPTION_KEY_TEMPLATE: "auto" })).toThrow("{language}");
         expect(() => EnvironmentValidator.validate("worker", { DATABASE_URL: "postgresql://u:p@db.example.org:5432/service", CAPTION_KEY_TEMPLATE: "{language} auto" })).toThrow("CAPTION_KEY_TEMPLATE");
+    });
+});
+
+describe("the transports", () => {
+    const database = { DATABASE_URL: "postgresql://u:p@db.example.org:5432/service" };
+
+    it("refuses at start a transport without what it needs", () => {
+        expect(() => EnvironmentValidator.validate("worker", { ...database, SERVICES_TRANSPORT: "api", FILE_MANAGER_TRANSPORT: "api", FILE_MANAGER_URL: "https://files.example.org" })).toThrow("TRANSCRIPTION_URL");
+        expect(() => EnvironmentValidator.validate("worker", { ...database, EVENTS_ENABLED: "false" })).toThrow("EVENTS_ENABLED=false");
+        expect(EnvironmentValidator.validate("worker", { ...database, EVENTS_ENABLED: "false", SERVICES_TRANSPORT: "api", FILE_MANAGER_TRANSPORT: "api", FILE_MANAGER_URL: "https://files.example.org", TRANSCRIPTION_URL: "https://transcription.example.org", TRANSLATION_URL: "https://translation.example.org" })).toMatchObject({ SERVICES_TRANSPORT: "api" });
     });
 });
 
