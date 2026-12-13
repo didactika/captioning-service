@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import EnvironmentValidator from "../../src/config/environment.validator";
+import TrackNaming from "../../src/modules/tracks/track-naming";
 import { ExtensionModules } from "../../src/modules/extensions/extension-modules";
 import { AddressGuard } from "../../src/shared/utils/address-guard";
 import CursorUtils from "../../src/shared/utils/cursor.utils";
@@ -26,6 +27,15 @@ describe("the address guard", () => {
     it("keeps to the allowed hosts when there is a list", async () => {
         await expect(new AddressGuard(["media.example.org"], true).check("https://other.example.org/a")).rejects.toMatchObject({ code: "address_host_not_allowed" });
         await expect(new AddressGuard(["media.example.org"], true).check("https://media.example.org/a")).resolves.toBeInstanceOf(URL);
+    });
+});
+
+describe("the names of the tracks", () => {
+    it("fills the templates, the same names as before by default, and refuses a key without the language", () => {
+        expect([TrackNaming.key("es", "{language}-auto"), TrackNaming.label("es", "{language_name} (auto)")]).toEqual(["es-auto", "Español (auto)"]);
+        expect([TrackNaming.key("pt-br", "auto.{language}"), TrackNaming.label("fr", "Sous-titres : {language_name}")]).toEqual(["auto.pt-br", "Sous-titres : Français"]);
+        expect(() => EnvironmentValidator.validate("worker", { DATABASE_URL: "postgresql://u:p@db.example.org:5432/service", CAPTION_KEY_TEMPLATE: "auto" })).toThrow("{language}");
+        expect(() => EnvironmentValidator.validate("worker", { DATABASE_URL: "postgresql://u:p@db.example.org:5432/service", CAPTION_KEY_TEMPLATE: "{language} auto" })).toThrow("CAPTION_KEY_TEMPLATE");
     });
 });
 

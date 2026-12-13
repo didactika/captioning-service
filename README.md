@@ -15,7 +15,7 @@ service.
 | Starting | On its own when the file manager publishes `file_available` (`AUTO_CAPTION`), with the order `caption_file`, or with `POST /v1/captionings` |
 | Languages | `DEFAULT_TARGET_LANGUAGES` for every file, or those asked for; the language of the speech gets the original track |
 | Reaching the others | `SERVICES_TRANSPORT`: orders and events on the bus (`bus`), their API with polling (`api`), or orders with the API as a fallback (`both`); the file manager by orders on the bus or through its API (`FILE_MANAGER_TRANSPORT`) |
-| Tracks | `<language>-auto` captions, labelled in their own language (`Español (auto)`), stored only if absent or generated and unchanged; a caption put there by a person is kept |
+| Tracks | Automatic captions named by templates (`es-auto`, `Español (auto)` by default), stored only if absent or generated and unchanged; a caption put there by a person is never replaced. Captioning a file again replaces its automatic captions, or needs `force` when `EXISTING_AUTO_CAPTIONS=keep`. Captions written by people are uploaded to the file manager as usual |
 | Not falling over | Every step is a job on a PostgreSQL queue; at most `TRANSCRIPTION_MAX_IN_FLIGHT` and `TRANSLATION_MAX_IN_FLIGHT` captionings are sent at once; a read grant that stopped working is renewed |
 | Following | `GET /v1/captionings/{uuid}`: status, tracks, history and the `request.uuid` sent to transcription and translation, to follow it there |
 
@@ -100,11 +100,11 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `DATABASE_URL` | | PostgreSQL |
 | `PUBLIC_BASE_URL`, `APP_PORT`, `RATE_LIMIT_PER_MINUTE` | , `3000`, `600` | The API |
 | `AUTH_KEYS_FILE`, `AUTH_JWT_*` | | Who may use the API |
-| `AUTO_CAPTION` | `true` | Caption every new medium the file manager announces |
+| `AUTO_CAPTION` | `true` | Caption every new medium the file manager announces; `false` captions only what is asked for through the API or the order `caption_file` |
 | `CAPTION_MEDIA_TYPES` | `video/,audio/` | Media types captioned on their own |
 | `DEFAULT_TARGET_LANGUAGES` | none | Languages every file is captioned into, besides that of its speech |
-| `CAPTION_KEY_SUFFIX`, `CAPTION_LABEL_SUFFIX` | `-auto`, ` (auto)` | How tracks are named |
-| `REPLACE_MANUAL_CAPTIONS` | `false` | Replace a caption put there by a person |
+| `CAPTION_KEY_TEMPLATE`, `CAPTION_LABEL_TEMPLATE` | `{language}-auto`, `{language_name} (auto)` | How automatic tracks are named in the file manager: `{language}` is the language code, `{language_name}` its name in that language (`es-auto`, `Español (auto)`). The key must contain `{language}` and give letters, digits, `_ . : -` |
+| `EXISTING_AUTO_CAPTIONS` | `replace` | `replace`: a new captioning replaces the automatic captions a file has. `keep`: a file whose automatic captions this service stored is captioned again only with `force: true` (API and order); without it the API answers `409 auto_captions_exist` and the order ends in `captioning_failed` with that code, and a medium announced again is left alone |
 | `MAX_TARGETS` | `20` | Most target languages in one captioning |
 | `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `21600`, `2` | Life of the read grant, and how many times it is renewed |
 | `SERVICES_TRANSPORT` | `bus` | `bus`, `api` or `both` |

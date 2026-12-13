@@ -60,9 +60,8 @@ export class FileManagerOrders {
      * @param captioningUuid - The captioning.
      * @param fileUuid - The file.
      * @param caption - Its key, label, language and WebVTT content.
-     * @param replaceManual - Whether a caption put there by a person may be replaced.
      */
-    public async storeCaption(captioningUuid: string, fileUuid: string, caption: { key: string; label: string; language: string; content: string }, replaceManual: boolean): Promise<void> {
+    public async storeCaption(captioningUuid: string, fileUuid: string, caption: { key: string; label: string; language: string; content: string }): Promise<void> {
         await this.outbox.record([{
             name: "store_attachment",
             namespace: this.namespace,
@@ -71,7 +70,7 @@ export class FileManagerOrders {
                 requester: this.requester,
                 file: { uuid: fileUuid },
                 attachment: { kind: "caption", key: caption.key, label: caption.label, language: caption.language, origin: "generated", media_type: "text/vtt", content: caption.content },
-                replace: replaceManual ? "always" : "generated_only",
+                replace: "generated_only",
             },
         }]);
     }

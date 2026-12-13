@@ -15,21 +15,19 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
 
 /**
  * `TRACK_PUBLICATION`: stores one ready track as a caption attachment of the
- * file (`<language><CAPTION_KEY_SUFFIX>`), with a condition: it is written only
- * if it does not exist, or if the one there was generated and has not changed
- * since it was read. A track put there by a person is kept, unless
- * `REPLACE_MANUAL_CAPTIONS` is on. Once stored, its content is forgotten and
- * only its fingerprint stays; the captioning closes when it was the last track.
+ * file, named by `CAPTION_KEY_TEMPLATE` and `CAPTION_LABEL_TEMPLATE`, with a
+ * condition: it is written only if it does not exist, or if the one there was
+ * generated and has not changed since it was read. A caption put there by a
+ * person is never replaced. Once stored, its content is forgotten and only its
+ * fingerprint stays; the captioning closes when it was the last track.
  * With `FILE_MANAGER_TRANSPORT=bus` the job sends `store_attachment`, the
  * file manager applies the same rule, and its answer ends the track.
  */
 @Injectable()
 export class TrackPublicationRunner implements ProcessRunner {
-    private readonly keySuffix: string;
+    private readonly keyTemplate: string;
 
-    private readonly labelSuffix: string;
-
-    private readonly replaceManual: boolean;
+    private readonly labelTemplate: string;
 
     private readonly fileManagerByBus: boolean;
 
@@ -41,9 +39,8 @@ export class TrackPublicationRunner implements ProcessRunner {
         private readonly tracks: TrackLedger,
         private readonly fileManager: FileManagerOrders,
     ) {
-        this.keySuffix = config.getOrThrow<string>("CAPTION_KEY_SUFFIX");
-        this.labelSuffix = config.getOrThrow<string>("CAPTION_LABEL_SUFFIX");
-        this.replaceManual = config.getOrThrow<boolean>("REPLACE_MANUAL_CAPTIONS");
+        this.keyTemplate = config.getOrThrow<string>("CAPTION_KEY_TEMPLATE");
+        this.labelTemplate = config.getOrThrow<string>("CAPTION_LABEL_TEMPLATE");
         this.fileManagerByBus = config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus";
     }
 
@@ -63,12 +60,12 @@ export class TrackPublicationRunner implements ProcessRunner {
         if (!captioning || (captioning.status !== CaptioningStatus.TRANSCRIBING && captioning.status !== CaptioningStatus.TRANSLATING)) return { id: process.id, result: "skipped", reason: "the captioning is no longer in progress" };
         if (!track || track.status !== TrackStatus.READY || !track.content) return { id: process.id, result: "succeeded", reason: "nothing to store" };
 
-        const key = TrackNaming.key(language, this.keySuffix);
+        const key = TrackNaming.key(language, this.keyTemplate);
 
         if (this.fileManagerByBus) {
-            const caption = { key, label: TrackNaming.label(language, this.labelSuffix), language, content: track.content };
+            const caption = { key, label: TrackNaming.label(language, this.labelTemplate), language, content: track.content };
 
-            await runTransaction(async () => await this.fileManager.storeCaption(captioningUuid, captioning.fileUuid, caption, this.replaceManual));
+            await runTransaction(async () => await this.fileManager.storeCaption(captioningUuid, captioning.fileUuid, caption));
 
             return { id: process.id, result: "succeeded", reason: `${key} sent to the file manager` };
         }
@@ -78,11 +75,11 @@ export class TrackPublicationRunner implements ProcessRunner {
         try {
             const existing = await this.files.attachment(captioning.fileUuid, "caption", key);
 
-            kept = existing?.origin === "manual" && !this.replaceManual;
+            kept = existing?.origin === "manual";
 
             if (!kept) {
                 await this.files.putAttachment(captioning.fileUuid, "caption", key, {
-                    label: TrackNaming.label(language, this.labelSuffix),
+                    label: TrackNaming.label(language, this.labelTemplate),
                     language,
                     origin: "generated",
                     media_type: "text/vtt",

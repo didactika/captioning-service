@@ -18,7 +18,7 @@ First version.
   read grants and attachments.
 - WebVTT tracks stored as `<language>-auto` captions of the file, labelled in their own
   language, written only if absent or generated and unchanged: a caption put there by a person
-  is kept unless `REPLACE_MANUAL_CAPTIONS` is on. One job per track.
+  is never replaced. One job per track.
 - Read grants made just before they are used, renewed when the address stops working, up to
   `MEDIA_GRANT_RENEWALS` times; at most `TRANSCRIPTION_MAX_IN_FLIGHT` and
   `TRANSLATION_MAX_IN_FLIGHT` captionings sent at once.
@@ -33,3 +33,4 @@ First version.
   OpenAPI and AsyncAPI contracts checked by the tests.
 - Optional security of the messages, each part on its own: Ed25519 signatures of what the service publishes (`EVENT_SIGNING_KEY_FILE`), checks of what it takes (`EVENT_SIGNATURE_CHECK` `off`, `verify` or `require`, `EVENT_TRUSTED_KEYS_FILE`), sensitive fields sealed for their receiver with X25519 and AES-256-GCM (`EVENT_RECIPIENT_KEYS_FILE`, `EVENT_ENCRYPTION_KEY_FILE`, `EVENT_ENCRYPTION_CHECK`), and `keys --event-keys` to create the keys; TLS with `amqps://`.
 - The file manager reached by orders on the bus (`FILE_MANAGER_TRANSPORT=bus`, the default): `issue_read_grant` and `store_attachment`, with their answers, so that neither its address nor a key is needed; the address of a grant travels sealed both ways when the keys are known.
+- Automatic captions named by `CAPTION_KEY_TEMPLATE` and `CAPTION_LABEL_TEMPLATE` (`{language}`, `{language_name}`; `es-auto` and `Español (auto)` by default); captions put there by people are never replaced; `EXISTING_AUTO_CAPTIONS` (`replace` or `keep`) and `force` in the API and the order decide whether a file is captioned again; `AUTO_CAPTION=false` captions only what is asked for.

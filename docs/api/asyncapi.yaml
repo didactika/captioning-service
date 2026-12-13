@@ -146,7 +146,7 @@ operations:
   sendStoreAttachment:
     action: send
     channel: { $ref: '#/channels/storeAttachment' }
-    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask the file manager to store a caption, keeping one put there by a person unless REPLACE_MANUAL_CAPTIONS.'
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask the file manager to store an automatic caption; one put there by a person is never replaced.'
     messages: [{$ref: '#/channels/storeAttachment/messages/StoreAttachment'}]
   receiveReadGrantIssued:
     action: receive
@@ -282,6 +282,7 @@ components:
               file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
               source_language: { type: string }
               target_languages: { type: array, items: {type: string}, description: '`DEFAULT_TARGET_LANGUAGES` when left out.' }
+              force: { type: boolean, default: false, description: 'Caption again even when the automatic captions of the file exist and EXISTING_AUTO_CAPTIONS is keep; without it such an order ends in captioning_failed with auto_captions_exist.' }
       examples:
         - name: explicit
           payload: { uuid: 834247f9-d5d8-483b-91c1-190e8b100840, fired_at: '2026-12-11T09:00:00.000Z', request: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01, priority: high}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, source_language: es, target_languages: [en, pt] }
@@ -380,7 +381,7 @@ components:
               requester: { type: string }
               file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
               attachment: { type: object, required: [kind, key, label, language, origin, media_type, content], properties: {kind: {type: string}, key: {type: string}, label: {type: string}, language: {type: string}, origin: {type: string, enum: [generated]}, media_type: {type: string}, content: {type: string}} }
-              replace: { type: string, enum: [always, generated_only] }
+              replace: { type: string, enum: [generated_only] }
       examples:
         - name: caption
           payload: { uuid: 4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e, fired_at: '2026-12-11T09:06:00.000Z', request: {uuid: 5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f, reference: '5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es'}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, attachment: {kind: caption, key: es-auto, label: Español (auto), language: es, origin: generated, media_type: text/vtt, content: "WEBVTT\n\n00:00:01.200 --> 00:00:04.380\nBienvenidos a la primera sesión.\n"}, replace: generated_only }

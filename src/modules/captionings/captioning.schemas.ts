@@ -16,6 +16,7 @@ export const CaptioningBodySchema = z.object({
     file: z.object({ uuid: z.uuid() }).strict(),
     source_language: LanguageCodeSchema.optional(),
     target_languages: z.array(LanguageCodeSchema).transform((languages) => [...new Set(languages)]).optional(),
+    force: z.boolean().default(false),
 }).strict();
 
 const EnvelopeSchema = z.object({ uuid: z.uuid(), fired_at: z.iso.datetime({ offset: true }) });
@@ -26,6 +27,7 @@ export const CaptionFileOrderSchema = EnvelopeSchema.extend({
     file: z.object({ uuid: z.uuid() }),
     source_language: LanguageCodeSchema.optional(),
     target_languages: z.array(LanguageCodeSchema).transform((languages) => [...new Set(languages)]).optional(),
+    force: z.boolean().optional(),
 });
 
 /** The order `cancel_captioning`. */

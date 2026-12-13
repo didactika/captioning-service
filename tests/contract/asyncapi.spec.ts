@@ -132,7 +132,7 @@ describe("the AsyncAPI contract", () => {
 
         await runTransaction(async () => {
             await app.get(FileManagerOrders).askGrant(other, file, "audio");
-            await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" }, false);
+            await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" });
         });
 
         const sent = await outbox();

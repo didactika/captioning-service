@@ -1,31 +1,48 @@
 /**
- * How a caption track is named in the file manager: its key is the language
- * followed by `CAPTION_KEY_SUFFIX` (`es-auto`), and its label the name of the
- * language in that language followed by `CAPTION_LABEL_SUFFIX` (`Español (auto)`).
+ * How an automatic caption track is named in the file manager, from two
+ * templates: `CAPTION_KEY_TEMPLATE` gives its key (`{language}-auto` gives
+ * `es-auto`) and `CAPTION_LABEL_TEMPLATE` its label (`{language_name} (auto)`
+ * gives `Español (auto)`). In both, `{language}` is the language code and
+ * `{language_name}` the name of the language in that language, capitalised.
  */
 export default class TrackNaming {
+    /** What a key may be once its template is filled, as the file manager accepts it. */
+    public static readonly KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
+
     /**
      * The key of a track.
      *
      * @param language - The language of the track.
-     * @param suffix - `CAPTION_KEY_SUFFIX`.
+     * @param template - `CAPTION_KEY_TEMPLATE`.
      * @returns The key.
      */
-    public static key(language: string, suffix: string): string {
-        return `${language}${suffix}`;
+    public static key(language: string, template: string): string {
+        return TrackNaming.fill(template, language);
     }
 
     /**
      * The label of a track.
      *
      * @param language - The language of the track.
-     * @param suffix - `CAPTION_LABEL_SUFFIX`.
+     * @param template - `CAPTION_LABEL_TEMPLATE`.
      * @returns The label.
      */
-    public static label(language: string, suffix: string): string {
-        const name = TrackNaming.nameOf(language);
+    public static label(language: string, template: string): string {
+        return TrackNaming.fill(template, language);
+    }
 
-        return `${name.charAt(0).toLocaleUpperCase(language)}${name.slice(1)}${suffix}`;
+    /**
+     * Fills a template.
+     *
+     * @param template - The template, with `{language}` and `{language_name}`.
+     * @param language - The language code.
+     * @returns The text.
+     */
+    public static fill(template: string, language: string): string {
+        const name = TrackNaming.nameOf(language);
+        const capitalised = `${name.charAt(0).toLocaleUpperCase(language)}${name.slice(1)}`;
+
+        return template.replaceAll("{language_name}", capitalised).replaceAll("{language}", language);
     }
 
     private static nameOf(language: string): string {

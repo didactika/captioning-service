@@ -18,9 +18,16 @@ info:
     never has two captionings in progress. The target languages are those asked for, or
     `DEFAULT_TARGET_LANGUAGES`; the language of the speech gets the original track.
 
-    **Tracks.** Each track is stored as the caption `<language><CAPTION_KEY_SUFFIX>` of the file,
-    only if it does not exist or was generated and has not changed: a caption put there by a
-    person is kept, unless `REPLACE_MANUAL_CAPTIONS` is on.
+    **Tracks.** Each track is stored as an automatic caption of the file, named by
+    `CAPTION_KEY_TEMPLATE` (`es-auto` by default) and labelled by `CAPTION_LABEL_TEMPLATE`
+    (`Español (auto)` by default), only if it does not exist or was generated and has not
+    changed: a caption put there by a person is never replaced. Captions written by people
+    are uploaded to the file manager, not through this service.
+
+    **Automatic captions that already exist.** With `EXISTING_AUTO_CAPTIONS=replace` (the
+    default) a new captioning replaces the automatic captions of the file. With `keep` a file
+    whose automatic captions this service already stored is captioned again only with
+    `force: true`; without it the request is refused with `409 auto_captions_exist`.
 
     **Conventions.** Every identifier that is a uuid is called `uuid`; no internal database
     identifier is ever returned. Lists are paged with a cursor. Errors use
@@ -41,7 +48,9 @@ paths:
       description: >-
         The same body as the order `caption_file`, without its envelope. Stores the captioning
         and queues its start in one transaction. A repeated `request.uuid` answers `200` with the
-        captioning that already exists; one used by another requester answers `409`.
+        captioning that already exists; one used by another requester answers `409`. With
+        `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers
+        `409 auto_captions_exist` unless `force` is true.
       security: [{bearer: ['captionings:write']}]
       requestBody:
         required: true
@@ -59,6 +68,9 @@ paths:
                   file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e }
                   source_language: es
                   target_languages: [en, pt]
+              again:
+                summary: Caption again, replacing the automatic captions it has
+                value: { file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, force: true }
       responses:
         '201':
           description: The captioning, waiting to start.
@@ -78,13 +90,15 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409':
-          description: Another requester already used this `request.uuid`.
+          description: Another requester already used this `request.uuid`, or the file already has automatic captions and `EXISTING_AUTO_CAPTIONS` is `keep`.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               examples:
                 taken:
                   value: { type: 'https://captioning.example.org/problems/request-uuid-taken', title: Conflict, status: 409, detail: Another requester already used this request.uuid., code: request_uuid_taken }
+                autoCaptionsExist:
+                  value: { type: 'https://captioning.example.org/problems/auto-captions-exist', title: Conflict, status: 409, detail: 'The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.', code: auto_captions_exist }
         '422':
           description: More target languages than `MAX_TARGETS`.
           content:
@@ -523,6 +537,7 @@ components:
           required: [uuid]
           additionalProperties: false
           properties: { uuid: {type: string, format: uuid, description: The `uuid` of the file in the file manager.} }
+        force: { type: boolean, default: false, description: 'Caption the file again even when its automatic captions exist and EXISTING_AUTO_CAPTIONS is keep. Captions written by people are never replaced.' }
         source_language: { $ref: '#/components/schemas/LanguageCode' }
         target_languages:
           type: array
@@ -532,7 +547,7 @@ components:
       type: object
       required: [reason_code, message, retryable]
       properties:
-        reason_code: { type: string, description: 'Stable code: no_audio, file_manager_not_found, transcription_<code>, translation_<code>, result_mismatch, no_track_stored, retries_exhausted…' }
+        reason_code: { type: string, description: 'Stable code: no_audio, auto_captions_exist, file_manager_<code>, transcription_<code>, translation_<code>, result_mismatch, no_track_stored, retries_exhausted…' }
         message: { type: string }
         retryable: { type: boolean }
     Track:

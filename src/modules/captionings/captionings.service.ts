@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningSource, CaptioningStatus, Prisma, ProcessType, type Captioning, type Track } from "@prisma/client";
+import { CaptioningSource, CaptioningStatus, Prisma, ProcessType, TrackStatus, type Captioning, type Track } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
@@ -26,6 +26,14 @@ export const QUEUE_PRIORITY: Readonly<Record<string, number>> = { high: 50, norm
  * from the order `caption_file`, or on its own when the file manager says a
  * new medium is available and `AUTO_CAPTION` is on. A repeated `request.uuid`
  * creates no new work; a file never has two captionings at once.
+ *
+ * A file whose automatic captions this service already stored is captioned
+ * again, and the new automatic captions replace the old ones, when
+ * `EXISTING_AUTO_CAPTIONS=replace`. With `keep` it is captioned again only
+ * when the request says `force`: the API answers `409 auto_captions_exist`,
+ * the order ends in `captioning_failed` with that code, and a new medium
+ * announced again is left alone. A caption put there by a person is never
+ * replaced, whatever the setting.
  */
 @Injectable()
 export class CaptioningsService {
@@ -36,6 +44,8 @@ export class CaptioningsService {
     private readonly defaultTargets: readonly string[];
 
     private readonly maxTargets: number;
+
+    private readonly keepExisting: boolean;
 
     public constructor(
         config: ConfigService,
@@ -48,6 +58,7 @@ export class CaptioningsService {
         this.mediaTypes = config.getOrThrow<string[]>("CAPTION_MEDIA_TYPES");
         this.defaultTargets = config.getOrThrow<string[]>("DEFAULT_TARGET_LANGUAGES").map((language) => language.toLowerCase());
         this.maxTargets = config.getOrThrow<number>("MAX_TARGETS");
+        this.keepExisting = config.getOrThrow<string>("EXISTING_AUTO_CAPTIONS") === "keep";
     }
 
     /**
@@ -61,6 +72,12 @@ export class CaptioningsService {
         const targets = body.target_languages ?? this.defaultTargets;
 
         if (targets.length > this.maxTargets) throw ProblemError.unprocessable("too_many_languages", `At most ${this.maxTargets} target languages.`);
+
+        const repeated = body.request.uuid ? await this.prisma.captioning.findUnique({ where: { uuid: body.request.uuid } }) : null;
+
+        if (!repeated && !body.force && await this.keeps(body.file.uuid)) {
+            throw ProblemError.conflict("auto_captions_exist", "The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.");
+        }
 
         return await this.create(requester, {
             uuid: body.request.uuid ?? randomUUID(),
@@ -79,7 +96,8 @@ export class CaptioningsService {
      * @returns The captioning and whether it is new.
      */
     public async submitOrder(order: CaptionFileOrder): Promise<Submission> {
-        return await this.create(ORDER_REQUESTER, {
+        const refused = !order.force && !(await this.prisma.captioning.findUnique({ where: { uuid: order.request.uuid } })) && await this.keeps(order.file.uuid);
+        const submission = await this.create(ORDER_REQUESTER, {
             uuid: order.request.uuid,
             ...(order.request.reference ? { reference: order.request.reference } : {}),
             priority: order.request.priority,
@@ -87,6 +105,26 @@ export class CaptioningsService {
             ...(order.source_language ? { sourceLanguage: order.source_language } : {}),
             targets: (order.target_languages ?? this.defaultTargets).slice(0, this.maxTargets),
         });
+
+        if (refused && submission.created) {
+            await this.ledger.fail(order.request.uuid, { reason_code: "auto_captions_exist", message: "The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.", retryable: false });
+        }
+
+        return submission;
+    }
+
+    /**
+     * Whether a new captioning of a file must be refused because its automatic
+     * captions are kept: `EXISTING_AUTO_CAPTIONS=keep` and this service has
+     * stored automatic captions of the file before.
+     *
+     * @param fileUuid - The file.
+     * @returns Whether to refuse it.
+     */
+    private async keeps(fileUuid: string): Promise<boolean> {
+        if (!this.keepExisting) return false;
+
+        return await this.prisma.track.count({ where: { status: TrackStatus.STORED, captioning: { fileUuid } } }) > 0;
     }
 
     /**
@@ -106,7 +144,7 @@ export class CaptioningsService {
 
         const active = await this.prisma.captioning.count({ where: { fileUuid: event.file.uuid, status: { in: [...ACTIVE_STATUSES] } } });
 
-        if (active > 0) return null;
+        if (active > 0 || await this.keeps(event.file.uuid)) return null;
 
         const submission = await this.create(FILE_REQUESTER, {
             uuid: randomUUID(),
