@@ -75,8 +75,9 @@ docker compose run --rm --no-deps --entrypoint node api dist/main.keys.js \
 POSTGRES_PASSWORD=change-me docker compose --profile events up -d
 ```
 
-With `SERVICES_TRANSPORT=api` the bus is only needed to hear about new files; set
-`AUTO_CAPTION=false` and ask for captionings through the API to run without it.
+With `SERVICES_TRANSPORT=api` and `FILE_MANAGER_TRANSPORT=api` the bus is only needed to
+hear about new files; set `AUTO_CAPTION=false` and `EVENTS_ENABLED=false` and ask for
+captionings through the API to run without it.
 
 ## Kubernetes
 

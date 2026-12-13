@@ -3,7 +3,8 @@
  * templates: `CAPTION_KEY_TEMPLATE` gives its key (`{language}-auto` gives
  * `es-auto`) and `CAPTION_LABEL_TEMPLATE` its label (`{language_name} (auto)`
  * gives `Español (auto)`). In both, `{language}` is the language code and
- * `{language_name}` the name of the language in that language, capitalised.
+ * `{language_name}` the name of the language in that language, capitalised, or the
+ * code itself when the language has no name (`und`).
  */
 export default class TrackNaming {
     /** What a key may be once its template is filled, as the file manager accepts it. */
@@ -40,18 +41,18 @@ export default class TrackNaming {
      */
     public static fill(template: string, language: string): string {
         const name = TrackNaming.nameOf(language);
-        const capitalised = `${name.charAt(0).toLocaleUpperCase(language)}${name.slice(1)}`;
+        const shown = name ? `${name.charAt(0).toLocaleUpperCase(language)}${name.slice(1)}` : language;
 
-        return template.replaceAll("{language_name}", capitalised).replaceAll("{language}", language);
+        return template.replaceAll("{language_name}", shown).replaceAll("{language}", language);
     }
 
-    private static nameOf(language: string): string {
+    private static nameOf(language: string): string | null {
         try {
-            const name = new Intl.DisplayNames([language], { type: "language" }).of(language) ?? language;
+            const name = new Intl.DisplayNames([language], { type: "language" }).of(language);
 
-            return name.toLowerCase() === "root" ? language : name;
+            return !name || name === language || name.toLowerCase() === "root" ? null : name;
         } catch {
-            return language;
+            return null;
         }
     }
 }

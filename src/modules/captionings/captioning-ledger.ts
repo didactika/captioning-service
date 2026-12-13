@@ -95,6 +95,7 @@ export class CaptioningLedger {
             if (!failed || !before) return false;
 
             await this.closeTracks(uuid, TrackStatus.FAILED, failure);
+            await this.cancelThroughApi(before);
             await this.outbox.record([...this.cancelOrders(before), { name: "captioning_failed", body: { captioning: CaptioningLedger.referenceOf(failed), file: { uuid: failed.fileUuid }, failure } }]);
 
             return true;

@@ -474,7 +474,7 @@ components:
             type: object
             required: [type, pending, processing, retrying, failed, oldest_pending_seconds]
             properties:
-              type: { type: string, enum: [CAPTIONING_START, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, RETENTION_CLEANUP] }
+              type: { type: string, enum: [CAPTIONING_START, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, RETENTION_CLEANUP, REMOTE_CANCELLATION] }
               pending: { type: integer }
               processing: { type: integer }
               retrying: { type: integer }
