@@ -1,0 +1,20 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Requester" as user <<actor>>
+class "Captionings API" as api <<boundary>>
+class "Captioning reader" as reader <<control>>
+class "Captioning views" as views <<control>>
+class "Captioning" as captioning <<entity>>
+class "Track" as track <<entity>>
+
+user --> api : 1: one captioning, or a page
+api --> reader : 2: get or list
+reader --> captioning : 3: only what the requester may see
+reader --> track : 4: its tracks
+reader --> views : 5: what the API shows
+
+@enduml

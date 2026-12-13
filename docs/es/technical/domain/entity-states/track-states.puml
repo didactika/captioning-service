@@ -1,0 +1,19 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+[*] --> ready : original track written
+[*] --> pending : translation asked
+pending --> ready : language translated,\ntrack written
+pending --> failed : language cannot be translated
+ready --> stored : caption stored
+ready --> kept : a caption of a person\nis at its key
+ready --> failed : publication runs out of attempts
+pending --> canceled
+ready --> canceled
+stored --> [*]
+kept --> [*]
+failed --> [*]
+canceled --> [*]
+@enduml

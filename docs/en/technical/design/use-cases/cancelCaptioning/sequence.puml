@@ -1,0 +1,25 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Requester" as R
+participant "CaptioningsController" as CC
+participant "CaptioningsService" as CS
+participant "CaptioningLedger" as L
+database "PostgreSQL" as D
+participant "RemoteCancellationRunner" as RC
+participant "transcription, translation" as O
+
+R -> CC : DELETE /v1/captionings/{uuid}
+CC -> CS : cancel(requester, uuid)
+CS -> L : cancel(uuid)
+alt waiting, transcribing or translating
+  L -> D : CANCELED, open tracks CANCELED, captioning_canceled,\ncancel_transcription or cancel_translation (bus),\nor REMOTE_CANCELLATION (API)
+else ended
+  L --> CS : as it is
+end
+CC --> R : 202
+RC -> O : DELETE the request it had asked for; 404 counts as canceled
+
+@enduml

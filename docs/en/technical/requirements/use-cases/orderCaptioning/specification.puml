@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "orderCaptioning" as orderCaptioning {
+  state " " as Received
+  state " " as Stored
+  state " " as Failed
+  state " " as Ignored
+
+  [*] --> Received
+  Received --> Ignored : System acknowledges an order off its schema, badly signed or seen before
+  Received --> Failed : System stores the captioning as failed and publishes captioning_failed
+  Received --> Stored : System stores the captioning and queues its start
+  Ignored --> [*]
+  Failed --> [*]
+  Stored --> [*]
+
+  note on link
+    Ordering service: caption_file
+    System: captioning_started ... captioning_completed
+  end note
+}
+
+@enduml

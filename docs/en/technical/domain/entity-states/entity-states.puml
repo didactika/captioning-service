@@ -1,0 +1,23 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+[*] --> waiting : stored
+[*] --> failed : order refused
+[*] --> canceled : cancellation before its order
+waiting --> transcribing : read grant,\ntranscription asked
+transcribing --> waiting : address stopped working,\nrenewals left
+transcribing --> translating : original track written,\ntranslation asked
+transcribing --> completed : no speech, or only\nthe original track ended
+translating --> completed : every track ended,\none stored or kept
+waiting --> failed : no audio, file refused,\nattempts run out
+transcribing --> failed : transcription failed,\nparts mismatch, no track stored
+translating --> failed : no track stored or kept
+waiting --> canceled
+transcribing --> canceled
+translating --> canceled
+completed --> [*]
+failed --> [*]
+canceled --> [*]
+@enduml

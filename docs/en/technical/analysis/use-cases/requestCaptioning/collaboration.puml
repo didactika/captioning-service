@@ -1,0 +1,19 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Requester" as user <<actor>>
+class "Captionings API" as api <<boundary>>
+class "Captioning intake" as intake <<control>>
+class "Captioning" as captioning <<entity>>
+class "Job" as job <<entity>>
+
+user --> api : 1: file, languages, priority
+api --> intake : 2: submit(requester, body)
+intake --> captioning : 3: same uuid? one in progress? kept captions?
+intake --> captioning : 4: stores it
+intake --> job : 5: queues CAPTIONING_START
+
+@enduml

@@ -1,0 +1,38 @@
+@startuml
+!theme plain
+hide empty members
+hide circle
+skinparam linetype polyline
+skinparam nodesep 60
+skinparam ranksep 70
+top to bottom direction
+
+package "Level 1 - Core" <<level1>> {
+  class Captioning
+}
+package "Level 2 - Structural" <<level2>> {
+  class File
+  class Track
+  class "Remote request" as Remote
+}
+package "Level 3 - Detail" <<level3>> {
+  class Rendition
+  class "Result part" as Part
+  class Job
+}
+package "Level 4 - Support" <<level4>> {
+  class "Read grant" as Grant
+  class Credential
+  class Message
+}
+
+Credential -down- Captioning
+Captioning -down- File
+Captioning *-down- Track
+Captioning o-down- Remote
+File *-down- Rendition
+Remote o-down- Part
+Captioning o-down- Job
+Rendition -down- Grant
+Captioning .down. Message
+@enduml

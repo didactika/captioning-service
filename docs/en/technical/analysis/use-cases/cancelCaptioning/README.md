@@ -1,0 +1,33 @@
+---
+id: UC-006
+name: cancelCaptioning
+title: Cancel a captioning
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# UC-006 Cancel a captioning — analysis realization
+
+| Overview | Requirements | Analysis | Design | Implementation | Tests |
+| --- | --- | --- | --- | --- | --- |
+| [Use cases](../../../requirements/use-case-overview.svg) | [Requirements](../../../requirements/use-cases/cancelCaptioning/README.md) | **Analysis** | [Design](../../../design/use-cases/cancelCaptioning/README.md) | [Implementation](../../../implementation/use-cases/cancelCaptioning/README.md) | [Tests](../../../implementation/use-cases/cancelCaptioning/README.md#tests) |
+
+Requirements: [README](../../../requirements/use-cases/cancelCaptioning/README.md)
+
+## Participating classes
+
+| Class | Stereotype | Responsibility |
+| --- | --- | --- |
+| Captionings API, Order consumer | boundary | Receive the cancellation. |
+| Captioning ledger | control | The only place that changes the status of a captioning. |
+| Remote cancellation runner | control | Cancels the remote requests through their API. |
+| Captioning, Track | entity | What the cancellation changes. |
+
+## Collaboration
+
+![Collaboration](./collaboration.svg)
+
+## Notes
+
+A `404` from the other service counts as canceled.

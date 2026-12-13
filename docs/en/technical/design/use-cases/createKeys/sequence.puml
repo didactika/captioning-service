@@ -1,0 +1,18 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Operator" as O
+participant "main.keys" as K
+participant "ServiceKeyFormat" as F
+participant "MessageKeys" as M
+
+O -> K : keys --id <id> --scopes <scopes>
+K -> F : secret, hash, entry
+K --> O : the key, once, and the entry for AUTH_KEYS_FILE
+O -> K : keys --event-keys --namespace <namespace>
+K -> M : signing and encryption pairs
+K --> O : the key files and the entries for the other services
+
+@enduml

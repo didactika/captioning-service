@@ -196,7 +196,7 @@ and Spanish, from `docs/en` and `docs/es`:
   from the OpenAPI document.
 - [Reference](docs/en/reference/api.md): API, events, errors and every environment variable.
 - [Performance](docs/en/studies/performance.md): the whole chain measured with the other services.
-- [Technical documentation](docs/en/technical/README.md): requirements, architecture, data
-  and traceability.
+- [Technical documentation](docs/en/technical/README.md): the RUP model of the service
+  (domain, requirements, analysis, design and implementation), one card per use case.
 - [OpenAPI](docs/api/openapi.yaml) and [AsyncAPI](docs/api/asyncapi.yaml)
 - [Changelog](CHANGELOG.md)

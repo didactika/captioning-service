@@ -1,37 +1,11 @@
----
-title: Documentación técnica
-summary: Índice de la documentación de diseño del servicio, para qué sirve, qué hace, cómo está construido y dónde vive cada requisito en el código, organizado según las disciplinas del Proceso Unificado de Rational.
-order: 10
----
-
 # Documentación técnica
 
-Esta parte de la documentación es para quien mantiene o amplía el servicio. Sigue las disciplinas del Proceso Unificado de Rational, una forma de organizar la documentación de un sistema según lo que debe hacer (requisitos), cómo está construido (diseño) y dónde vive cada requisito en el código (implementación).
+Cómo está construido el servicio de subtitulado: qué modela, qué debe hacer, cómo se analiza y se diseña, y dónde vive cada parte en el código. Sigue el método RUP y se escribió a partir del código; cada diagrama es una fuente PlantUML con su SVG renderizado al lado, dibujado con los colores de Didactika. Los diagramas conservan sus rótulos en inglés, igual que los identificadores del código.
 
-Las demás secciones explican cómo usar y operar el servicio. Esta explica cómo está hecho.
-
-## Requisitos
-
-| Documento | Qué responde |
-|---|---|
-| [Visión](./requirements/vision.md) | Qué problema resuelve el servicio, para quién y qué deja fuera |
-| [Casos de uso](./requirements/use-cases.md) | Quién lo usa y para qué, con las reglas que rigen cada caso |
-
-## Diseño
-
-| Documento | Qué responde |
-|---|---|
-| [Arquitectura](./design/architecture.md) | Los procesos, los módulos, las dependencias de los otros servicios, la vida de un subtitulado y lo que ocurre cuando falla una parte |
-| [Datos](./design/data.md) | Los esquemas y las tablas, qué guarda cada una y durante cuánto tiempo |
-
-## Implementación
-
-| Documento | Qué responde |
-|---|---|
-| [Trazabilidad](./implementation/traceability.md) | De cada requisito al código y a las pruebas que lo cubren |
-
-## Convenciones
-
-- Los diagramas están escritos en PlantUML. Cada uno es un archivo `.puml` junto a la página que lo muestra.
-- Los casos de uso se numeran de `UC-1` a `UC-7`, y las reglas que los rigen de `BR-1` a `BR-14`. Los mismos identificadores se usan en todos los documentos de esta parte.
-- Los nombres de archivo se indican desde `src/` para el código y desde `tests/` para las pruebas.
+| Disciplina | Para qué sirve |
+| --- | --- |
+| [Modelo de dominio](./domain/README.md) | Los conceptos del negocio, ordenados por importancia, y las reglas entre ellos. |
+| [Requisitos](./requirements/README.md) | Actores, requisitos y la especificación de cada caso de uso. |
+| [Análisis](./analysis/README.md) | Clases de análisis y cómo colaboran en cada caso de uso. |
+| [Diseño](./design/README.md) | Arquitectura, clases de diseño, modelo de datos, componentes, despliegue y secuencias. |
+| [Implementación](./implementation/README.md) | El mapa del código y el código y las pruebas de cada caso de uso. |

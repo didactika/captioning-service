@@ -1,0 +1,17 @@
+---
+id: ACT
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# Actores
+
+| Actor | Tipo | Objetivo | Casos de uso relacionados |
+| --- | --- | --- | --- |
+| Requester | Principal | Subtitular un archivo cuando hace falta por HTTP, seguirlo y cancelarlo. Una aplicación o una persona con una clave de servicio o un token, con los permisos `captionings:write` y `captionings:read` (`captionings:read_all` para ver todos los subtitulados). | [UC-002](./use-cases/requestCaptioning/README.md), [UC-005](./use-cases/followCaptioning/README.md), [UC-006](./use-cases/cancelCaptioning/README.md) |
+| Ordering service | Principal | Subtitular un archivo por el bus de mensajes: enviar `caption_file` o `cancel_captioning` y escuchar los eventos. | [UC-003](./use-cases/orderCaptioning/README.md), [UC-006](./use-cases/cancelCaptioning/README.md) |
+| File manager | Principal y secundario | Anuncia los archivos nuevos y borrados, da permisos de lectura del audio y guarda los subtítulos. | [UC-001](./use-cases/captionNewMedium/README.md), [UC-004](./use-cases/captionFile/README.md), [UC-006](./use-cases/cancelCaptioning/README.md) |
+| Transcription service | Secundario | Convierte el audio en una transcripción con su idioma. | [UC-004](./use-cases/captionFile/README.md) |
+| Translation service | Secundario | Traduce los segmentos de la transcripción a cada idioma de destino. | [UC-004](./use-cases/captionFile/README.md) |
+| Operator | Principal | Operar el servicio: elegir los transportes y los límites, crear claves y vigilar la salud, la cola y los avisos. Tiene `operations:read` y ejecuta las imágenes. | [UC-007](./use-cases/operateService/README.md), [UC-008](./use-cases/createKeys/README.md) |

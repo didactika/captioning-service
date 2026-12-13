@@ -1,0 +1,82 @@
+@startuml
+!theme plain
+hide circle
+skinparam linetype polyline
+
+package "captioning" {
+  entity captioning {
+    * uuid : uuid
+    --
+    reference : varchar
+    priority : high | normal | low
+    source : api | order | event
+    owner : varchar
+    file_uuid : uuid
+    library : varchar
+    file_name : varchar
+    rendition : varchar
+    source_language : varchar
+    language : varchar
+    targets : jsonb
+    status : CaptioningStatus
+    history : jsonb
+    failure : jsonb
+    transcription_uuid : uuid
+    translation_uuid : uuid
+    translation_done : boolean
+    grant_renewals : int
+    started_at : timestamptz
+    finished_at : timestamptz
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+  entity track {
+    * captioning_uuid : uuid
+    * language : varchar
+    --
+    kind : original | translated
+    status : TrackStatus
+    content : text
+    sha256 : char(64)
+    model : varchar
+    key : varchar
+    failure : jsonb
+    stored_at : timestamptz
+  }
+  entity result_part {
+    * captioning_uuid : uuid
+    * origin : varchar
+    * index : int
+    --
+    count : int
+    payload : jsonb
+  }
+}
+package "operations" {
+  entity process_queue {
+    * id : int
+    --
+    type : ProcessType
+    status : ProcessStatus
+    details : jsonb
+    priority : int
+    attempts : int
+    dedupe_key : varchar(255)
+    available_at : timestamptz
+    locked_by : varchar(100)
+    locked_at : timestamptz
+    last_error : text
+  }
+  entity webservice_log
+  entity audit_log
+  entity deleted_record
+}
+package "resilientmq" {
+  entity inbox_events
+  entity outbox_events
+  entity metric_events
+}
+
+captioning ||--o{ track
+captioning ||--o{ result_part
+@enduml

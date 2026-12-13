@@ -1,0 +1,29 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "captionFile" as captionFile {
+  state " " as Waiting
+  state " " as Transcribing
+  state " " as Translating
+  state " " as Publishing
+  state " " as Closed
+
+  [*] --> Waiting
+  Waiting --> Waiting : System waits for room under TRANSCRIPTION_MAX_IN_FLIGHT
+  Waiting --> Transcribing : System gets a read grant of the audio and asks for the transcription
+  Transcribing --> Waiting : System asks for a new grant when the address stopped working
+  Transcribing --> Closed : System completes a medium without speech, or fails a transcription that failed
+  Transcribing --> Translating : System writes the original track and asks for the translation of the other languages
+  Translating --> Publishing : System writes the track of each language as it arrives
+  Publishing --> Closed : System stores each track, keeps a caption of a person, and closes the captioning with its last track
+  Closed --> [*]
+
+  note on link
+    Worker: CAPTIONING_START, TRANSCRIPT_READY, TRANSLATION_READY, TRACK_PUBLICATION
+    Other services: by the bus, their API, or both
+  end note
+}
+
+@enduml

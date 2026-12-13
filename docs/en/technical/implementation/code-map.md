@@ -1,0 +1,31 @@
+---
+id: MAP
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# Code map
+
+| Model element | Kind | Code location | Verified |
+| --- | --- | --- | --- |
+| Captioning, Track, Result part | tables | `src/database/prisma/schemas/captioning.prisma` | yes |
+| Job | table | `src/database/prisma/schemas/operations.prisma` (`process_queue`) | yes |
+| Message | tables | `src/database/prisma/schemas/resilientmq.prisma` | yes |
+| Intake and reading of captionings | class | `src/modules/captionings/captionings.service.ts` | yes |
+| Status changes of a captioning | class | `src/modules/captionings/captioning-ledger.ts` | yes |
+| End of the publication of a track | class | `src/modules/captionings/track-ledger.ts` | yes |
+| What the other services tell | class | `src/modules/captionings/inbound.service.ts` | yes |
+| HTTP API | controllers | `src/modules/captionings/captionings.controller.ts`, `src/modules/operations/operations.controller.ts` | yes |
+| Orders and events received | class | `src/modules/orders/order-subscriber.service.ts` | yes |
+| Runners of a captioning | classes | `src/modules/work/` | yes |
+| Clients of the other services | classes | `src/modules/clients/` | yes |
+| Tracks, names and fingerprints | classes | `src/modules/tracks/` | yes |
+| Outbox and publisher | classes | `src/modules/events/event-outbox.ts`, `event-publisher.service.ts` | yes |
+| Signatures and sealed fields | classes | `src/modules/events/security/` | yes |
+| Job queue | class | `src/modules/queue/process-queue.service.ts` | yes |
+| Worker and retention | classes | `src/modules/worker/service.worker.ts`, `runners/retention.runner.ts` | yes |
+| Credentials and scopes | classes | `src/modules/auth/` | yes |
+| Configuration per process | schemas | `src/config/schemas/` | yes |
+| HTTP API contract | file | `docs/api/openapi.yaml` | yes |
+| Messages contract | file | `docs/api/asyncapi.yaml` | yes |

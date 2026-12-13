@@ -1,0 +1,22 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "createKeys" as createKeys {
+  state " " as Run
+  state " " as Printed
+  state " " as Wrong
+
+  [*] --> Run
+  Run --> Wrong : System prints what is wrong and creates nothing
+  Run --> Printed : System prints the key and the entry for the key file, or the keys of the messages
+  Wrong --> [*]
+  Printed --> [*]
+
+  note on link
+    Operator: keys --id --scopes, keys --event-keys
+  end note
+}
+
+@enduml

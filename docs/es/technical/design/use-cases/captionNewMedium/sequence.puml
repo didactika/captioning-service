@@ -1,0 +1,21 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+participant "file manager" as FM
+participant "OrderSubscriberService" as S
+participant "CaptioningsService" as CS
+database "PostgreSQL" as D
+
+FM -> S : file_available
+S -> D : inbox: applied once
+S -> CS : fromFileAvailable(event)
+alt AUTO_CAPTION off, other media type, no audio,\na captioning in progress, or automatic captions kept
+  CS --> S : nothing to do
+else
+  CS -> D : captioning WAITING, CAPTIONING_START,\ncaptioning_started (one transaction)
+end
+S --> FM : ack
+
+@enduml

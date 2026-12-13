@@ -1,0 +1,54 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+participant "ServiceWorker" as W
+participant "StartRunner" as SR
+participant "Dispatcher" as DI
+participant "InboundService" as IN
+participant "TranscriptReadyRunner" as TR
+participant "TranslationReadyRunner" as LR
+participant "TrackPublicationRunner" as PR
+participant "CaptioningLedger" as L
+participant "file manager" as FM
+participant "transcription" as TS
+participant "translation" as TL
+database "PostgreSQL" as D
+
+W -> SR : CAPTIONING_START
+SR -> D : room under TRANSCRIPTION_MAX_IN_FLIGHT?
+SR -> FM : read grant of the lightest rendition with audio
+SR -> DI : transcribe(grant)
+DI -> TS : transcribe_media, POST /v1/transcriptions, or both
+SR -> D : WAITING to TRANSCRIBING
+TS --> IN : transcription_completed in parts (event or poll)
+IN -> D : keep each part once; the last queues TRANSCRIPT_READY
+W -> TR : TRANSCRIPT_READY
+alt no speech
+  TR -> L : completeWithoutSpeech(uuid)
+end
+TR -> D : join the parts, check the fingerprint,\noriginal track READY, TRACK_PUBLICATION
+TR -> DI : translate the other languages (room under TRANSLATION_MAX_IN_FLIGHT)
+DI -> TL : translate_content, POST /v1/translations, or both
+TR -> D : TRANSCRIBING to TRANSLATING, one PENDING track per language
+loop each language, in any order
+  TL --> IN : translation_completed in parts, or translation_failed
+  IN -> D : keep each part once; the last queues TRANSLATION_READY
+  W -> LR : TRANSLATION_READY
+  LR -> D : track READY, TRACK_PUBLICATION
+end
+loop each track
+  W -> PR : TRACK_PUBLICATION
+  PR -> FM : read the caption at its key
+  alt a caption written by a person
+    PR -> D : track KEPT
+  else none, or one generated and unchanged
+    PR -> FM : PUT with a condition, or store_attachment
+    PR -> D : track STORED, caption_published
+  end
+  PR -> L : closeIfDone(uuid)
+  L -> D : lock the captioning; COMPLETED or FAILED;\ncaptioning_completed or captioning_failed
+end
+
+@enduml

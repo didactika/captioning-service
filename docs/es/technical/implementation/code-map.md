@@ -1,0 +1,31 @@
+---
+id: MAP
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# Mapa del código
+
+| Elemento del modelo | Tipo | Ubicación en el código | Verificado |
+| --- | --- | --- | --- |
+| Captioning, Track, Result part | tablas | `src/database/prisma/schemas/captioning.prisma` | sí |
+| Job | tabla | `src/database/prisma/schemas/operations.prisma` (`process_queue`) | sí |
+| Message | tablas | `src/database/prisma/schemas/resilientmq.prisma` | sí |
+| Entrada y lectura de subtitulados | clase | `src/modules/captionings/captionings.service.ts` | sí |
+| Cambios de estado de un subtitulado | clase | `src/modules/captionings/captioning-ledger.ts` | sí |
+| Fin de la publicación de una pista | clase | `src/modules/captionings/track-ledger.ts` | sí |
+| Lo que dicen los demás servicios | clase | `src/modules/captionings/inbound.service.ts` | sí |
+| API HTTP | controladores | `src/modules/captionings/captionings.controller.ts`, `src/modules/operations/operations.controller.ts` | sí |
+| Órdenes y eventos recibidos | clase | `src/modules/orders/order-subscriber.service.ts` | sí |
+| Ejecutores de un subtitulado | clases | `src/modules/work/` | sí |
+| Clientes de los demás servicios | clases | `src/modules/clients/` | sí |
+| Pistas, nombres y huellas | clases | `src/modules/tracks/` | sí |
+| Bandeja de salida y publicador | clases | `src/modules/events/event-outbox.ts`, `event-publisher.service.ts` | sí |
+| Firmas y campos sellados | clases | `src/modules/events/security/` | sí |
+| Cola de trabajos | clase | `src/modules/queue/process-queue.service.ts` | sí |
+| Worker y retención | clases | `src/modules/worker/service.worker.ts`, `runners/retention.runner.ts` | sí |
+| Credenciales y permisos | clases | `src/modules/auth/` | sí |
+| Configuración por proceso | esquemas | `src/config/schemas/` | sí |
+| Contrato de la API HTTP | fichero | `docs/api/openapi.yaml` | sí |
+| Contrato de los mensajes | fichero | `docs/api/asyncapi.yaml` | sí |

@@ -1,0 +1,45 @@
+---
+id: ANA
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# Analysis
+
+## Analysis classes
+
+![Analysis classes](./class-diagram.svg)
+
+Stereotypes: `<<boundary>>` interface, `<<control>>` coordination, `<<entity>>` domain information.
+
+| Class | Stereotype | Responsibility |
+| --- | --- | --- |
+| Captionings API, Operations API | boundary | The HTTP routes through which requesters and operators work. |
+| Order consumer, Event relay | boundary | Take the orders and the events of the other services from the bus, and send the events and orders of the service. |
+| Worker | boundary | Takes the jobs of the queue and hands each to its runner. |
+| File manager, Transcription service, Translation service | boundary | The services that store the files and do each step. |
+| keys command | boundary | Creates keys and prints them. |
+| Captioning intake | control | Decides whether a file is captioned, applies limits and idempotence, and stores the captioning with its start. |
+| Captioning reader | control | Shows a captioning or a page of captionings to whoever may see it. |
+| Captioning ledger | control | The only place that changes the status of a captioning, closes it, fails it and tells the other services. |
+| Inbound | control | Takes what the other services tell, from events or polls, without calling the network. |
+| Message guard | control | Checks signatures and opens sealed fields. |
+| Dispatcher | control | Sends work to transcription and translation by the bus, the API or both. |
+| Start runner, Ready runners, Track publication runner | control | Carry a captioning from its grant to its stored tracks. |
+| Event outbox | control | Saves each event or order in the transaction of its change. |
+| Operations reader, Retention runner | control | Compute the figures of the service and delete what passed its retention. |
+| Captioning, Track, Result part, Job, Message | entity | The stored information. |
+
+## Use-case realizations
+
+| ID | Use case | Collaboration |
+| --- | --- | --- |
+| UC-001 | [Caption a new medium on its own](./use-cases/captionNewMedium/README.md) | [collaboration](./use-cases/captionNewMedium/collaboration.svg) |
+| UC-002 | [Ask for a captioning](./use-cases/requestCaptioning/README.md) | [collaboration](./use-cases/requestCaptioning/collaboration.svg) |
+| UC-003 | [Order a captioning on the bus](./use-cases/orderCaptioning/README.md) | [collaboration](./use-cases/orderCaptioning/collaboration.svg) |
+| UC-004 | [Caption a file](./use-cases/captionFile/README.md) | [collaboration](./use-cases/captionFile/collaboration.svg) |
+| UC-005 | [Follow captionings](./use-cases/followCaptioning/README.md) | [collaboration](./use-cases/followCaptioning/collaboration.svg) |
+| UC-006 | [Cancel a captioning](./use-cases/cancelCaptioning/README.md) | [collaboration](./use-cases/cancelCaptioning/collaboration.svg) |
+| UC-007 | [Operate the service](./use-cases/operateService/README.md) | [collaboration](./use-cases/operateService/collaboration.svg) |
+| UC-008 | [Create keys](./use-cases/createKeys/README.md) | [collaboration](./use-cases/createKeys/collaboration.svg) |

@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Requester" as R
+participant "CaptioningsController" as CC
+participant "CaptioningsService" as CS
+database "PostgreSQL" as D
+
+R -> CC : POST /v1/captionings
+CC -> CS : submit(requester, body)
+alt more than MAX_TARGETS languages
+  CS --> CC : 422 too_many_languages
+else a captioning of the file in progress
+  CS --> CC : 409 captioning_in_progress
+else automatic captions kept, no force
+  CS --> CC : 409 auto_captions_exist
+else same request.uuid
+  CS --> CC : the stored captioning
+else
+  CS -> D : captioning WAITING, CAPTIONING_START,\ncaptioning_started, audit (one transaction)
+end
+CC --> R : 201 or 200
+
+@enduml
