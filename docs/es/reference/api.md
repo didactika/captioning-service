@@ -1,0 +1,161 @@
+---
+title: API
+summary: Todos los endpoints de la API HTTP, con su método, su ruta, su ámbito, lo que hacen, sus parámetros y sus respuestas, agrupados por tema.
+order: 20
+---
+
+La API HTTP es la versión 1. Todas las rutas empiezan por `/v1`, salvo las rutas de estado de salud. El [documento OpenAPI](asset:api/openapi.yaml) es el contrato, con un ejemplo de cada cuerpo y cada respuesta.
+
+## Convenciones
+
+| Tema | Regla |
+|---|---|
+| Credencial | `Authorization: Bearer <service key or JWT>` en todas las rutas salvo `/health/live` y `/health/ready`. Véase [Autenticación](page:guides/authentication) |
+| Cuerpos | JSON, `content-type: application/json`, como máximo `BODY_LIMIT_BYTES`. Se rechazan los campos que no figuran en el contrato |
+| Identificadores | Cada identificador es un uuid llamado `uuid`. Nunca se devuelve ningún identificador interno de la base de datos |
+| Nombres | Campos en snake_case; estados y enumeraciones en minúsculas |
+| Tiempos | ISO 8601 en UTC con milisegundos, como `2026-12-11T09:00:00.100Z`, según el reloj de la base de datos en el historial |
+| Listas | Primero los más recientes, paginadas con un `cursor` opaco |
+| Errores | `application/problem+json` con un `code` estable; véase [Errores](page:reference/errors) |
+| Límites | `RATE_LIMIT_PER_MINUTE` peticiones por minuto por identidad; `429 rate_limited` por encima |
+| Cabeceras de cada respuesta | `cache-control: no-store`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `content-security-policy: default-src 'none'; frame-ancestors 'none'` |
+
+## Endpoints
+
+| Método | Ruta | Ámbito | Qué hace |
+|---|---|---|---|
+| `POST` | `/v1/captionings` | `captionings:write` | Pide el subtitulado de un archivo |
+| `GET` | `/v1/captionings` | `captionings:read` | Lista los subtitulados, primero los más recientes |
+| `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Lee un subtitulado: estado, pistas, las solicitudes enviadas a los otros servicios y su historial |
+| `DELETE` | `/v1/captionings/{uuid}` | `captionings:write` | Cancela un subtitulado en curso |
+| `GET` | `/v1/operations/queue` | `operations:read` | Trabajo en espera y en curso, por tipo de trabajo |
+| `GET` | `/v1/operations/metrics` | `operations:read` | Métricas de la última hora, en JSON o en el formato de texto de Prometheus |
+| `GET` | `/health/live` | Ninguno | El proceso está activo |
+| `GET` | `/health/ready` | Ninguno | El proceso puede atender: la base de datos responde |
+
+Con `captionings:read_all`, las rutas de subtitulados ven los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos; sin él, solo los propios.
+
+## Subtitulados
+
+### `POST /v1/captionings`
+
+Pide el subtitulado de un archivo. El cuerpo es el mismo que el de la orden `caption_file`, sin sus campos de sobre. El subtitulado se guarda y su inicio se pone en cola en una sola transacción, y se publica `captioning_started`.
+
+| Campo | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `request.uuid` | uuid | No | El `uuid` del subtitulado; si se omite, el servicio crea uno |
+| `request.reference` | texto, hasta 200 | No | Un texto suyo, que se devuelve sin cambios. Sin secretos ni datos personales |
+| `request.priority` | `high`, `normal`, `low` | No, `normal` | Qué subtitulados se trabajan primero |
+| `file.uuid` | uuid | Sí | El archivo en el gestor de archivos |
+| `source_language` | código de idioma | No | El idioma de la voz; si se omite, se detecta |
+| `target_languages` | lista de códigos de idioma | No | Los idiomas a los que subtitular el archivo; si se omite, `DEFAULT_TARGET_LANGUAGES`. Los repetidos cuentan una vez |
+| `force` | booleano | No, `false` | Subtitular de nuevo aunque `EXISTING_AUTO_CAPTIONS=keep` y existan los subtítulos automáticos del archivo |
+
+Un código de idioma son dos o tres letras, con una región opcional de dos a ocho letras o dígitos tras un guion, como `es` o `pt-br`.
+
+```json
+{
+  "request": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01", "priority": "high" },
+  "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" },
+  "source_language": "es",
+  "target_languages": ["en", "pt"]
+}
+```
+
+| Respuesta | Cuándo |
+|---|---|
+| `201` con el subtitulado | Creado, en el estado `waiting` |
+| `200` con el subtitulado | El `request.uuid` ya existía; no se crea nada nuevo |
+| `400 invalid_request` | El cuerpo no se ajusta al contrato |
+| `409 request_uuid_taken` | Otro solicitante ya ha usado el `request.uuid` |
+| `409 captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating` |
+| `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep`, el archivo tiene subtítulos automáticos guardados por este servicio y `force` no es `true` |
+| `422 too_many_languages` | Más idiomas de destino que `MAX_TARGETS` |
+
+### `GET /v1/captionings`
+
+Lista los subtitulados, primero los más recientes.
+
+| Parámetro de consulta | Significado |
+|---|---|
+| `limit` | Tamaño de la página, de 1 a 200, 50 por defecto |
+| `cursor` | El `next_cursor` de la página anterior |
+| `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` o `canceled` |
+| `reference` | Exactamente esta referencia, de hasta 200 caracteres |
+| `file_uuid` | Solo los subtitulados de este archivo |
+
+La respuesta es `200` con `items`, una lista de subtitulados, y `next_cursor`, `null` en la última página. Un cursor o un parámetro no válido responde `400 invalid_request`.
+
+### `GET /v1/captionings/{uuid}`
+
+Lee un subtitulado. `200` con el subtitulado, o `404 not_found` cuando no existe o pertenece a otro solicitante. Un `uuid` que no es un uuid responde `400 invalid_request`.
+
+### `DELETE /v1/captionings/{uuid}`
+
+Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se cancelan sus pistas abiertas, se publica `captioning_canceled` y se avisa al servicio que trabaja en él: mediante `cancel_transcription` o `cancel_translation` cuando las órdenes van por el bus, o mediante un trabajo `REMOTE_CANCELLATION` que llama a su ruta `DELETE` con `SERVICES_TRANSPORT=api`. Un subtitulado que ha terminado se queda como está.
+
+`202` con el subtitulado después de la cancelación, o `404 not_found`.
+
+### El subtitulado
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `uuid` | uuid | El subtitulado |
+| `reference` | texto o `null` | Tal como se pidió |
+| `priority` | `high`, `normal`, `low` | Tal como se pidió; `normal` para los archivos nuevos |
+| `source` | `api`, `order`, `event` | Cómo empezó; `event` es un archivo nuevo del gestor de archivos |
+| `status` | véase más abajo | Dónde está |
+| `file.uuid` | uuid | El archivo |
+| `file.library`, `file.name` | texto o `null` | La biblioteca (`<provider>:<external_id>`) y el nombre del archivo, cuando el servicio los conoció por `file_available` o por la API del gestor de archivos |
+| `source_language` | texto o `null` | El idioma de la voz tal como se pidió |
+| `language` | texto o `null` | El idioma de la voz tal como lo encontró la transcripción |
+| `target_languages` | lista | Los idiomas de destino pedidos |
+| `transcription.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de transcripción |
+| `translation.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de traducción |
+| `tracks` | lista | Las pistas, primero la original y después por idioma |
+| `failure` | objeto o `null` | `reason_code`, `message`, `retryable`, cuando falló |
+| `history` | lista | `{status, at, reason?}` por cada estado por el que pasó |
+| `created_at` | tiempo | Cuándo se guardó |
+| `started_at` | tiempo o `null` | Cuándo se pidió la transcripción por primera vez |
+| `finished_at` | tiempo o `null` | Cuándo terminó |
+
+| `status` | Significado |
+|---|---|
+| `waiting` | Hasta que puede enviarse al servicio de transcripción |
+| `transcribing` | Hasta que la pista original está lista, y mientras se guarda cuando no hay nada que traducir |
+| `translating` | Hasta que han terminado todas las pistas traducidas |
+| `completed` | Al menos una pista guardada o conservada, o un medio sin voz |
+| `failed` | No se pudo completar |
+| `canceled` | Se canceló, a petición o porque se borró su archivo |
+
+Cada pista:
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `language` | texto | Su idioma |
+| `kind` | `original`, `translated` | La transcripción, o una traducción |
+| `status` | `pending`, `ready`, `stored`, `kept`, `failed`, `canceled` | `kept`: un subtítulo puesto por una persona se dejó tal como estaba |
+| `key` | texto o `null` | Su clave en el gestor de archivos, una vez guardada o conservada |
+| `model` | texto o `null` | El modelo o la ruta que produjo el texto, tal como lo indicó el otro servicio |
+| `sha256` | texto o `null` | Huella de los segmentos a partir de los que se escribió la pista |
+| `failure` | objeto o `null` | Por qué falló |
+| `stored_at` | tiempo o `null` | Cuándo se guardó o se conservó |
+
+## Operaciones
+
+### `GET /v1/operations/queue`
+
+`200` con `types`: para cada tipo de trabajo presente, `type`, `pending`, `processing`, `retrying`, `failed` y `oldest_pending_seconds`. Los tipos de trabajo son `CAPTIONING_START`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION` y `RETENTION_CLEANUP`. Véase [Operación](page:guides/operations).
+
+### `GET /v1/operations/metrics`
+
+`200` con las cifras de la última hora: `messaging` (`window_seconds`, `published`, `consumed`, `retried`, `dead_lettered`, `reconnections`), `queue` (`pending`, `processing`, `failed`) y `outbound_calls` (por `target`: `total`, `failed`, `average_ms`). Con `Accept: text/plain`, lo mismo en el formato de texto de Prometheus.
+
+## Estado de salud
+
+| Ruta | Respuesta |
+|---|---|
+| `GET /health/live` | `200 {"status": "ok"}` |
+| `GET /health/ready` | `200 {"status": "ok", "checks": {"database": "ok"}}`, o `503 {"status": "unavailable", "checks": {"database": "unavailable"}}` |
+
+Ninguna necesita credencial. Sus respuestas son un JSON propio, no problemas.

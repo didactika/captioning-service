@@ -1,0 +1,9 @@
+{
+  "kind": "service",
+  "slug": "captioning-service",
+  "title": { "en": "Captioning service", "es": "Servicio de subtitulado" },
+  "summary": {
+    "en": "Caption tracks for every audio and video of a file manager, in the languages chosen: it has a transcription service write the speech and a translation service translate it, and stores one WebVTT track per language with the file, never replacing a caption written by a person.",
+    "es": "Pistas de subtítulos para cada audio y vídeo de un gestor de archivos, en los idiomas elegidos: encarga a un servicio de transcripción que escriba el habla y a un servicio de traducción que la traduzca, y guarda una pista WebVTT por idioma junto al archivo, sin sustituir nunca un subtítulo escrito por una persona."
+  }
+}

@@ -1,0 +1,815 @@
+asyncapi: 3.0.0
+info:
+  title: Captioning service messages
+  version: 1.0.0
+  description: |
+    Message contract of the captioning service: the orders it takes, the events of the file
+    manager, transcription and translation services it works with, the orders it sends them, and
+    the events it publishes.
+
+    **Dependencies.** The captioning works with three services and says so here: the file
+    manager (its events `file_available` and `file_deleted`, and, for read grants and
+    attachments, the orders `issue_read_grant` and `store_attachment` with their answers when
+    `FILE_MANAGER_TRANSPORT=bus`, or its API when `api`), the transcription service and the translation service. With
+    `SERVICES_TRANSPORT=bus` it sends them orders and takes their events; with `api` it calls
+    their API and reads the results by polling, and none of their messages below is used; with
+    `both` it sends orders and polls their API only when no event arrives in time. Only the
+    fields the captioning reads are described for the messages of the other services; their
+    own contracts describe them whole.
+
+    **Naming.** The type of a message is its routing key on a topic exchange:
+    `<namespace>.<name>`. The namespace of the captioning is `EVENT_NAMESPACE` (`captioning`
+    here); those of the others are `FILE_MANAGER_EVENT_NAMESPACE` (`file-manager`),
+    `TRANSCRIPTION_EVENT_NAMESPACE` (`transcription`) and `TRANSLATION_EVENT_NAMESPACE`
+    (`translation`). Everything it takes is read from the queue `ORDER_QUEUE`
+    (`captioning.inbox`), bound with one exact routing key per message.
+
+    **Envelope.** `uuid` and `fired_at` at the root, then domain objects in snake_case. No
+    internal database identifier ever travels.
+
+    **The captioning.** Its `uuid` is the `request.uuid` of whoever asked, or one of the
+    service. It sends the other services requests with a `request.uuid` of its own and its
+    `uuid` as their `reference`, and takes their answers by that `request.uuid`; an answer to a
+    request it no longer waits for is ignored.
+
+    **Order.** No order between messages is agreed. Every message is applied through an inbox,
+    once, and the same state is reached with any permutation; a cancellation that arrives
+    before its captioning leaves it canceled.
+
+    Every example uses invented data.
+defaultContentType: application/json
+servers: { broker: {host: 'rabbitmq.example.org:5671', protocol: amqps, description: Example RabbitMQ broker} }
+channels:
+  captionFile:
+    address: captioning.caption_file
+    messages: { CaptionFile: {$ref: '#/components/messages/CaptionFile'} }
+  cancelCaptioning:
+    address: captioning.cancel_captioning
+    messages: { CancelCaptioning: {$ref: '#/components/messages/CancelCaptioning'} }
+  fileAvailable:
+    address: file-manager.file_available
+    messages: { FileAvailable: {$ref: '#/components/messages/FileAvailable'} }
+  fileDeleted:
+    address: file-manager.file_deleted
+    messages: { FileDeleted: {$ref: '#/components/messages/FileDeleted'} }
+  issueReadGrant:
+    address: file-manager.issue_read_grant
+    messages: { IssueReadGrant: {$ref: '#/components/messages/IssueReadGrant'} }
+  storeAttachment:
+    address: file-manager.store_attachment
+    messages: { StoreAttachment: {$ref: '#/components/messages/StoreAttachment'} }
+  readGrantIssued:
+    address: file-manager.read_grant_issued
+    messages: { ReadGrantIssued: {$ref: '#/components/messages/ReadGrantIssued'} }
+  readGrantRefused:
+    address: file-manager.read_grant_refused
+    messages: { ReadGrantRefused: {$ref: '#/components/messages/ReadGrantRefused'} }
+  attachmentStored:
+    address: file-manager.attachment_stored
+    messages: { AttachmentStored: {$ref: '#/components/messages/AttachmentStored'} }
+  attachmentRefused:
+    address: file-manager.attachment_refused
+    messages: { AttachmentRefused: {$ref: '#/components/messages/AttachmentRefused'} }
+  transcribeMedia:
+    address: transcription.transcribe_media
+    messages: { TranscribeMedia: {$ref: '#/components/messages/TranscribeMedia'} }
+  cancelTranscription:
+    address: transcription.cancel_transcription
+    messages: { CancelTranscription: {$ref: '#/components/messages/CancelTranscription'} }
+  languageDetected:
+    address: transcription.language_detected
+    messages: { LanguageDetected: {$ref: '#/components/messages/LanguageDetected'} }
+  transcriptionCompleted:
+    address: transcription.transcription_completed
+    messages: { TranscriptionCompleted: {$ref: '#/components/messages/TranscriptionCompleted'} }
+  transcriptionFailed:
+    address: transcription.transcription_failed
+    messages: { TranscriptionFailed: {$ref: '#/components/messages/TranscriptionFailed'} }
+  translateContent:
+    address: translation.translate_content
+    messages: { TranslateContent: {$ref: '#/components/messages/TranslateContent'} }
+  cancelTranslation:
+    address: translation.cancel_translation
+    messages: { CancelTranslation: {$ref: '#/components/messages/CancelTranslation'} }
+  translationCompleted:
+    address: translation.translation_completed
+    messages: { TranslationCompleted: {$ref: '#/components/messages/TranslationCompleted'} }
+  translationFailed:
+    address: translation.translation_failed
+    messages: { TranslationFailed: {$ref: '#/components/messages/TranslationFailed'} }
+  translationRequestCompleted:
+    address: translation.translation_request_completed
+    messages: { TranslationRequestCompleted: {$ref: '#/components/messages/TranslationRequestCompleted'} }
+  captioningStarted:
+    address: captioning.captioning_started
+    messages: { CaptioningStarted: {$ref: '#/components/messages/CaptioningStarted'} }
+  captionPublished:
+    address: captioning.caption_published
+    messages: { CaptionPublished: {$ref: '#/components/messages/CaptionPublished'} }
+  captioningCompleted:
+    address: captioning.captioning_completed
+    messages: { CaptioningCompleted: {$ref: '#/components/messages/CaptioningCompleted'} }
+  captioningFailed:
+    address: captioning.captioning_failed
+    messages: { CaptioningFailed: {$ref: '#/components/messages/CaptioningFailed'} }
+  captioningCanceled:
+    address: captioning.captioning_canceled
+    messages: { CaptioningCanceled: {$ref: '#/components/messages/CaptioningCanceled'} }
+  notificationGenerated:
+    address: captioning.notification_generated
+    messages: { NotificationGenerated: {$ref: '#/components/messages/NotificationGenerated'} }
+operations:
+  receiveCaptionFile:
+    action: receive
+    channel: { $ref: '#/channels/captionFile' }
+    summary: Store the captioning and queue its start; a repeated `request.uuid` creates no new work.
+    messages: [{$ref: '#/channels/captionFile/messages/CaptionFile'}]
+  receiveCancelCaptioning:
+    action: receive
+    channel: { $ref: '#/channels/cancelCaptioning' }
+    summary: Cancel the captioning and the work asked of the other services.
+    messages: [{$ref: '#/channels/cancelCaptioning/messages/CancelCaptioning'}]
+  receiveFileAvailable:
+    action: receive
+    channel: { $ref: '#/channels/fileAvailable' }
+    summary: 'With `AUTO_CAPTION`, start the captioning of a new medium with audio, into `DEFAULT_TARGET_LANGUAGES`.'
+    messages: [{$ref: '#/channels/fileAvailable/messages/FileAvailable'}]
+  receiveFileDeleted:
+    action: receive
+    channel: { $ref: '#/channels/fileDeleted' }
+    summary: Cancel the captioning in progress of a deleted file.
+    messages: [{$ref: '#/channels/fileDeleted/messages/FileDeleted'}]
+  sendIssueReadGrant:
+    action: send
+    channel: { $ref: '#/channels/issueReadGrant' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask the file manager for a read grant of the audio of a file.'
+    messages: [{$ref: '#/channels/issueReadGrant/messages/IssueReadGrant'}]
+  sendStoreAttachment:
+    action: send
+    channel: { $ref: '#/channels/storeAttachment' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask the file manager to store an automatic caption; one put there by a person is never replaced.'
+    messages: [{$ref: '#/channels/storeAttachment/messages/StoreAttachment'}]
+  receiveReadGrantIssued:
+    action: receive
+    channel: { $ref: '#/channels/readGrantIssued' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, send the transcription with the grant; request.reference is the captioning.'
+    messages: [{$ref: '#/channels/readGrantIssued/messages/ReadGrantIssued'}]
+  receiveReadGrantRefused:
+    action: receive
+    channel: { $ref: '#/channels/readGrantRefused' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask again a minute later when the content has not arrived, up to MEDIA_GRANT_RENEWALS times, or fail the captioning.'
+    messages: [{$ref: '#/channels/readGrantRefused/messages/ReadGrantRefused'}]
+  receiveAttachmentStored:
+    action: receive
+    channel: { $ref: '#/channels/attachmentStored' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, end the track whose store_attachment this answers (requester captioning, request.reference <captioning>:<language>).'
+    messages: [{$ref: '#/channels/attachmentStored/messages/AttachmentStored'}]
+  receiveAttachmentRefused:
+    action: receive
+    channel: { $ref: '#/channels/attachmentRefused' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, keep the caption of a person (manual_exists) or fail the captioning.'
+    messages: [{$ref: '#/channels/attachmentRefused/messages/AttachmentRefused'}]
+  sendTranscribeMedia:
+    action: send
+    channel: { $ref: '#/channels/transcribeMedia' }
+    summary: Ask for the transcription of the audio, with a read grant made just before.
+    messages: [{$ref: '#/channels/transcribeMedia/messages/TranscribeMedia'}]
+  sendCancelTranscription:
+    action: send
+    channel: { $ref: '#/channels/cancelTranscription' }
+    summary: Cancel a transcription no longer wanted.
+    messages: [{$ref: '#/channels/cancelTranscription/messages/CancelTranscription'}]
+  receiveLanguageDetected:
+    action: receive
+    channel: { $ref: '#/channels/languageDetected' }
+    summary: Note the language of the speech.
+    messages: [{$ref: '#/channels/languageDetected/messages/LanguageDetected'}]
+  receiveTranscriptionCompleted:
+    action: receive
+    channel: { $ref: '#/channels/transcriptionCompleted' }
+    summary: Keep each part; once all are here, write the original track and ask for the translations.
+    messages: [{$ref: '#/channels/transcriptionCompleted/messages/TranscriptionCompleted'}]
+  receiveTranscriptionFailed:
+    action: receive
+    channel: { $ref: '#/channels/transcriptionFailed' }
+    summary: 'Renew the read grant on `media_access_denied`, up to `MEDIA_GRANT_RENEWALS` times; otherwise fail the captioning.'
+    messages: [{$ref: '#/channels/transcriptionFailed/messages/TranscriptionFailed'}]
+  sendTranslateContent:
+    action: send
+    channel: { $ref: '#/channels/translateContent' }
+    summary: Ask for the translation of the segments into the target languages other than that of the speech.
+    messages: [{$ref: '#/channels/translateContent/messages/TranslateContent'}]
+  sendCancelTranslation:
+    action: send
+    channel: { $ref: '#/channels/cancelTranslation' }
+    summary: Cancel a translation no longer wanted.
+    messages: [{$ref: '#/channels/cancelTranslation/messages/CancelTranslation'}]
+  receiveTranslationCompleted:
+    action: receive
+    channel: { $ref: '#/channels/translationCompleted' }
+    summary: Keep each part; once all are here, write the track of that language and store it.
+    messages: [{$ref: '#/channels/translationCompleted/messages/TranslationCompleted'}]
+  receiveTranslationFailed:
+    action: receive
+    channel: { $ref: '#/channels/translationFailed' }
+    summary: Fail the track of that language, or every translated track.
+    messages: [{$ref: '#/channels/translationFailed/messages/TranslationFailed'}]
+  receiveTranslationRequestCompleted:
+    action: receive
+    channel: { $ref: '#/channels/translationRequestCompleted' }
+    summary: Fail the tracks of the languages that failed; the others wait for their results.
+    messages: [{$ref: '#/channels/translationRequestCompleted/messages/TranslationRequestCompleted'}]
+  sendCaptioningStarted:
+    action: send
+    channel: { $ref: '#/channels/captioningStarted' }
+    summary: A captioning was created.
+    messages: [{$ref: '#/channels/captioningStarted/messages/CaptioningStarted'}]
+  sendCaptionPublished:
+    action: send
+    channel: { $ref: '#/channels/captionPublished' }
+    summary: A track was stored in the file manager, or a caption put there by a person was kept.
+    messages: [{$ref: '#/channels/captionPublished/messages/CaptionPublished'}]
+  sendCaptioningCompleted:
+    action: send
+    channel: { $ref: '#/channels/captioningCompleted' }
+    summary: Every track has ended, at least one stored or kept, or the medium had no speech.
+    messages: [{$ref: '#/channels/captioningCompleted/messages/CaptioningCompleted'}]
+  sendCaptioningFailed:
+    action: send
+    channel: { $ref: '#/channels/captioningFailed' }
+    summary: The captioning cannot be completed.
+    messages: [{$ref: '#/channels/captioningFailed/messages/CaptioningFailed'}]
+  sendCaptioningCanceled:
+    action: send
+    channel: { $ref: '#/channels/captioningCanceled' }
+    summary: The captioning was canceled, by request or because its file was deleted.
+    messages: [{$ref: '#/channels/captioningCanceled/messages/CaptioningCanceled'}]
+  sendNotificationGenerated:
+    action: send
+    channel: { $ref: '#/channels/notificationGenerated' }
+    summary: Operational alert when a queued job ends in FAILED.
+    messages: [{$ref: '#/channels/notificationGenerated/messages/NotificationGenerated'}]
+components:
+  tags:
+    command: { name: command, description: 'An order: a service is asked to do something; the service that receives it defines its shape.' }
+    event: { name: event, description: 'A domain event: a fact that has already happened, published only by the service it happened in.' }
+  messageTraits:
+    Signed:
+      headers:
+        type: object
+        description: 'Present when the sender signs its messages (EVENT_SIGNING_KEY_FILE). The signature is Ed25519 over the canonical JSON (keys sorted, no spaces) of {"message_id", "payload", "type"}. A receiver checks it as EVENT_SIGNATURE_CHECK says. A field may come sealed for its receiver as "sealed:v1:<key fingerprint>:<data>" (X25519, HKDF-SHA256, AES-256-GCM) when the sender has the public key of the receiver in EVENT_RECIPIENT_KEYS_FILE.'
+        properties:
+          x-signature-key: { type: string, pattern: '^[0-9a-f]{32}$', description: 'Fingerprint of the signing key: the first 16 bytes of the SHA-256 of its raw public key, in hexadecimal.', examples: ['a8d36fd8040a341c152ad0cc1e4657c0'] }
+          x-signature: { type: string, description: 'The signature, in base64url.', examples: ['Wm9tZS1leGFtcGxlLXNpZ25hdHVyZS1vZi02NC1ieXRlcy1pbi1iYXNlNjR1cmwtZm9ybWF0LWZvci1kb2NzLW9ubHk'] }
+  messages:
+    CaptionFile:
+      name: caption_file
+      title: Caption file
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, file]
+            properties:
+              request:
+                type: object
+                required: [uuid]
+                properties:
+                  uuid: { type: string, format: uuid }
+                  reference: { type: string, maxLength: 200 }
+                  priority: { type: string, enum: [high, normal, low] }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              source_language: { type: string }
+              target_languages: { type: array, items: {type: string}, description: '`DEFAULT_TARGET_LANGUAGES` when left out.' }
+              force: { type: boolean, default: false, description: 'Caption again even when the automatic captions of the file exist and EXISTING_AUTO_CAPTIONS is keep; without it such an order ends in captioning_failed with auto_captions_exist.' }
+      examples:
+        - name: explicit
+          payload: { uuid: 834247f9-d5d8-483b-91c1-190e8b100840, fired_at: '2026-12-11T09:00:00.000Z', request: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01, priority: high}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, source_language: es, target_languages: [en, pt] }
+    CancelCaptioning:
+      name: cancel_captioning
+      title: Cancel captioning
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request]
+            properties: { request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}}} }
+      examples:
+        - name: cancel
+          payload: { uuid: b56cd760-d3f9-4280-a0d8-e7d1f7f5b4f7, fired_at: '2026-12-11T09:03:09.500Z', request: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11} }
+    FileAvailable:
+      name: file_available
+      title: File available (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file, renditions]
+            properties:
+              file:
+                type: object
+                required: [uuid, library, name, media_type]
+                properties:
+                  uuid: { type: string, format: uuid }
+                  library: { type: object, required: [provider, external_id], properties: {provider: {type: string}, external_id: {type: string}} }
+                  name: { type: string }
+                  media_type: { type: string }
+                  languages: { type: array, items: {type: string}, description: 'One language is taken as the language of the speech.' }
+              renditions:
+                type: array
+                items:
+                  type: object
+                  required: [key, kind, has_audio, has_video]
+                  properties: { key: {type: string}, kind: {type: string}, has_audio: {type: boolean}, has_video: {type: boolean}, size_bytes: {type: [integer, 'null']} }
+      examples:
+        - name: video
+          payload:
+            uuid: cfd7bea1-3949-4e02-915b-ff5bfaf0a869
+            fired_at: '2026-12-11T09:00:00.000Z'
+            file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: {provider: local, external_id: media}, name: Lesson 01, media_type: video/mp4, languages: [] }
+            renditions: [{key: original, kind: original, has_audio: true, has_video: true, size_bytes: 734003200}, {key: audio, kind: audio, has_audio: true, has_video: false, size_bytes: 43253760}]
+    FileDeleted:
+      name: file_deleted
+      title: File deleted (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file]
+            properties: { file: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}}} }
+      examples:
+        - name: deleted
+          payload: { uuid: 1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b, fired_at: '2026-12-11T10:00:00.000Z', file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e} }
+    IssueReadGrant:
+      name: issue_read_grant
+      title: Issue read grant (to the file manager)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, rendition, expires_in_seconds]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string, description: 'The EVENT_NAMESPACE of this service: the answer is sealed for it.' }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              rendition: { type: string, description: '"audio" for the lightest rendition with audio, or a rendition key.' }
+              expires_in_seconds: { type: integer, minimum: 60 }
+      examples:
+        - name: audio
+          payload: { uuid: 2f1e0d9c-8b7a-4c6d-9e5f-1a2b3c4d5e6f, fired_at: '2026-12-11T09:00:00.500Z', request: {uuid: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, rendition: audio, expires_in_seconds: 21600 }
+    StoreAttachment:
+      name: store_attachment
+      title: Store attachment (to the file manager)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, attachment, replace]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              attachment: { type: object, required: [kind, key, label, language, origin, media_type, content], properties: {kind: {type: string}, key: {type: string}, label: {type: string}, language: {type: string}, origin: {type: string, enum: [generated]}, media_type: {type: string}, content: {type: string}} }
+              replace: { type: string, enum: [generated_only] }
+      examples:
+        - name: caption
+          payload: { uuid: 4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e, fired_at: '2026-12-11T09:06:00.000Z', request: {uuid: 5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f, reference: '5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es'}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, attachment: {kind: caption, key: es-auto, label: Español (auto), language: es, origin: generated, media_type: text/vtt, content: "WEBVTT\n\n00:00:01.200 --> 00:00:04.380\nBienvenidos a la primera sesión.\n"}, replace: generated_only }
+    ReadGrantIssued:
+      name: read_grant_issued
+      title: Read grant issued (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, grant]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              grant: { type: object, required: [uuid, rendition, url, expires_at], properties: {uuid: {type: string, format: uuid}, rendition: {type: string}, url: {type: string, description: 'The address of the grant, sealed for the requester when the file manager has its key.'}, expires_at: {type: string, format: date-time}} }
+      examples:
+        - name: issued
+          payload: { uuid: 6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a, fired_at: '2026-12-11T09:00:01.000Z', request: {uuid: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, grant: {uuid: 7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b, rendition: audio, url: 'https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8', expires_at: '2026-12-11T15:00:01.000Z'} }
+    ReadGrantRefused:
+      name: read_grant_refused
+      title: Read grant refused (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, failure]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              failure: {type: object, required: [reason_code, message, retryable], properties: {reason_code: {type: string}, message: {type: string}, retryable: {type: boolean}}}
+      examples:
+        - name: no_audio
+          payload: { uuid: 8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c, fired_at: '2026-12-11T09:00:01.000Z', request: {uuid: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {reason_code: no_audio, message: No rendition of the file has audio., retryable: false} }
+    AttachmentStored:
+      name: attachment_stored
+      title: Attachment stored (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file, attachment]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string, description: Present when the write answered an order. }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              attachment: { type: object, required: [kind, key], properties: {kind: {type: string}, key: {type: string}} }
+      examples:
+        - name: stored
+          payload: { uuid: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d, fired_at: '2026-12-11T09:06:01.000Z', request: {uuid: 5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f, reference: '5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es'}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, attachment: {kind: caption, key: es-auto} }
+    AttachmentRefused:
+      name: attachment_refused
+      title: Attachment refused (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, attachment, failure]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              attachment: { type: object, required: [kind, key], properties: {kind: {type: string}, key: {type: string}} }
+              failure: {type: object, required: [reason_code, message, retryable], properties: {reason_code: {type: string}, message: {type: string}, retryable: {type: boolean}}}
+      examples:
+        - name: manual
+          payload: { uuid: 0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e, fired_at: '2026-12-11T09:06:01.000Z', request: {uuid: 5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f, reference: '5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es'}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, attachment: {kind: caption, key: es-auto}, failure: {reason_code: manual_exists, message: A caption put there by a person is kept., retryable: false} }
+    TranscribeMedia:
+      name: transcribe_media
+      title: Transcribe media (to the transcription service)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, media, options]
+            properties:
+              request: { $ref: '#/components/schemas/OutgoingRequest' }
+              media: { type: object, required: [url], properties: {url: {type: string, description: 'The address of the grant, sealed for the transcription service (sealed:v1:…) when this service has its key in EVENT_RECIPIENT_KEYS_FILE.'}} }
+              options: { type: object, required: [languages], properties: {languages: {type: array, items: {type: string}}} }
+      examples:
+        - name: audio
+          payload: { uuid: 6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f, fired_at: '2026-12-11T09:00:00.900Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, priority: high}, media: {url: 'https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8'}, options: {languages: [es]} }
+    CancelTranscription:
+      name: cancel_transcription
+      title: Cancel transcription (to the transcription service)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request]
+            properties: { request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}}} }
+      examples:
+        - name: cancel
+          payload: { uuid: 0f4e8a7b-1c2d-4e5f-9a8b-7c6d5e4f3a2b, fired_at: '2026-12-11T09:03:10.000Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c} }
+    LanguageDetected:
+      name: language_detected
+      title: Language detected (transcription service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, language]
+            properties: { request: {$ref: '#/components/schemas/RequestReference'}, language: {type: string} }
+      examples:
+        - name: detected
+          payload: { uuid: e2e7c064-c934-4ee5-b6b1-ab8a54eb4d5b, fired_at: '2026-12-11T09:00:39.800Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c}, language: es }
+    TranscriptionCompleted:
+      name: transcription_completed
+      title: Transcription completed (transcription service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, transcript]
+            properties:
+              request: { $ref: '#/components/schemas/RequestReference' }
+              transcript:
+                type: object
+                required: [language, segment_count, sha256, part, segments]
+                properties:
+                  language: { type: [string, 'null'] }
+                  segment_count: { type: integer }
+                  sha256: { type: string }
+                  part: { $ref: '#/components/schemas/Part' }
+                  segments: { type: array, items: {$ref: '#/components/schemas/Segment'} }
+      examples:
+        - name: whole
+          payload:
+            uuid: f56d97bc-0591-4537-9900-492e0a90eb85
+            fired_at: '2026-12-11T09:02:17.520Z'
+            request: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c }
+            transcript:
+              language: es
+              segment_count: 2
+              sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb
+              part: { index: 0, count: 1 }
+              segments:
+                - { start_ms: 1200, end_ms: 4380, text: Bienvenidos a la primera sesión del curso. }
+                - { start_ms: 4600, end_ms: 8120, text: Hoy veremos cómo se organiza el material. }
+    TranscriptionFailed:
+      name: transcription_failed
+      title: Transcription failed (transcription service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, failure]
+            properties: { request: {$ref: '#/components/schemas/RequestReference'}, failure: {$ref: '#/components/schemas/Failure'} }
+      examples:
+        - name: accessDenied
+          payload: { uuid: f9ed19a0-bdc1-4eb9-8ce7-6583539182ca, fired_at: '2026-12-11T09:00:07.300Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c}, failure: {reason_code: media_access_denied, message: The address no longer gives access, retryable: true} }
+    TranslateContent:
+      name: translate_content
+      title: Translate content (to the translation service)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, source_language, target_languages, content]
+            properties:
+              request: { $ref: '#/components/schemas/OutgoingRequest' }
+              source_language: { type: string }
+              target_languages: { type: array, minItems: 1, items: {type: string} }
+              content:
+                type: object
+                required: [type, items]
+                properties: { type: {const: segments}, items: {type: array, items: {$ref: '#/components/schemas/Segment'}} }
+      examples:
+        - name: segments
+          payload:
+            uuid: 29a09220-05f3-44a7-97a3-742f71698fd9
+            fired_at: '2026-12-11T09:02:17.800Z'
+            request: { uuid: 17938d41-e758-4182-820d-b869657cb73d, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, priority: high }
+            source_language: es
+            target_languages: [en, pt]
+            content: { type: segments, items: [{start_ms: 1200, end_ms: 4380, text: Bienvenidos a la primera sesión del curso.}] }
+    CancelTranslation:
+      name: cancel_translation
+      title: Cancel translation (to the translation service)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request]
+            properties: { request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}}} }
+      examples:
+        - name: cancel
+          payload: { uuid: 7638f595-8d85-483f-a109-8b2f33fc3652, fired_at: '2026-12-11T09:03:10.000Z', request: {uuid: 17938d41-e758-4182-820d-b869657cb73d} }
+    TranslationCompleted:
+      name: translation_completed
+      title: Translation completed (translation service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, target]
+            properties:
+              request: { $ref: '#/components/schemas/RequestReference' }
+              target:
+                type: object
+                required: [language, item_count, sha256, part, content]
+                properties:
+                  language: { type: string }
+                  routes: { type: array, items: {type: object, properties: {model: {type: string}}} }
+                  item_count: { type: integer }
+                  sha256: { type: string }
+                  part: { $ref: '#/components/schemas/Part' }
+                  content: { type: object, required: [type, items], properties: {type: {const: segments}, items: {type: array, items: {$ref: '#/components/schemas/Segment'}}} }
+      examples:
+        - name: english
+          payload:
+            uuid: c1e2f6f3-dd7d-4f0f-b0aa-25172d323c81
+            fired_at: '2026-12-11T09:02:31.000Z'
+            request: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
+            target:
+              language: en
+              routes: [{source: es, model: opus-mt-es-en, score: 0.93}]
+              item_count: 2
+              sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e
+              part: { index: 0, count: 1 }
+              content: { type: segments, items: [{start_ms: 1200, end_ms: 4380, text: Welcome to the first session of the course.}, {start_ms: 8400, end_ms: 11900, text: Let us start with the reading list.}] }
+    TranslationFailed:
+      name: translation_failed
+      title: Translation failed (translation service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, failure]
+            properties: { request: {$ref: '#/components/schemas/RequestReference'}, target_language: {type: string}, failure: {$ref: '#/components/schemas/Failure'} }
+      examples:
+        - name: oneLanguage
+          payload: { uuid: 6264e35b-e764-4dbc-bd1b-386de3e8705a, fired_at: '2026-12-11T09:02:18.000Z', request: {uuid: 17938d41-e758-4182-820d-b869657cb73d}, target_language: it, failure: {reason_code: pair_unsupported, message: No route translates es into it., retryable: false} }
+    TranslationRequestCompleted:
+      name: translation_request_completed
+      title: Translation request completed (translation service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, targets]
+            properties:
+              request: { $ref: '#/components/schemas/RequestReference' }
+              targets: { type: array, items: {type: object, required: [language, status], properties: {language: {type: string}, status: {type: string, enum: [done, failed]}, reason_code: {type: string}}} }
+      examples:
+        - name: ended
+          payload: { uuid: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d, fired_at: '2026-12-11T09:02:31.400Z', request: {uuid: 17938d41-e758-4182-820d-b869657cb73d}, status: completed, targets: [{language: en, status: done}, {language: it, status: failed, reason_code: pair_unsupported}] }
+    CaptioningStarted:
+      name: captioning_started
+      title: Captioning started
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file, targets]
+            properties: { captioning: {$ref: '#/components/schemas/CaptioningReference'}, file: {$ref: '#/components/schemas/FileReference'}, targets: {type: array, items: {type: string}} }
+      examples:
+        - name: started
+          payload: { uuid: 6523de1d-ec46-4049-9547-3da874e4b5b6, fired_at: '2026-12-11T09:00:00.100Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, targets: [en, pt] }
+    CaptionPublished:
+      name: caption_published
+      title: Caption published
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file, track]
+            properties:
+              captioning: { $ref: '#/components/schemas/CaptioningReference' }
+              file: { $ref: '#/components/schemas/FileReference' }
+              track:
+                type: object
+                required: [language, kind, key, status]
+                properties:
+                  language: { type: string }
+                  kind: { type: string, enum: [original, translated] }
+                  key: { type: string, description: The key of the caption in the file manager. }
+                  status: { type: string, enum: [stored, kept], description: '`kept`: a caption put there by a person was left as it was.' }
+      examples:
+        - name: stored
+          payload: { uuid: 4274bb94-f10d-4e8c-92ee-a19237b9f696, fired_at: '2026-12-11T09:02:18.300Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {language: es, kind: original, key: es-auto, status: stored} }
+    CaptioningCompleted:
+      name: captioning_completed
+      title: Captioning completed
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file, language, tracks]
+            properties:
+              captioning: { $ref: '#/components/schemas/CaptioningReference' }
+              file: { $ref: '#/components/schemas/FileReference' }
+              language: { type: [string, 'null'], description: 'The language of the speech; null when the medium has none.' }
+              tracks:
+                type: array
+                items:
+                  type: object
+                  required: [language, kind, status]
+                  properties:
+                    language: { type: string }
+                    kind: { type: string, enum: [original, translated] }
+                    status: { type: string, enum: [stored, kept, failed] }
+                    key: { type: string }
+                    reason_code: { type: string }
+      examples:
+        - name: completed
+          payload:
+            uuid: 9cdf740d-cfa6-42d6-a83d-f07e938b60c6
+            fired_at: '2026-12-11T09:02:31.400Z'
+            captioning: { uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01 }
+            file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e }
+            language: es
+            tracks: [{language: es, kind: original, status: stored, key: es-auto}, {language: en, kind: translated, status: stored, key: en-auto}, {language: it, kind: translated, status: failed, reason_code: translation_pair_unsupported}]
+    CaptioningFailed:
+      name: captioning_failed
+      title: Captioning failed
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file, failure]
+            properties: { captioning: {$ref: '#/components/schemas/CaptioningReference'}, file: {$ref: '#/components/schemas/FileReference'}, failure: {$ref: '#/components/schemas/Failure'} }
+      examples:
+        - name: noAudio
+          payload: { uuid: 3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b, fired_at: '2026-12-11T09:00:01.000Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {reason_code: no_audio, message: No rendition of the file has audio., retryable: false} }
+    CaptioningCanceled:
+      name: captioning_canceled
+      title: Captioning canceled
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file]
+            properties: { captioning: {$ref: '#/components/schemas/CaptioningReference'}, file: {$ref: '#/components/schemas/FileReference'} }
+      examples:
+        - name: canceled
+          payload: { uuid: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d, fired_at: '2026-12-11T09:03:10.000Z', captioning: {uuid: ec786b8e-9100-44af-aea7-63057c93d17b}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e} }
+    NotificationGenerated:
+      name: notification_generated
+      title: Notification generated
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [notification]
+            properties:
+              notification:
+                type: object
+                required: [kind, severity, details_version, details]
+                properties: { kind: {type: string}, severity: {type: string, enum: [warning, error]}, details_version: {type: integer}, details: {type: object} }
+      examples:
+        - name: jobFailed
+          payload: { uuid: 9a76b421-bd29-4f66-bc8a-821005a36844, fired_at: '2026-12-11T09:12:44.010Z', notification: {kind: captioning_job_failed, severity: error, details_version: 1, details: {job_type: TRACK_PUBLICATION, captioning_uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, language: en, reason_code: file_manager_unavailable, attempts: 10}} }
+  schemas:
+    Envelope:
+      type: object
+      required: [uuid, fired_at]
+      properties:
+        uuid: { type: string, format: uuid }
+        fired_at: { type: string, format: date-time }
+    RequestReference:
+      type: object
+      required: [uuid]
+      properties: { uuid: {type: string, format: uuid}, reference: {type: string} }
+    OutgoingRequest:
+      type: object
+      required: [uuid, reference, priority]
+      description: 'A request.uuid of the captioning service, and the uuid of the captioning as reference.'
+      properties: { uuid: {type: string, format: uuid}, reference: {type: string}, priority: {type: string, enum: [high, normal, low]} }
+    CaptioningReference:
+      type: object
+      required: [uuid]
+      properties: { uuid: {type: string, format: uuid}, reference: {type: string, maxLength: 200} }
+    FileReference:
+      type: object
+      required: [uuid]
+      properties: { uuid: {type: string, format: uuid} }
+    Part:
+      type: object
+      required: [index, count]
+      properties: { index: {type: integer, minimum: 0}, count: {type: integer, minimum: 1} }
+    Segment:
+      type: object
+      required: [start_ms, end_ms, text]
+      properties: { start_ms: {type: integer}, end_ms: {type: integer}, text: {type: string}, language: {type: string} }
+    Failure:
+      type: object
+      required: [reason_code, message, retryable]
+      properties: { reason_code: {type: string}, message: {type: string}, retryable: {type: boolean} }

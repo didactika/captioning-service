@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: captioning-service
+resources:
+  - ../../base
+configMapGenerator:
+  - name: captioning-service-config
+    behavior: merge
+    literals:
+      - PUBLIC_BASE_URL=https://captioning.example.org
+      - EVENTS_ENABLED=true
+      - TRUST_PROXY=true
+      - WORKER_CONCURRENCY=4
+      - FILE_MANAGER_URL=https://files.example.org
+      - TRANSCRIPTION_URL=https://transcription.example.org
+      - TRANSLATION_URL=https://translation.example.org
+      - DEFAULT_TARGET_LANGUAGES=en,fr,pt
+secretGenerator:
+  - name: captioning-service-env
+    type: Opaque
+    envs: [captioning-service.env]
+  - name: captioning-service-keys
+    type: Opaque
+    files:
+      - keys.json=secrets/keys.json
+  - name: captioning-service-services
+    type: Opaque
+    files:
+      - file-manager-key=secrets/file-manager-key
+      - transcription-key=secrets/transcription-key
+      - translation-key=secrets/translation-key
+replicas:
+  - name: captioning-service-api
+    count: 2

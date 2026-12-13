@@ -1,0 +1,186 @@
+---
+title: Seguir y cancelar
+summary: Cómo seguir un subtitulado y cada una de sus pistas, seguir su trabajo en los servicios de transcripción y de traducción, listar subtitulados por estado, referencia o archivo, recorrerlos por páginas y cancelar un subtitulado.
+order: 40
+---
+
+Cada subtitulado puede leerse en cualquier momento a través de la API, con su estado, sus pistas, su historial y los identificadores de las solicitudes que envió a los otros servicios. Esta guía lee, lista y cancela subtitulados. Para seguirlos mediante eventos, véase [Eventos y órdenes](page:guides/events-and-orders).
+
+```bash
+export CP=https://captioning.example.org
+export AUTH="authorization: Bearer svk_ingest.…"
+```
+
+## Leer un subtitulado
+
+```bash
+curl -H "$AUTH" $CP/v1/captionings/5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
+```
+
+Necesita `captionings:read`. Un subtitulado de otro solicitante responde `404 not_found`, salvo que la clave tenga `captionings:read_all`.
+
+| Campo | Significado |
+|---|---|
+| `uuid` | El subtitulado: el `request.uuid` indicado, o uno creado por el servicio |
+| `reference`, `priority` | Tal como se pidieron |
+| `source` | Cómo empezó: `api`, `order`, o `event` para un archivo nuevo del gestor de archivos |
+| `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` o `canceled` |
+| `file` | El `uuid` del archivo, y su `library` y su `name` cuando el servicio los conoció por el gestor de archivos |
+| `source_language` | El idioma de la voz tal como se pidió |
+| `language` | El idioma de la voz tal como lo encontró la transcripción |
+| `target_languages` | Los idiomas pedidos |
+| `transcription.uuid` | El `request.uuid` enviado al servicio de transcripción; `null` antes de pedirla, y de nuevo mientras se renueva un permiso de lectura |
+| `translation.uuid` | El `request.uuid` enviado al servicio de traducción; `null` hasta que se pide |
+| `tracks` | Una entrada por pista, descrita más abajo |
+| `failure` | Por qué falló: `reason_code`, `message` y `retryable`; `null` en otro caso |
+| `history` | Cada estado por el que ha pasado, con `at` según el reloj de la base de datos y, cuando lo hay, un `reason` |
+| `created_at`, `started_at`, `finished_at` | Cuándo se guardó, cuándo se pidió su transcripción por primera vez y cuándo terminó |
+
+Cada pista:
+
+| Campo | Significado |
+|---|---|
+| `language`, `kind` | Su idioma, y `original` o `translated` |
+| `status` | `pending`, `ready`, `stored`, `kept`, `failed` o `canceled`; véase [Cómo funciona](page:concepts/how-it-works) |
+| `key` | Su clave en el gestor de archivos, una vez guardada o conservada |
+| `model` | El modelo o la ruta que indicó el servicio de transcripción o de traducción, cuando indicó uno |
+| `sha256` | La huella de los segmentos a partir de los que se escribió |
+| `failure` | Por qué falló, en una pista que falló por sí sola |
+| `stored_at` | Cuándo se guardó o se conservó |
+
+### Seguir el trabajo en los otros servicios
+
+`transcription.uuid` y `translation.uuid` son las solicitudes que envió este servicio. Léalas en esos servicios, con una clave de ellos, para ver cuánto ha avanzado el trabajo:
+
+```bash
+curl -H "authorization: Bearer <key of the transcription service>" https://transcription.example.org/v1/transcriptions/7e9da412-2210-4f4f-a9aa-9cb56ba79f0c
+curl -H "authorization: Bearer <key of the translation service>" https://translation.example.org/v1/translations/17938d41-e758-4182-820d-b869657cb73d
+```
+
+Cada una de esas solicitudes lleva el `uuid` del subtitulado como su `reference`.
+
+### Con qué frecuencia preguntar
+
+El subtitulado de una clase tarda lo que tardan la transcripción y la traducción de su audio, más las colas. Preguntar cada pocos segundos es suficiente. En lugar de preguntar, puede escuchar `captioning_completed`, `captioning_failed` y `captioning_canceled` en el bus.
+
+## Listar subtitulados
+
+```bash
+curl -H "$AUTH" "$CP/v1/captionings?status=failed&limit=20"
+curl -H "$AUTH" "$CP/v1/captionings?reference=course-2026/unit-01"
+curl -H "$AUTH" "$CP/v1/captionings?file_uuid=0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e"
+```
+
+| Parámetro | Significado |
+|---|---|
+| `status` | Solo los subtitulados en este estado |
+| `reference` | Solo los que tienen exactamente esta referencia |
+| `file_uuid` | Solo los de este archivo |
+| `limit` | Tamaño de la página, de 1 a 200; 50 por defecto |
+| `cursor` | El `next_cursor` de la página anterior |
+
+La lista está ordenada del más reciente al más antiguo. Una clave sin `captionings:read_all` solo lista sus propios subtitulados.
+
+```json
+{
+  "items": [
+    {
+      "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+      "reference": null,
+      "priority": "normal",
+      "source": "event",
+      "status": "transcribing",
+      "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", "library": "local:media", "name": "Lesson 01" },
+      "source_language": null,
+      "language": null,
+      "target_languages": ["en", "fr"],
+      "transcription": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" },
+      "translation": { "uuid": null },
+      "tracks": [],
+      "failure": null,
+      "history": [
+        { "status": "waiting", "at": "2026-12-11T09:00:00.100Z" },
+        { "status": "transcribing", "at": "2026-12-11T09:00:00.900Z" }
+      ],
+      "created_at": "2026-12-11T09:00:00.100Z",
+      "started_at": "2026-12-11T09:00:00.900Z",
+      "finished_at": null
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Recorrer las páginas
+
+Cuando `next_cursor` no es `null`, hay más: envíelo de vuelta como `cursor` con los mismos filtros. Un cursor que no ha escrito el servicio responde `400 invalid_request` con `cursor is not valid.`. El cursor es una posición, no un número de página: los subtitulados creados mientras se recorren las páginas no desplazan las páginas.
+
+## Cancelar
+
+```bash
+curl -H "$AUTH" -X DELETE $CP/v1/captionings/5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
+```
+
+Necesita `captionings:write`, y el subtitulado debe ser suyo, o necesita `captionings:read_all`. La respuesta es `202 Accepted` con el subtitulado después de la cancelación:
+
+```json
+{
+  "uuid": "ec786b8e-9100-44af-aea7-63057c93d17b",
+  "reference": null,
+  "priority": "normal",
+  "source": "api",
+  "status": "canceled",
+  "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", "library": "local:media", "name": "Lesson 02" },
+  "source_language": null,
+  "language": null,
+  "target_languages": ["en"],
+  "transcription": { "uuid": "1c6f4776-ed01-478a-a626-1cf7ecc1cb8c" },
+  "translation": { "uuid": null },
+  "tracks": [],
+  "failure": null,
+  "history": [
+    { "status": "waiting", "at": "2026-12-11T09:02:00.000Z" },
+    { "status": "transcribing", "at": "2026-12-11T09:02:00.500Z" },
+    { "status": "canceled", "at": "2026-12-11T09:03:10.000Z", "reason": "canceled" }
+  ],
+  "created_at": "2026-12-11T09:02:00.000Z",
+  "started_at": "2026-12-11T09:02:00.500Z",
+  "finished_at": "2026-12-11T09:03:10.000Z"
+}
+```
+
+Lo que hace la cancelación, en una sola transacción:
+
+- el subtitulado pasa a `canceled`, con `finished_at`;
+- sus pistas aún `pending` o `ready` pasan a `canceled`; las pistas ya guardadas se quedan en el gestor de archivos;
+- se borran las partes de resultados que tenía;
+- se publica `captioning_canceled`;
+- se avisa al servicio que trabaja en él: con `SERVICES_TRANSPORT` `bus` o `both`, se envía `cancel_transcription` si se estaba transcribiendo, o `cancel_translation` si se estaba traduciendo; con `api`, se pone en cola un trabajo `REMOTE_CANCELLATION`, que llama a `DELETE /v1/transcriptions/{uuid}` o a `DELETE /v1/translations/{uuid}` en ese servicio. Un resultado que todavía llegue se descarta.
+
+Un subtitulado que ya ha terminado se queda como está, y la respuesta sigue siendo `202` con el subtitulado sin cambios.
+
+### Otras formas de cancelar
+
+| Forma | Efecto |
+|---|---|
+| La orden `cancel_captioning` en el bus | Lo mismo que la API. Si llega antes que la orden `caption_file` que cancela, el servicio guarda un subtitulado cancelado con ese `uuid`, sin publicar nada, y la orden posterior no crea trabajo |
+| El gestor de archivos borra el archivo (`file_deleted`) | Se cancela cada subtitulado en curso del archivo, con el motivo `file_deleted` |
+
+## Cuando falla
+
+Un subtitulado que termina en `failed` tiene `failure.reason_code`; una pista que falló por sí sola tiene el suyo. Los más habituales:
+
+| Código | Qué ocurrió |
+|---|---|
+| `no_audio` | Ninguna variante del archivo tiene audio |
+| `file_manager_not_found` | El archivo no existe en el gestor de archivos |
+| `transcription_<code>` | La transcripción falló con ese código, como `transcription_media_access_denied` tras todas las renovaciones del permiso de lectura |
+| `translation_<code>` | En una pista: falló la traducción a ese idioma, como `translation_pair_unsupported` |
+| `result_mismatch` | Las partes de un resultado no coincidían con su huella |
+| `no_track_stored` | Fallaron todas las pistas |
+| `auto_captions_exist` | Una orden sin `force` para un archivo cuyos subtítulos automáticos se conservan |
+| `captioning_in_progress` | Una orden para un archivo que ya tenía un subtitulado en curso |
+| `too_many_languages` | Una orden con más idiomas de destino que `MAX_TARGETS` |
+| `retries_exhausted`, `*_unavailable` | Un trabajo u otro servicio no lo consiguió tras `WORKER_MAX_ATTEMPTS` intentos; los operadores reciben `notification_generated` |
+
+[Errores](page:reference/errors) indica todos los códigos y qué hacer. Para volver a intentarlo, pida un subtitulado nuevo del archivo con un `request.uuid` nuevo.

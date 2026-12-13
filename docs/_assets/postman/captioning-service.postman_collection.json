@@ -1,0 +1,1847 @@
+{
+  "info": {
+    "_postman_id": "591ed216-b98a-49c5-a9b6-0cc29b22e5af",
+    "name": "Captioning service API",
+    "version": "1.0.0",
+    "description": "Contract of the HTTP API of the captioning service. A captioning takes a file of the file\nmanager, has its audio transcribed and the text translated, and stores one WebVTT caption\ntrack per language as an attachment of the file. Everything that can be asked with an order\non the message bus can be asked here with the same body, and followed afterwards.\n\n**Access.** Every route asks for `Authorization: Bearer`, with scopes by action; the only\nexceptions are the health routes. Requests are limited by identity (`429`). A requester sees\nonly its own captionings unless it has `captionings:read_all`.\n\n**Captionings.** `request.uuid` is chosen by the requester, or by the service when left out,\nand is the `uuid` of the captioning. A repeated `request.uuid` creates no new work. A file\nnever has two captionings in progress. The target languages are those asked for, or\n`DEFAULT_TARGET_LANGUAGES`; the language of the speech gets the original track.\n\n**Tracks.** Each track is stored as an automatic caption of the file, named by\n`CAPTION_KEY_TEMPLATE` (`es-auto` by default) and labelled by `CAPTION_LABEL_TEMPLATE`\n(`Español (auto)` by default), only if it does not exist or was generated and has not\nchanged: a caption put there by a person is never replaced. Captions written by people\nare uploaded to the file manager, not through this service.\n\n**Automatic captions that already exist.** With `EXISTING_AUTO_CAPTIONS=replace` (the\ndefault) a new captioning replaces the automatic captions of the file. With `keep` a file\nwhose automatic captions this service already stored is captioned again only with\n`force: true`; without it the request is refused with `409 auto_captions_exist`.\n\n**Conventions.** Every identifier that is a uuid is called `uuid`; no internal database\nidentifier is ever returned. Lists are paged with a cursor. Errors use\n`application/problem+json`.\n\nEvery example uses invented data.\n\n\nWritten from docs/api/openapi.yaml by tools/build-postman.mjs. Set the variables `baseUrl` and `key` of the collection before sending a request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{key}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "description": "Where the API answers."
+    },
+    {
+      "key": "key",
+      "value": "",
+      "description": "A service key or a JWT with the scopes of the requests you send."
+    }
+  ],
+  "item": [
+    {
+      "name": "captionings",
+      "description": "Asking for, following and canceling captionings",
+      "item": [
+        {
+          "name": "Ask for the captioning of a file",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings"
+              ]
+            },
+            "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 existing",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"completed\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": \"local:media\",\n    \"name\": \"Lesson 01\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\"\n  },\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"tracks\": [\n    {\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"stored\",\n      \"key\": \"es-auto\",\n      \"model\": \"primary\",\n      \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n    },\n    {\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"stored\",\n      \"key\": \"en-auto\",\n      \"model\": \"opus-mt-es-en\",\n      \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n    },\n    {\n      \"language\": \"pt\",\n      \"kind\": \"translated\",\n      \"status\": \"kept\",\n      \"key\": \"pt-auto\",\n      \"model\": \"opus-mt-es-pt\",\n      \"sha256\": \"9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:00:00.900Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T09:02:17.800Z\"\n    },\n    {\n      \"status\": \"completed\",\n      \"at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": \"2026-12-11T09:00:00.900Z\",\n  \"finished_at\": \"2026-12-11T09:02:31.400Z\"\n}"
+            },
+            {
+              "name": "201 waiting",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"waiting\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": null,\n    \"name\": null\n  },\n  \"source_language\": \"es\",\n  \"language\": null,\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": null\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"tracks\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": null,\n  \"finished_at\": null\n}"
+            },
+            {
+              "name": "400 invalid",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"file.uuid: Invalid UUID\",\n  \"code\": \"invalid_request\"\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "409 taken",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/request-uuid-taken\",\n  \"title\": \"Conflict\",\n  \"status\": 409,\n  \"detail\": \"Another requester already used this request.uuid.\",\n  \"code\": \"request_uuid_taken\"\n}"
+            },
+            {
+              "name": "409 inProgress",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/captioning-in-progress\",\n  \"title\": \"Conflict\",\n  \"status\": 409,\n  \"detail\": \"The file already has a captioning in progress; cancel it or wait for it to end.\",\n  \"code\": \"captioning_in_progress\"\n}"
+            },
+            {
+              "name": "409 autoCaptionsExist",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/auto-captions-exist\",\n  \"title\": \"Conflict\",\n  \"status\": 409,\n  \"detail\": \"The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.\",\n  \"code\": \"auto_captions_exist\"\n}"
+            },
+            {
+              "name": "422 many",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/too-many-languages\",\n  \"title\": \"Unprocessable request\",\n  \"status\": 422,\n  \"detail\": \"At most 20 target languages.\",\n  \"code\": \"too_many_languages\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ]
+                },
+                "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Ask for the captioning of a file (Speech in Spanish, into English and Portuguese)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings"
+              ]
+            },
+            "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request\": {\n    \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n    \"reference\": \"course-2026/unit-01\",\n    \"priority\": \"high\"\n  },\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  },\n  \"source_language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ask for the captioning of a file (Caption again, replacing the automatic captions it has)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings"
+              ]
+            },
+            "description": "The same body as the order `caption_file`, without its envelope. Stores the captioning and queues its start in one transaction. A repeated `request.uuid` answers `200` with the captioning that already exists; one used by another requester answers `409`. With `EXISTING_AUTO_CAPTIONS=keep`, a file whose automatic captions already exist answers `409 auto_captions_exist` unless `force` is true.\n\nScope: captionings:write.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\"\n  },\n  \"force\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List captionings, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Size of the page.",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9",
+                  "description": "The `next_cursor` of the previous page.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "completed",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "reference",
+                  "value": "course-2026/unit-01",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "file_uuid",
+                  "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
+                  "description": "Only the captionings of this file.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Scope: captionings:read."
+          },
+          "response": [
+            {
+              "name": "200 page",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "50",
+                      "description": "Size of the page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9",
+                      "description": "The `next_cursor` of the previous page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reference",
+                      "value": "course-2026/unit-01",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "file_uuid",
+                      "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
+                      "description": "Only the captionings of this file.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"items\": [\n    {\n      \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n      \"reference\": null,\n      \"priority\": \"normal\",\n      \"source\": \"event\",\n      \"status\": \"transcribing\",\n      \"file\": {\n        \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n        \"library\": \"local:media\",\n        \"name\": \"Lesson 01\"\n      },\n      \"source_language\": null,\n      \"language\": null,\n      \"target_languages\": [\n        \"en\",\n        \"fr\"\n      ],\n      \"transcription\": {\n        \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\"\n      },\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"tracks\": [],\n      \"failure\": null,\n      \"history\": [\n        {\n          \"status\": \"waiting\",\n          \"at\": \"2026-12-11T09:00:00.100Z\"\n        },\n        {\n          \"status\": \"transcribing\",\n          \"at\": \"2026-12-11T09:00:00.900Z\"\n        }\n      ],\n      \"created_at\": \"2026-12-11T09:00:00.100Z\",\n      \"started_at\": \"2026-12-11T09:00:00.900Z\",\n      \"finished_at\": null\n    }\n  ],\n  \"next_cursor\": null\n}"
+            },
+            {
+              "name": "400 invalid",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "50",
+                      "description": "Size of the page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9",
+                      "description": "The `next_cursor` of the previous page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reference",
+                      "value": "course-2026/unit-01",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "file_uuid",
+                      "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
+                      "description": "Only the captionings of this file.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"file.uuid: Invalid UUID\",\n  \"code\": \"invalid_request\"\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "50",
+                      "description": "Size of the page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9",
+                      "description": "The `next_cursor` of the previous page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reference",
+                      "value": "course-2026/unit-01",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "file_uuid",
+                      "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
+                      "description": "Only the captionings of this file.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "50",
+                      "description": "Size of the page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9",
+                      "description": "The `next_cursor` of the previous page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reference",
+                      "value": "course-2026/unit-01",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "file_uuid",
+                      "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
+                      "description": "Only the captionings of this file.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "50",
+                      "description": "Size of the page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9",
+                      "description": "The `next_cursor` of the previous page.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reference",
+                      "value": "course-2026/unit-01",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "file_uuid",
+                      "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
+                      "description": "Only the captionings of this file.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Read a captioning: status, tracks, the requests sent to the other services and its history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings/:uuid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings",
+                ":uuid"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                  "description": "The `uuid` of the captioning."
+                }
+              ]
+            },
+            "description": "Scope: captionings:read."
+          },
+          "response": [
+            {
+              "name": "200 completed",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"completed\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": \"local:media\",\n    \"name\": \"Lesson 01\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\"\n  },\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"tracks\": [\n    {\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"stored\",\n      \"key\": \"es-auto\",\n      \"model\": \"primary\",\n      \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n    },\n    {\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"stored\",\n      \"key\": \"en-auto\",\n      \"model\": \"opus-mt-es-en\",\n      \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n    },\n    {\n      \"language\": \"pt\",\n      \"kind\": \"translated\",\n      \"status\": \"kept\",\n      \"key\": \"pt-auto\",\n      \"model\": \"opus-mt-es-pt\",\n      \"sha256\": \"9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:00:00.900Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T09:02:17.800Z\"\n    },\n    {\n      \"status\": \"completed\",\n      \"at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": \"2026-12-11T09:00:00.900Z\",\n  \"finished_at\": \"2026-12-11T09:02:31.400Z\"\n}"
+            },
+            {
+              "name": "400 invalid",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"file.uuid: Invalid UUID\",\n  \"code\": \"invalid_request\"\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "404 notFound",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/not-found\",\n  \"title\": \"Not found\",\n  \"status\": 404,\n  \"detail\": \"Captioning not found.\",\n  \"code\": \"not_found\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "Scope: captionings:read."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Cancel a captioning in progress, and the work asked of the other services",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings/:uuid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings",
+                ":uuid"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                  "description": "The `uuid` of the captioning."
+                }
+              ]
+            },
+            "description": "The same as the order `cancel_captioning`. A captioning that has ended stays as it is.\n\nScope: captionings:write."
+          },
+          "response": [
+            {
+              "name": "202 canceled",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "The same as the order `cancel_captioning`. A captioning that has ended stays as it is.\n\nScope: captionings:write."
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"uuid\": \"ec786b8e-9100-44af-aea7-63057c93d17b\",\n  \"reference\": null,\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"canceled\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": \"local:media\",\n    \"name\": \"Lesson 02\"\n  },\n  \"source_language\": null,\n  \"language\": null,\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"1c6f4776-ed01-478a-a626-1cf7ecc1cb8c\"\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"tracks\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:02:00.000Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:02:00.500Z\"\n    },\n    {\n      \"status\": \"canceled\",\n      \"at\": \"2026-12-11T09:03:10.000Z\",\n      \"reason\": \"canceled\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:02:00.000Z\",\n  \"started_at\": \"2026-12-11T09:02:00.500Z\",\n  \"finished_at\": \"2026-12-11T09:03:10.000Z\"\n}"
+            },
+            {
+              "name": "400 invalid",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "The same as the order `cancel_captioning`. A captioning that has ended stays as it is.\n\nScope: captionings:write."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"file.uuid: Invalid UUID\",\n  \"code\": \"invalid_request\"\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "The same as the order `cancel_captioning`. A captioning that has ended stays as it is.\n\nScope: captionings:write."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "The same as the order `cancel_captioning`. A captioning that has ended stays as it is.\n\nScope: captionings:write."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "404 notFound",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "The same as the order `cancel_captioning`. A captioning that has ended stays as it is.\n\nScope: captionings:write."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/not-found\",\n  \"title\": \"Not found\",\n  \"status\": 404,\n  \"detail\": \"Captioning not found.\",\n  \"code\": \"not_found\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    }
+                  ]
+                },
+                "description": "The same as the order `cancel_captioning`. A captioning that has ended stays as it is.\n\nScope: captionings:write."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "operations",
+      "description": "Queue, metrics and health",
+      "item": [
+        {
+          "name": "Work waiting and in progress, by job type",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/operations/queue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "operations",
+                "queue"
+              ]
+            },
+            "description": "Scope: operations:read."
+          },
+          "response": [
+            {
+              "name": "200 busy",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/queue",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "queue"
+                  ]
+                },
+                "description": "Scope: operations:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"types\": [\n    {\n      \"type\": \"CAPTIONING_START\",\n      \"pending\": 1,\n      \"processing\": 2,\n      \"retrying\": 0,\n      \"failed\": 0,\n      \"oldest_pending_seconds\": 4\n    },\n    {\n      \"type\": \"TRACK_PUBLICATION\",\n      \"pending\": 18,\n      \"processing\": 4,\n      \"retrying\": 1,\n      \"failed\": 0,\n      \"oldest_pending_seconds\": 95\n    }\n  ]\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/queue",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "queue"
+                  ]
+                },
+                "description": "Scope: operations:read."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/queue",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "queue"
+                  ]
+                },
+                "description": "Scope: operations:read."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/queue",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "queue"
+                  ]
+                },
+                "description": "Scope: operations:read."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Metrics of the service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/operations/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "operations",
+                "metrics"
+              ]
+            },
+            "description": "The figures of the messaging library plus those of the queue and of the calls to the other services. `Accept: text/plain` gives the same in the Prometheus text format.\n\nScope: operations:read."
+          },
+          "response": [
+            {
+              "name": "200 sample",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/metrics",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "metrics"
+                  ]
+                },
+                "description": "The figures of the messaging library plus those of the queue and of the calls to the other services. `Accept: text/plain` gives the same in the Prometheus text format.\n\nScope: operations:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"messaging\": {\n    \"window_seconds\": 3600,\n    \"published\": 120,\n    \"consumed\": 40,\n    \"retried\": 0,\n    \"dead_lettered\": 0,\n    \"reconnections\": 0\n  },\n  \"queue\": {\n    \"pending\": 18,\n    \"processing\": 6,\n    \"failed\": 0\n  },\n  \"outbound_calls\": [\n    {\n      \"target\": \"file-manager\",\n      \"total\": 64,\n      \"failed\": 2,\n      \"average_ms\": 120\n    }\n  ]\n}"
+            },
+            {
+              "name": "200 prometheus",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/metrics",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "metrics"
+                  ]
+                },
+                "description": "The figures of the messaging library plus those of the queue and of the calls to the other services. `Accept: text/plain` gives the same in the Prometheus text format.\n\nScope: operations:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "text/plain"
+                }
+              ],
+              "body": "service_queue_pending 18\nservice_outbound_calls_last_hour{target=\"file-manager\"} 64\n"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/metrics",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "metrics"
+                  ]
+                },
+                "description": "The figures of the messaging library plus those of the queue and of the calls to the other services. `Accept: text/plain` gives the same in the Prometheus text format.\n\nScope: operations:read."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/metrics",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "metrics"
+                  ]
+                },
+                "description": "The figures of the messaging library plus those of the queue and of the calls to the other services. `Accept: text/plain` gives the same in the Prometheus text format.\n\nScope: operations:read."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/operations/metrics",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "operations",
+                    "metrics"
+                  ]
+                },
+                "description": "The figures of the messaging library plus those of the queue and of the calls to the other services. `Accept: text/plain` gives the same in the Prometheus text format.\n\nScope: operations:read."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "The process is up",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 ok",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/health/live",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "health",
+                    "live"
+                  ]
+                },
+                "description": "",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"ok\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "The process can serve",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 ok",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/health/ready",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "health",
+                    "ready"
+                  ]
+                },
+                "description": "",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"ok\",\n  \"checks\": {\n    \"database\": \"ok\"\n  }\n}"
+            },
+            {
+              "name": "503 down",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/health/ready",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "health",
+                    "ready"
+                  ]
+                },
+                "description": "",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Service Unavailable",
+              "code": 503,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"unavailable\",\n  \"checks\": {\n    \"database\": \"unavailable\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

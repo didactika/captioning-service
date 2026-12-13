@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+.git
+.local
+.env
+.env.*
+data
+secrets
+tests
+docs
+etc
+*.log

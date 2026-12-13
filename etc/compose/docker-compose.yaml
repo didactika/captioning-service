@@ -1,0 +1,87 @@
+name: captioning-service
+
+x-service: &service
+  image: ${CAPTIONING_IMAGE:-ghcr.io/didactika/captioning-service:1.0.0}
+  build:
+    context: ../..
+    target: runtime
+  restart: unless-stopped
+  env_file: ${CAPTIONING_ENV_FILE:-./captioning-service.env}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes:
+    - ./secrets:/run/secrets/captioning-service:ro
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  migrate:
+    image: ${CAPTIONING_MIGRATE_IMAGE:-ghcr.io/didactika/captioning-service:1.0.0-migrate}
+    build:
+      context: ../..
+      target: migrate
+    env_file: ${CAPTIONING_ENV_FILE:-./captioning-service.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *service
+    command: ["node", "dist/main.api.js"]
+    ports: ["${CAPTIONING_PORT:-3000}:3000"]
+
+  worker:
+    <<: *service
+    command: ["node", "dist/main.worker.js"]
+    healthcheck: { disable: true }
+
+  subscriber:
+    <<: *service
+    command: ["node", "dist/main.subscriber.js"]
+    healthcheck: { disable: true }
+    profiles: [events]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_started
+
+  publisher:
+    <<: *service
+    command: ["node", "dist/main.publisher.js"]
+    healthcheck: { disable: true }
+    profiles: [events]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_started
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: captioning
+      POSTGRES_USER: captioning
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U captioning"]
+      interval: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    restart: unless-stopped
+    profiles: [events]
+    environment:
+      RABBITMQ_DEFAULT_USER: captioning
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change-me}
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

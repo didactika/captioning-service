@@ -1,0 +1,18 @@
+@startuml architecture-captioning-states
+hide empty description
+[*] --> waiting : guardado
+waiting --> transcribing : permiso de lectura,\ntranscripción pedida
+transcribing --> waiting : media_access_denied,\nquedan renovaciones
+transcribing --> translating : pista original lista,\ntraducción pedida
+transcribing --> completed : sin voz, o\nsolo la pista original guardada
+translating --> completed : todas las pistas terminadas,\nuna guardada o conservada
+waiting --> failed : sin audio, archivo rechazado,\nintentos agotados
+transcribing --> failed : transcripción fallida,\nresultado no coincidente, ninguna pista guardada
+translating --> failed : ninguna pista guardada
+waiting --> canceled
+transcribing --> canceled
+translating --> canceled
+completed --> [*]
+failed --> [*]
+canceled --> [*]
+@enduml

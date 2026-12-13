@@ -1,0 +1,119 @@
+enum CaptioningStatus {
+  WAITING
+  TRANSCRIBING
+  TRANSLATING
+  COMPLETED
+  FAILED
+  CANCELED
+
+  @@schema("captioning")
+}
+
+enum CaptioningSource {
+  event
+  order
+  api
+
+  @@schema("captioning")
+}
+
+enum CaptioningPriority {
+  high
+  normal
+  low
+
+  @@schema("captioning")
+}
+
+enum TrackKind {
+  original
+  translated
+
+  @@schema("captioning")
+}
+
+enum TrackStatus {
+  PENDING
+  READY
+  STORED
+  KEPT
+  FAILED
+  CANCELED
+
+  @@schema("captioning")
+}
+
+/// The captioning of one file: from its audio to its caption tracks stored in the file manager.
+model Captioning {
+  uuid              String             @id @db.Uuid
+  reference         String?            @db.VarChar(200)
+  priority          CaptioningPriority @default(normal)
+  source            CaptioningSource
+  owner             String             @db.VarChar(255)
+  fileUuid          String             @map("file_uuid") @db.Uuid
+  library           String?            @db.VarChar(300)
+  fileName          String?            @map("file_name") @db.VarChar(500)
+  rendition         String?            @db.VarChar(100)
+  sourceLanguage    String?            @map("source_language") @db.VarChar(16)
+  language          String?            @db.VarChar(16)
+  targets           Json
+  status            CaptioningStatus
+  history           Json
+  failure           Json?
+  transcriptionUuid String?            @map("transcription_uuid") @db.Uuid
+  translationUuid   String?            @map("translation_uuid") @db.Uuid
+  translationDone   Boolean            @default(false) @map("translation_done")
+  grantRenewals     Int                @default(0) @map("grant_renewals")
+  startedAt         DateTime?          @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime?          @map("finished_at") @db.Timestamptz(3)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tracks Track[]
+  parts  ResultPart[]
+
+  @@index([fileUuid, status])
+  @@index([transcriptionUuid])
+  @@index([translationUuid])
+  @@index([owner, createdAt, uuid])
+  @@index([createdAt, uuid])
+  @@index([status, finishedAt])
+  @@index([reference])
+  @@map("captioning")
+  @@schema("captioning")
+}
+
+/// One caption track of a captioning: the original, in the language of the speech, or a translation.
+model Track {
+  captioningUuid String      @map("captioning_uuid") @db.Uuid
+  language       String      @db.VarChar(16)
+  kind           TrackKind
+  status         TrackStatus @default(PENDING)
+  content        String?
+  sha256         String?     @db.Char(64)
+  model          String?     @db.VarChar(200)
+  key            String?     @db.VarChar(100)
+  failure        Json?
+  storedAt       DateTime?   @map("stored_at") @db.Timestamptz(3)
+
+  captioning Captioning @relation(fields: [captioningUuid], references: [uuid], onDelete: Cascade)
+
+  @@id([captioningUuid, language])
+  @@map("track")
+  @@schema("captioning")
+}
+
+/// A part of a result received from another service, kept until every part has arrived.
+model ResultPart {
+  captioningUuid String @map("captioning_uuid") @db.Uuid
+  origin         String @db.VarChar(40)
+  index          Int
+  count          Int
+  payload        Json
+
+  captioning Captioning @relation(fields: [captioningUuid], references: [uuid], onDelete: Cascade)
+
+  @@id([captioningUuid, origin, index])
+  @@map("result_part")
+  @@schema("captioning")
+}

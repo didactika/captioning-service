@@ -1,0 +1,109 @@
+enum ProcessStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  RETRYING
+  /// Superseded by later work, so no longer worth doing.
+  CANCELED
+  /// Deliberately not done, and details.skippedReason says why.
+  SKIPPED
+  /// What the work is about is no longer there.
+  MISSING_INFORMATION
+
+  @@schema("operations")
+}
+
+enum ProcessType {
+  CAPTIONING_START
+  TRANSCRIPTION_POLL
+  TRANSCRIPT_READY
+  TRANSLATION_POLL
+  TRANSLATION_READY
+  TRACK_PUBLICATION
+  RETENTION_CLEANUP
+  REMOTE_CANCELLATION
+
+  @@schema("operations")
+}
+
+model ProcessQueue {
+  id       Int           @id @default(autoincrement())
+  type     ProcessType
+  status   ProcessStatus
+  details  Json
+  priority Int           @default(100)
+  attempts Int           @default(0)
+
+  dedupeKey   String?   @map("dedupe_key") @db.VarChar(255)
+  availableAt DateTime  @default(now()) @map("available_at") @db.Timestamptz(3)
+  lockedBy    String?   @map("locked_by") @db.VarChar(100)
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  lastError   String?   @map("last_error")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([dedupeKey])
+  @@index([type, status, availableAt, priority])
+  @@index([status, lockedAt])
+  @@map("process_queue")
+  @@schema("operations")
+}
+
+enum JobWebServiceStatus {
+  started
+  completed
+  failed
+
+  @@schema("operations")
+}
+
+/// One call to another system: name, result, duration and the identifier of what it was about.
+model WebserviceLog {
+  id             Int                 @id @default(autoincrement())
+  webserviceName String              @map("webservice_name")
+  status         JobWebServiceStatus @default(started)
+  details        Json?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status])
+  @@index([webserviceName, status])
+  @@index([createdAt])
+  @@map("webservice_log")
+  @@schema("operations")
+}
+
+/// Who did what through the API. Never content, never a credential.
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  subject    String   @db.VarChar(255)
+  action     String   @db.VarChar(80)
+  target     String   @db.VarChar(255)
+  targetUuid String?  @map("target_uuid") @db.Uuid
+  result     String   @db.VarChar(40)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([targetUuid])
+  @@map("audit_log")
+  @@schema("operations")
+}
+
+/// A mark left by a deleted record, so that a late event does not bring it back.
+model DeletedRecord {
+  id         Int      @id @default(autoincrement())
+  modelName  String   @map("model_name") @db.VarChar(50)
+  key        String   @db.VarChar(1100)
+  deletedAt  DateTime @map("deleted_at") @db.Timestamptz(3)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([modelName, key])
+  @@index([expiresAt])
+  @@map("deleted_record")
+  @@schema("operations")
+}

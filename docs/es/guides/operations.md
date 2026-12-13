@@ -1,0 +1,166 @@
+---
+title: Operación
+summary: Cómo saber que el servicio está sano, la cola y las métricas, los registros de cada proceso, qué se borra y cuándo, qué vigilar y qué alertas configurar.
+order: 90
+---
+
+Esta guía es para quien mantiene el servicio en funcionamiento. Trata las rutas de estado de salud, la cola, las métricas, los registros, la retención y las señales de que algo va mal. [Resolución de problemas](page:guides/troubleshooting) va de un síntoma a su causa.
+
+## Estado de salud
+
+| Ruta | Respuesta | Para qué usarla |
+|---|---|---|
+| `GET /health/live` | `200 {"status": "ok"}` mientras el proceso está activo | Actividad: reiniciar la API cuando deja de responder |
+| `GET /health/ready` | `200 {"status": "ok", "checks": {"database": "ok"}}`, o `503` con `"database": "unavailable"` | Disponibilidad: enviar tráfico solo a una API que llega a su base de datos |
+
+Ninguna necesita credencial. Solo la `api` sirve HTTP. La imagen comprueba `/health/live` cada 30 segundos; el archivo de Compose desactiva esa comprobación para el `worker`, el `subscriber` y el `publisher`, que no tienen servidor HTTP. Vigile esos tres a través de sus registros y de la cola.
+
+## La cola
+
+```bash
+curl -H "authorization: Bearer svk_monitor.…" $CP/v1/operations/queue
+```
+
+Necesita `operations:read`.
+
+```json
+{
+  "types": [
+    { "type": "CAPTIONING_START", "pending": 1, "processing": 2, "retrying": 0, "failed": 0, "oldest_pending_seconds": 4 },
+    { "type": "TRACK_PUBLICATION", "pending": 18, "processing": 4, "retrying": 1, "failed": 0, "oldest_pending_seconds": 95 }
+  ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `type` | El tipo de trabajo: `CAPTIONING_START`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
+| `pending` | A la espera de un worker, incluidos los trabajos que esperan a los límites de trabajos en curso o a la siguiente consulta periódica |
+| `processing` | En ejecución ahora |
+| `retrying` | Han fallado al menos una vez y esperan su siguiente intento |
+| `failed` | Agotaron sus intentos y siguen dentro de `RETENTION_FAILED_JOB_DAYS` |
+| `oldest_pending_seconds` | Cuánto hace que venció el trabajo pendiente más antiguo |
+
+Cómo leerla:
+
+- Muchos `CAPTIONING_START` pendientes con un `oldest_pending_seconds` creciente: se ha alcanzado el límite de trabajos en curso de la transcripción. Es el límite haciendo su trabajo; suba `TRANSCRIPTION_MAX_IN_FLIGHT` solo si el servicio de transcripción puede asumir más.
+- Muchos `TRANSCRIPT_READY` pendientes: se ha alcanzado el límite de trabajos en curso de la traducción.
+- Muchos `TRANSCRIPTION_POLL` o `TRANSLATION_POLL` pendientes: es normal con `api` o `both`; cada subtitulado en curso tiene uno, que vence en su siguiente intervalo.
+- `retrying` creciente: otro servicio falla o no responde. Las métricas indican cuál.
+- `REMOTE_CANCELLATION` en reintento o fallido: con `SERVICES_TRANSPORT=api`, no se pudo comunicar al servicio de transcripción o de traducción que un subtitulado cancelado ya no necesita su trabajo. El subtitulado queda cancelado de todos modos; el otro servicio termina ese trabajo para nada.
+- `failed` distinto de cero: un trabajo agotó sus intentos; se publicó un `notification_generated` por cada uno.
+
+Los propios subtitulados se listan con `GET /v1/captionings?status=waiting` (o `transcribing`, `translating`, `failed`) y una clave con `captionings:read_all`.
+
+## Métricas
+
+```bash
+curl -H "authorization: Bearer svk_monitor.…" $CP/v1/operations/metrics
+curl -H "authorization: Bearer svk_monitor.…" -H "accept: text/plain" $CP/v1/operations/metrics
+```
+
+Las cifras cubren la última hora:
+
+```json
+{
+  "messaging": { "window_seconds": 3600, "published": 120, "consumed": 40, "retried": 0, "dead_lettered": 0, "reconnections": 0 },
+  "queue": { "pending": 18, "processing": 6, "failed": 0 },
+  "outbound_calls": [
+    { "target": "file-manager", "total": 64, "failed": 2, "average_ms": 120 }
+  ]
+}
+```
+
+| Grupo | Campo | Significado |
+|---|---|---|
+| `messaging` | `published` | Mensajes que envió el `publisher`: eventos y órdenes |
+| | `consumed` | Mensajes que tomó el `subscriber` |
+| | `retried`, `dead_lettered` | Mensajes enviados a `.retry`, y a `.dead` tras `ORDER_MAX_ATTEMPTS` |
+| | `reconnections` | Veces que se volvió a abrir una conexión con el broker de mensajes |
+| `queue` | `pending`, `processing`, `failed` | Trabajos de todos los tipos |
+| `outbound_calls` | `target` | `file-manager`, `transcription` o `translation` |
+| | `total`, `failed`, `average_ms` | Llamadas hechas a ese servicio a través de su API, las que fallaron y su duración media |
+
+Las cifras de mensajería las escriben el `publisher` y el `subscriber`, cuando `RESILIENTMQ_METRICS_ENABLED` es `true` (el valor predeterminado). Las llamadas a otros servicios solo existen con los transportes que usan sus API; si todo va por el bus, `outbound_calls` está vacío.
+
+Con `Accept: text/plain`, las mismas cifras en el formato de texto de Prometheus:
+
+```text
+service_messages_published_last_hour 120
+service_messages_consumed_last_hour 40
+service_messages_retried_last_hour 0
+service_messages_dead_lettered_last_hour 0
+service_messages_reconnections_last_hour 0
+service_queue_pending 18
+service_queue_processing 6
+service_queue_failed 0
+service_outbound_calls_last_hour{target="file-manager"} 64
+service_outbound_calls_failed_last_hour{target="file-manager"} 2
+service_outbound_call_average_ms{target="file-manager"} 120
+```
+
+La ruta necesita una clave con `operations:read`; un recolector de métricas debe enviarla.
+
+## Registros
+
+Cada proceso escribe en su salida estándar. `SERVICE_LOG_LEVEL` fija cuánto: `INFO` por defecto en producción, `DEBUG` para investigar.
+
+| Proceso | Líneas que conviene conocer |
+|---|---|
+| `api` | `Listening on port 3000`; `Loaded N service keys`; `The keys file could not be read; the previous keys stay: …`; cada `500` con su traza, para poder investigarlo |
+| `worker` | `Started, polling from 500ms up to 5000ms`; una línea por trabajo terminado: `TRACK_PUBLICATION #123 — succeeded in 0.4s · 3 running · 12 left`; un error por cada trabajo que falló o se va a reintentar, con el motivo; `Recovered N process(es) whose lease had expired` tras la muerte de un worker; `Received SIGTERM, finishing the work in flight` y `Returned N unfinished process(es) to the queue` al apagarse. Los trabajos que se omitieron indican por qué en `DEBUG` |
+| `subscriber` | `Taking orders and events from captioning.inbox on the exchange events`; `Ignored the order <type> <id>: <problem>` para un mensaje que no sigue su esquema; `Rejected the message <type> <id>: <reason>` para uno que no supera las comprobaciones de firma o de sellado |
+| `publisher` | `Publishing to <host> on the exchange events` |
+
+Todo proceso que arranca con una variable ausente o incorrecta se detiene de inmediato y registra `The <runtime> environment is not usable:` con todos los problemas.
+
+Las llamadas a otros servicios también se registran en la base de datos (`operations.webservice_log`), con su nombre, su ruta sin identificadores ni consulta, su resultado y su duración, nunca su cuerpo.
+
+## Auditoría
+
+La API escribe una línea de auditoría por cada subtitulado nuevo pedido a través de ella (`request_captioning`), cada cancelación a través de ella (`cancel_captioning`) y cada llamada rechazada (`unauthorized`, `forbidden`), con la identidad, la ruta o el subtitulado y el resultado. Las líneas se conservan en `operations.audit_log` durante `RETENTION_AUDIT_DAYS` (365).
+
+## Qué se conserva y durante cuánto tiempo
+
+El `worker` borra lo que ha superado su retención una vez cada `RETENTION_INTERVAL_MS` (una hora), en lotes de 5 000 filas para que ninguna sentencia mantenga un bloqueo grande.
+
+| Dato | Tabla | Se conserva | Variable |
+|---|---|---|---|
+| Subtitulados terminados, con sus pistas y su historial | `captioning.captioning`, `captioning.track` | 30 días después de terminar | `RETENTION_REQUEST_DAYS` |
+| Trabajos completados, cancelados u omitidos | `operations.process_queue` | 7 días | `RETENTION_FINISHED_JOB_DAYS` |
+| Trabajos fallidos | `operations.process_queue` | 30 días | `RETENTION_FAILED_JOB_DAYS` |
+| Llamadas a otros servicios | `operations.webservice_log` | 30 días | `RETENTION_OUTBOUND_CALL_DAYS` |
+| Líneas de auditoría | `operations.audit_log` | 365 días | `RETENTION_AUDIT_DAYS` |
+| Mensajes enviados, y mensajes recibidos y tratados | `resilientmq.outbox_events`, `resilientmq.inbox_events` | 7 días | `RETENTION_MESSAGE_DAYS` |
+| Métricas de mensajería | `resilientmq.metric_events` | 30 días | `RETENTION_METRIC_DAYS` |
+| Marcas de registros borrados | `operations.deleted_record` | 30 días | `RETENTION_DELETED_RECORD_DAYS` |
+
+Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon vive en los subtitulados: cuando la retención borra un subtitulado, su archivo puede volver a subtitularse.
+
+## Qué vigilar
+
+| Señal | Dónde | Significa |
+|---|---|---|
+| `notification_generated` | El bus, clave de enrutamiento `captioning.notification_generated` | Un trabajo agotó sus intentos e hizo fallar una pista o un subtitulado (o, en `REMOTE_CANCELLATION`, no pudo comunicar una cancelación a otro servicio). `details` indica qué trabajo, qué subtitulado, qué idioma y por qué |
+| Subtitulados `failed` | `GET /v1/captionings?status=failed` | Lea el `failure.reason_code` de cada uno |
+| `oldest_pending_seconds` de `CAPTIONING_START` | La cola | Cuánto esperan los subtitulados a que haya hueco bajo el límite de transcripción |
+| Subtitulados `waiting`, `transcribing` o `translating` durante mucho más tiempo de lo habitual | La lista por estado | Un mensaje perdido, un servicio que dejó de responder en el bus o una respuesta de permiso que se rechazó |
+| `outbound_calls[].failed` | Las métricas | Otro servicio falla a través de su API |
+| `dead_lettered` | Las métricas, y la cola `captioning.inbox.dead` | Mensajes que no pudieron guardarse tras `ORDER_MAX_ATTEMPTS` |
+| `Rejected the message` | El registro del `subscriber` | Un mensaje no superó las comprobaciones de firma o de sellado; su subtitulado puede quedarse donde estaba |
+| El estado de salud de la API | `/health/ready` | La API llega a su base de datos |
+
+### Alertas que configurar
+
+| Alerta | Condición |
+|---|---|
+| Trabajo de subtitulado fallido | Cualquier `notification_generated` |
+| Subtitulados que fallan | Más `captioning_failed` de lo habitual en una hora |
+| Trabajo atascado | Un subtitulado en curso más antiguo que la transcripción más larga que espera, más `POLL_FALLBACK_MS` con `both` |
+| Mensajes muertos | `service_messages_dead_lettered_last_hour` por encima de cero, o mensajes en `captioning.inbox.dead` |
+| Otro servicio que falla | `service_outbound_calls_failed_last_hour` creciente |
+| API caída | `/health/ready` distinto de `200` |
+
+## La cola de mensajes muertos
+
+Un mensaje que no pudo guardarse tras `ORDER_MAX_ATTEMPTS` intentos (5) acaba en `captioning.inbox.dead`. Suele deberse a una base de datos que estuvo caída más tiempo que `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Una vez corregida la causa, devuelva los mensajes al exchange con sus claves de enrutamiento, por ejemplo con el shovel o la interfaz de gestión de RabbitMQ; la bandeja de entrada garantiza que un mensaje ya tratado no haga nada dos veces.

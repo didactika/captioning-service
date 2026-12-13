@@ -1,0 +1,36 @@
+@startuml architecture-processes
+skinparam componentStyle rectangle
+actor "Requester" as requester
+queue "RabbitMQ" as broker
+database "PostgreSQL\ncaptioning, operations, resilientmq" as db
+component "File manager" as fm
+component "Transcription" as tr
+component "Translation" as tl
+
+node "api" as apiNode {
+  [HTTP API v1] as api
+}
+node "subscriber" as subNode {
+  [Orders and events] as sub
+}
+node "worker" as workerNode {
+  [Start, polls, results, publications] as worker
+}
+node "publisher" as pubNode {
+  [Outbox relay] as pub
+}
+
+requester --> api : HTTPS, key or JWT
+api --> db
+broker --> sub : caption_file, file_available,\nanswers and results
+sub --> db : keep and queue, no network
+worker --> db
+worker ..> fm : API (FILE_MANAGER_TRANSPORT=api)
+worker ..> tr : API (SERVICES_TRANSPORT api, both)
+worker ..> tl : API (SERVICES_TRANSPORT api, both)
+pub --> db : claim outbox rows
+pub --> broker : events, and orders\nto the three services
+fm --> broker : its events and answers
+tr --> broker : its events
+tl --> broker : its events
+@enduml
