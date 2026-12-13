@@ -16,6 +16,8 @@ import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
 import { ServiceWorker } from "../../src/modules/worker/service.worker";
+import { FileManagerOrders } from "../../src/modules/work/file-manager-orders";
+import { runTransaction } from "../../src/database/transaction-context";
 import { FakeServices } from "../support/fake-services";
 import { drainQueue } from "../support/queue-drain";
 import { createTestApplication, resetDatabase } from "../support/test-application";
@@ -74,6 +76,10 @@ describe("the AsyncAPI contract", () => {
             translation_completed: Schemas.TranslationCompletedSchema,
             translation_failed: Schemas.TranslationFailedSchema,
             translation_request_completed: Schemas.TranslationRequestCompletedSchema,
+            read_grant_issued: Schemas.ReadGrantIssuedSchema,
+            read_grant_refused: Schemas.ReadGrantRefusedSchema,
+            attachment_stored: Schemas.AttachmentStoredSchema,
+            attachment_refused: Schemas.AttachmentRefusedSchema,
         };
 
         expect(namesOf("receive").sort()).toEqual(Object.keys(schemas).sort());
@@ -123,6 +129,11 @@ describe("the AsyncAPI contract", () => {
         const job = await app.get(PrismaService).processQueue.create({ data: { type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PROCESSING, details: { target: "captioning" } } });
 
         await (app.get(ServiceWorker) as unknown as { saveResult(process: unknown, update: unknown): Promise<void> }).saveResult(job, { id: job.id, status: ProcessStatus.FAILED, attempts: 6, details: job.details });
+
+        await runTransaction(async () => {
+            await app.get(FileManagerOrders).askGrant(other, file, "audio");
+            await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" }, false);
+        });
 
         const sent = await outbox();
         const problems = sent.flatMap((message) => {
