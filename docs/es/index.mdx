@@ -1,0 +1,53 @@
+---
+title: Servicio de subtitulado
+summary: Da a cada audio y vídeo de un gestor de archivos sus pistas de subtítulos, en los idiomas elegidos, sin sustituir nunca un subtítulo escrito por una persona.
+order: 1
+---
+
+El servicio de subtitulado da sus subtítulos a cada audio y vídeo que guarda un servicio gestor de archivos. No transcribe ni traduce nada por sí mismo: pide al gestor de archivos una dirección de corta duración del audio, encarga a un servicio de transcripción que escriba lo que se dice, encarga a un servicio de traducción que traduzca ese texto a los idiomas pedidos y guarda una pista de subtítulos WebVTT por idioma como adjunto del archivo en el gestor de archivos. Se pone en marcha por sí solo cuando el gestor de archivos anuncia un medio nuevo, o cuando alguien lo pide a través de su API HTTP o de una orden en un bus de mensajes, y llega a los otros tres servicios mediante órdenes y eventos en el bus, a través de sus API HTTP o de ambas formas.
+
+> [!NOTE]
+> Un subtítulo que una persona ha puesto en un archivo nunca se sustituye. Los subtítulos escritos por personas se suben directamente al gestor de archivos, no a través de este servicio; el servicio de subtitulado solo escribe sus propias pistas automáticas, llamadas `es-auto`, `en-auto`, etc., de forma predeterminada.
+
+> [!IMPORTANT]
+> El servicio necesita otros tres servicios para hacer algo útil: un gestor de archivos, un servicio de transcripción y un servicio de traducción, todos documentados en este portal. [Conectar los tres servicios](page:guides/connect-the-three-services) muestra cómo conectarlos.
+
+## Encuentre su camino
+
+Elija el recorrido que corresponde a lo que quiere hacer. Cada uno indica las páginas que conviene leer, en orden.
+
+<div class="d-paths">
+<Path title="Quiero subtítulos" icon="subtitles-rounded" time="15 min" goal="Pedir los subtítulos de un archivo, seguir el trabajo y encontrar las pistas." pages={['getting-started/first-request', 'guides/caption-a-file-on-demand', 'guides/follow-and-cancel', 'concepts/tracks-and-languages']} />
+<Path title="Opero el servicio" icon="admin-panel-settings-rounded" time="40 min" goal="Instalarlo, conectarlo con los otros tres servicios, dimensionarlo y vigilar su funcionamiento." pages={['getting-started/installation', 'guides/connect-the-three-services', 'guides/caption-every-new-medium', 'guides/deployment-and-sizing', 'guides/operations', 'reference/environment-variables']} />
+<Path title="Me integro a través del bus" icon="hub-rounded" time="30 min" goal="Enviar órdenes, escuchar los eventos y elegir cómo se comunican los servicios entre sí." pages={['concepts/transports', 'guides/events-and-orders', 'reference/events', 'concepts/security']} />
+<Path title="Construyo sobre él o lo reviso" icon="code-rounded" time="45 min" goal="Seguir un subtitulado de principio a fin, ver qué ocurre cuando algo falla y cómo está construido el servicio." pages={['concepts/how-it-works', 'concepts/the-flow-of-a-captioning', 'reference/api', 'technical/index']} />
+</div>
+
+## Cómo está organizada esta documentación
+
+<FeatureGrid>
+  <Feature icon="rocket-launch-rounded" title="Primeros pasos" href="page:getting-started/overview">Qué es el servicio, cómo instalarlo y un primer subtitulado.</Feature>
+  <Feature icon="lightbulb-rounded" title="Conceptos" href="page:concepts/how-it-works">Cómo avanza un subtitulado, qué hace cada uno de los otros servicios, los transportes, las pistas y los idiomas, y la seguridad.</Feature>
+  <Feature icon="task-alt-rounded" title="Guías" href="page:guides/caption-a-file-on-demand">Una tarea por página: subtitular, seguir, conectar, integrar, desplegar y operar.</Feature>
+  <Feature icon="menu-book-rounded" title="Referencia" href="page:reference/api">Todos los endpoints, mensajes, errores y variables.</Feature>
+  <Feature icon="analytics-rounded" title="Estudios" href="page:studies/performance">Cuánto tarda, según las mediciones, toda la cadena de cuatro servicios, y cómo se midió.</Feature>
+  <Feature icon="schema-rounded" title="Documentación técnica" href="page:technical">Visión, casos de uso, arquitectura, datos y la correspondencia con el código.</Feature>
+</FeatureGrid>
+
+## Por qué existe
+
+Subtitular una biblioteca de vídeos une tres trabajos que pertenecen a tres dominios distintos: guardar archivos, convertir la voz en texto y traducir texto. Si se hace dentro de cualquiera de esos servicios, ese servicio queda atado a los otros dos. Si se hace a mano, no escala. Si se hace sin cuidado, sobrescribe los subtítulos que escribió una persona.
+
+El servicio de subtitulado hace esa unión una sola vez. Guarda el estado de cada subtitulado en su propia base de datos, envía cada paso al servicio responsable de él, retiene el trabajo para no saturar a los demás servicios y escribe cada pista con una condición que protege el trabajo de las personas.
+
+## Qué hace
+
+<FeatureGrid>
+  <Feature icon="cloud-upload-rounded" title="Subtítulos por sí solos">Cada audio o vídeo nuevo que anuncia el gestor de archivos se subtitula a los idiomas predeterminados, cuando el subtitulado automático está activado.</Feature>
+  <Feature icon="subtitles-rounded" title="Una pista por idioma">Una pista original en el idioma de la voz y una pista traducida por cada idioma de destino, como subtítulos WebVTT del archivo.</Feature>
+  <Feature icon="folder-rounded" title="Se conservan los subtítulos de las personas">Una pista solo se escribe si no existe ninguna, o si la que hay se generó automáticamente y no ha cambiado; un subtítulo escrito por una persona se mantiene.</Feature>
+  <Feature icon="hub-rounded" title="Bus, API o ambos">Los servicios de transcripción y de traducción mediante órdenes y eventos, a través de su API con consulta periódica, o mediante órdenes con la API como alternativa; el gestor de archivos mediante órdenes o a través de su API.</Feature>
+  <Feature icon="key-rounded" title="Permisos de lectura breves">Al audio se accede mediante un permiso de lectura creado justo antes de pedir la transcripción, y renovado cuando la dirección deja de funcionar.</Feature>
+  <Feature icon="speed-rounded" title="Trabajo retenido">Como máximo se envía a la vez a transcripción y a traducción un número fijado de subtitulados; el resto espera en una cola que sobrevive a los reinicios.</Feature>
+  <Feature icon="translate-rounded" title="Trazable">Cada subtitulado muestra su estado, su historial, sus pistas y los identificadores de las solicitudes que envió a los otros servicios.</Feature>
+</FeatureGrid>

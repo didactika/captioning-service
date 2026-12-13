@@ -1,0 +1,182 @@
+---
+title: Cómo funciona
+summary: La vida de un subtitulado desde la solicitud hasta su final, todos los estados del subtitulado y de sus pistas, los procesos y los trabajos que lo hacen avanzar, los eventos que publica y lo que ocurre ante fallos y reinicios.
+order: 10
+---
+
+Esta página sigue un subtitulado desde que se pide hasta que termina, desde el punto de vista del propio servicio: sus estados, sus trabajos y sus eventos. [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) cuenta la misma historia desde el punto de vista de los tres servicios con los que trabaja.
+
+## El recorrido de un subtitulado
+
+```text
+requester / file manager ──POST /v1/captionings, caption_file or file_available──► api / subscriber
+        captioning waiting + CAPTIONING_START                                            ──► captioning_started
+worker ──CAPTIONING_START──► read grant of the audio, transcribe_media ──► transcribing
+transcription result (events or polling) ──► subscriber / worker ──► TRANSCRIPT_READY
+worker ──TRANSCRIPT_READY──► original track ready; translate_content ──► translating
+translation results (per language) ──► subscriber / worker ──► TRANSLATION_READY per language
+worker ──TRACK_PUBLICATION per track──► the file manager stores the caption   ──► caption_published
+       the last track to end closes the captioning                            ──► captioning_completed
+```
+
+### 1. Llegada
+
+Un subtitulado empieza de una de estas tres formas:
+
+| Forma | Proceso | Solicitante registrado |
+|---|---|---|
+| `POST /v1/captionings` | `api` | La clave (`key:<id>`) o el token (`token:<sub>`) que lo pidió; `source` es `api` |
+| La orden `caption_file` | `subscriber` | `order`; `source` es `order` |
+| El evento `file_available` del gestor de archivos, con `AUTO_CAPTION=true` | `subscriber` | `file-manager`; `source` es `event` |
+
+En una sola transacción de base de datos, el servicio guarda el subtitulado en el estado `waiting`, pone en cola un trabajo `CAPTIONING_START` y escribe el evento `captioning_started` en su bandeja de salida. Un `request.uuid` que ya existe no crea nada nuevo.
+
+Los idiomas de destino son los pedidos o, cuando no se indica ninguno, los de `DEFAULT_TARGET_LANGUAGES`, como máximo `MAX_TARGETS`. Un archivo nunca tiene dos subtitulados en curso, se pidan por la vía que se pidan:
+
+| Rechazo | API | Orden `caption_file` | `file_available` |
+|---|---|---|---|
+| El archivo tiene un subtitulado `waiting`, `transcribing` o `translating` | `409 captioning_in_progress` | Se guarda y termina de inmediato en `captioning_failed` con `captioning_in_progress` | Se ignora |
+| Más idiomas de destino que `MAX_TARGETS` | `422 too_many_languages` | Se guarda y termina de inmediato en `captioning_failed` con `too_many_languages` | Solo se usan los primeros `MAX_TARGETS` de `DEFAULT_TARGET_LANGUAGES` |
+| `EXISTING_AUTO_CAPTIONS=keep`, subtítulos automáticos ya guardados, sin `force` | `409 auto_captions_exist` | Se guarda y termina de inmediato en `captioning_failed` con `auto_captions_exist` | Se ignora |
+
+Una orden se guarda antes de fallar porque quien la envió espera un evento. Además, un archivo anunciado por `file_available` solo se subtitula cuando su tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES` y una de sus variantes tiene audio. [Subtitular cada medio nuevo](page:guides/caption-every-new-medium) indica todas las condiciones.
+
+### 2. Inicio
+
+Un `worker` toma `CAPTIONING_START`. Si ya hay `TRANSCRIPTION_MAX_IN_FLIGHT` subtitulados (8 por defecto) en `transcribing`, el trabajo espera y vuelve en 5 a 7.5 segundos, sin gastar un intento. Si no, obtiene un permiso de lectura de la variante más ligera del archivo que tiene audio, válido durante `MEDIA_GRANT_SECONDS`, y pide al servicio de transcripción que transcriba el medio en esa dirección.
+
+- Con `FILE_MANAGER_TRANSPORT=api`, el `worker` pide el permiso al gestor de archivos a través de su API en el mismo trabajo.
+- Con `FILE_MANAGER_TRANSPORT=bus`, el trabajo envía la orden `issue_read_grant` y termina. La respuesta `read_grant_issued` vuelve a poner en cola `CAPTIONING_START`, ahora con el permiso, y esa ejecución envía la transcripción.
+
+Cuando se ha pedido la transcripción, el subtitulado pasa a `transcribing` y se fija `started_at`. Un archivo sin audio hace fallar el subtitulado con `no_audio`.
+
+### 3. Transcripción
+
+La transcripción llega como el evento `transcription_completed`, a veces en varias partes ordenadas, o la lee un trabajo `TRANSCRIPTION_POLL` cuando al servicio de transcripción se llega a través de su API. Cada parte se guarda en la tabla `result_part`. Cuando están todas las partes, un trabajo `TRANSCRIPT_READY`:
+
+1. une las partes en orden y comprueba su huella; si no coincide, el subtitulado falla con `result_mismatch`;
+2. completa el subtitulado sin pistas cuando la transcripción no tiene segmentos, porque el medio no contiene voz;
+3. si los tiene, toma el idioma de la voz, escribe la pista original como WebVTT en el estado `ready` y pone en cola su `TRACK_PUBLICATION`;
+4. si hay idiomas de destino distintos del de la voz, espera hasta que haya menos de `TRANSLATION_MAX_IN_FLIGHT` subtitulados en `translating`, los pide al servicio de traducción, crea una pista `pending` por idioma y pasa el subtitulado a `translating`.
+
+Un subtitulado sin ningún otro idioma al que traducir se queda en `transcribing` hasta que se guarda su pista original, y después se completa.
+
+### 4. Traducciones
+
+Cada idioma de destino llega por separado, como el evento `translation_completed`, a veces en partes, o lo lee un trabajo `TRANSLATION_POLL`. Cuando están todas las partes de un idioma, un trabajo `TRANSLATION_READY` las une, comprueba su huella, escribe la pista como WebVTT en el estado `ready` y pone en cola su `TRACK_PUBLICATION`. Un idioma cuyas partes no coinciden con su huella hace fallar solo su propia pista, con `result_mismatch`. Un idioma que el servicio de traducción no pudo traducir hace fallar solo su propia pista, con `translation_<code>`.
+
+### 5. Publicación de cada pista
+
+Cada pista la guarda su propio trabajo `TRACK_PUBLICATION`, de modo que una pista nunca espera a otra. El subtítulo solo se escribe si el archivo no tiene ningún subtítulo con esa clave, o si el que hay se generó automáticamente y no ha cambiado; un subtítulo puesto por una persona se mantiene, y la pista termina en `kept`. Una pista guardada olvida su contenido; se conserva su huella. Se publica `caption_published` por cada pista `stored` o `kept`. [Pistas e idiomas](page:concepts/tracks-and-languages) explica los nombres y la regla.
+
+### 6. Final
+
+Cuando han terminado todas las pistas, se bloquea la fila del subtitulado y el subtitulado se cierra una sola vez:
+
+| Final | Cuándo | Evento |
+|---|---|---|
+| `completed` | Todas las pistas han terminado y al menos una está `stored` o `kept` | `captioning_completed`, con el resultado de cada pista |
+| `completed` | El medio no tenía voz | `captioning_completed` con `language: null` y sin pistas |
+| `failed` | Todas las pistas han terminado y ninguna está `stored` o `kept` | `captioning_failed` con `no_track_stored` |
+| `failed` | Falló un paso que afecta a todo el subtitulado: no hay audio, falló el archivo o la transcripción, un resultado no coincidía o un trabajo agotó sus intentos | `captioning_failed` con su `reason_code` |
+| `canceled` | Alguien lo canceló o se borró su archivo | `captioning_canceled` |
+
+Un subtitulado termina exactamente con uno de estos tres eventos.
+
+## Estados
+
+| Subtitulado | Significado |
+|---|---|
+| `waiting` | Guardado; su inicio espera a un worker, a un permiso de lectura o a que haya hueco bajo `TRANSCRIPTION_MAX_IN_FLIGHT`. También vuelve aquí cuando un permiso de lectura deja de funcionar y se renueva |
+| `transcribing` | El servicio de transcripción tiene el medio, o se está guardando la pista original |
+| `translating` | El servicio de traducción tiene los segmentos, o se están guardando las pistas |
+| `completed` | Terminado con al menos una pista guardada o conservada, o sin voz |
+| `failed` | Terminado sin ninguna pista; `failure.reason_code` indica por qué |
+| `canceled` | Cancelado; las pistas aún abiertas se cancelan con él |
+
+| Pista | Significado |
+|---|---|
+| `pending` | Una pista traducida cuyo resultado no ha llegado |
+| `ready` | Su WebVTT está escrito y espera a guardarse en el gestor de archivos |
+| `stored` | El gestor de archivos la ha guardado |
+| `kept` | Un subtítulo puesto por una persona tenía su clave; se dejó tal como estaba |
+| `failed` | No se pudo producir o guardar; `failure.reason_code` indica por qué |
+| `canceled` | Su subtitulado terminó antes que ella |
+
+`GET /v1/captionings/{uuid}` muestra ambos, con el historial del subtitulado: cada estado por el que ha pasado, cuándo, según el reloj de la base de datos, y, cuando lo hay, por qué.
+
+## Procesos y trabajos
+
+| Trabajo | Qué hace | A la vez por worker |
+|---|---|---|
+| `CAPTIONING_START` | Obtiene el permiso de lectura y pide la transcripción | `WORKER_PLAN_CONCURRENCY` (2) |
+| `TRANSCRIPTION_POLL` | Lee la transcripción a través de la API del servicio de transcripción, con `SERVICES_TRANSPORT` `api` o `both` | `WORKER_CONCURRENCY` (8) |
+| `TRANSCRIPT_READY` | Une la transcripción, escribe la pista original y pide las traducciones | 2 |
+| `TRANSLATION_POLL` | Lee la traducción a través de la API del servicio de traducción, con `api` o `both` | `WORKER_CONCURRENCY` (8) |
+| `TRANSLATION_READY` | Une el resultado de un idioma y escribe su pista | 2 |
+| `TRACK_PUBLICATION` | Guarda una pista en el gestor de archivos | `WORKER_CONCURRENCY` (8) |
+| `REMOTE_CANCELLATION` | Con `SERVICES_TRANSPORT=api`: comunica al servicio de transcripción o de traducción, a través de su API, que un subtitulado cancelado ya no necesita su trabajo | `WORKER_CONCURRENCY` (8) |
+| `RETENTION_CLEANUP` | Borra lo que ha superado su retención | 1 |
+
+Solo el `worker` llama a los otros servicios. La `api` guarda los subtitulados y los lee; el `subscriber` guarda lo que llega del bus y pone trabajos en cola, sin llamar a nada; el `publisher` envía al bus los eventos y las órdenes de la bandeja de salida.
+
+Los trabajos se reclaman por orden de prioridad (`high`, después `normal`, después `low`, tomada del subtitulado) y después por el momento en que vencieron. Un trabajo se mantiene bajo una *reserva* que el worker renueva mientras trabaja; nunca toman varios workers el mismo trabajo. El mismo trabajo (por ejemplo, la publicación de la pista en inglés de un subtitulado) nunca se pone en cola dos veces mientras haya uno sin terminar. El inicio que lleva un permiso de lectura cuenta como un trabajo propio, así que se pone en cola aunque el primer inicio del mismo subtitulado todavía se esté registrando.
+
+## Espera y reintentos
+
+Además de terminar con éxito, un trabajo termina de una de estas tres formas:
+
+| Resultado | Cuándo | Gasta un intento | Vuelve |
+|---|---|---|---|
+| Espera | Se ha alcanzado el límite de trabajos en curso; otro servicio responde `429` o `503`; una transcripción o una traducción consultada periódicamente no ha terminado | No | Tras 5 a 7.5 segundos, o tras entre `POLL_INTERVAL_MS` y 1.5 veces ese valor en una consulta periódica. Tantas veces como haga falta |
+| Reintento | Otro servicio no responde, tarda más de `SERVICE_TIMEOUT_MS` o responde `5xx`, `409` o `412`; un subtítulo cambió mientras se guardaba; cualquier otro error dentro del trabajo, como un error de la base de datos | Sí | Tras una espera aleatoria: hasta 2 segundos después del primer intento, hasta 4 después del segundo, hasta 8 después del tercero, duplicándose cada vez |
+| Fallo del trabajo | Otro servicio responde que el archivo o la solicitud no existe (`404`, `410`) o rechaza la llamada (otro `4xx`) | No | Nunca: el subtitulado falla con `<service>_not_found` o `<service>_rejected` |
+
+El intento que alcanza `WORKER_MAX_ATTEMPTS` (10 por defecto) termina el trabajo en `FAILED`. Con el valor predeterminado, las esperas entre los diez intentos suben hasta 2, 4, 8 … 512 segundos y suman de media unos 8.5 minutos y como máximo unos 17 minutos, de modo que un trabajo aguanta otro servicio que se reinicia o se actualiza. Cuando se gasta el último intento:
+
+- un trabajo `TRANSLATION_READY` o `TRACK_PUBLICATION` hace fallar solo su pista, y el subtitulado se cierra si era la última pista abierta;
+- un trabajo `REMOTE_CANCELLATION` no cambia nada, porque su subtitulado ya está cancelado;
+- cualquier otro trabajo hace fallar todo el subtitulado;
+- el motivo es `<service>_unavailable` (`file_manager_unavailable`, `transcription_unavailable`, `translation_unavailable`) cuando los intentos fallaron porque otro servicio no respondió, y `retries_exhausted` en los demás casos;
+- se publica `notification_generated` en la misma transacción, para los operadores.
+
+## Cancelación
+
+`DELETE /v1/captionings/{uuid}`, la orden `cancel_captioning` o el evento `file_deleted` del gestor de archivos cancelan un subtitulado que está `waiting`, `transcribing` o `translating`. En una sola transacción, pasa a `canceled`, sus pistas abiertas pasan a `canceled`, se borran las partes de resultados que tenía y se publica `captioning_canceled`. El trabajo pedido a los otros servicios también se cancela, mientras el subtitulado se está transcribiendo (la transcripción) o traduciendo (la traducción, salvo que ya haya terminado):
+
+- con `SERVICES_TRANSPORT` `bus` o `both`, mediante las órdenes `cancel_transcription` y `cancel_translation`, escritas en la misma transacción;
+- con `api`, mediante un trabajo `REMOTE_CANCELLATION` puesto en cola en la misma transacción, que llama a `DELETE /v1/transcriptions/{uuid}` o a `DELETE /v1/translations/{uuid}`. Una solicitud que el otro servicio ya no conoce (`404`) cuenta como cancelada; cualquier otro error gasta un intento y se vuelve a intentar.
+
+Lo mismo ocurre cuando un subtitulado falla mientras los otros servicios todavía trabajan en él. Un resultado que todavía llega para un subtitulado cancelado o fallido se descarta. Un subtitulado que ha terminado se queda como está.
+
+Una orden `cancel_captioning` puede llegar antes que la orden `caption_file` que cancela. En ese caso, el servicio guarda un subtitulado cancelado con ese `uuid`, sin publicar nada, y la orden posterior no crea trabajo.
+
+## Fallos y reinicios
+
+| Qué falla | Qué ocurre |
+|---|---|
+| Otro servicio está ocupado | Responde `429` o `503`; el trabajo espera de 5 a 7.5 segundos sin gastar un intento |
+| Otro servicio está caído, lento o fallando | Se gasta el intento y el trabajo se vuelve a intentar tras la espera creciente descrita arriba |
+| El archivo no existe | El subtitulado falla con `file_manager_not_found`, o con `file_manager_<code>` cuando el gestor de archivos rechaza una orden |
+| El permiso de lectura dejó de funcionar | El servicio de transcripción falla con `media_access_denied`; el subtitulado vuelve a `waiting` y obtiene un permiso nuevo, hasta `MEDIA_GRANT_RENEWALS` veces (2) |
+| La transcripción falla | El subtitulado falla con `transcription_<code>` |
+| Un idioma no se puede traducir | Solo falla su pista; las demás continúan |
+| Un resultado llega dos veces o desordenado | Cada mensaje se aplica una sola vez a través de la bandeja de entrada, y cada parte una sola vez por su índice; se llega al mismo estado en cualquier orden |
+| Llega un resultado para un subtitulado que ya ha avanzado | Se ignora |
+| Un worker muere | Sus trabajos quedan reservados hasta que caduca su reserva, cinco minutos después de la última renovación; entonces los toma otro worker |
+| Se detiene un worker | Da diez segundos a los trabajos en curso para terminar y devuelve el resto a la cola |
+| Dos pistas terminan en el mismo instante | La fila del subtitulado se bloquea antes de cerrarlo, así que exactamente una de las dos lo cierra |
+| El bus de mensajes no está disponible | Los eventos y las órdenes esperan en la bandeja de salida; los mensajes para este servicio esperan en el broker de mensajes. No se pierde nada |
+| La API se reinicia | Los subtitulados ya están guardados; no se pierde nada |
+
+> [!NOTE]
+> Cuando a los otros servicios solo se llega por el bus, nada termina un subtitulado salvo su respuesta o una cancelación: no hay límite de tiempo. Si se pierde una respuesta, el subtitulado se queda donde está. `SERVICES_TRANSPORT=both` añade para ese caso una consulta periódica a su API tras `POLL_FALLBACK_MS`; véase [Transportes](page:concepts/transports).
+
+## Qué guarda el servicio y durante cuánto tiempo
+
+| Dato | Se conserva hasta |
+|---|---|
+| Las partes de un resultado | Que se une el resultado o termina el subtitulado |
+| El contenido de una pista | Que se guarda en el gestor de archivos, se conserva, falla o se cancela |
+| El subtitulado, sus pistas (sin contenido) y su historial | `RETENTION_REQUEST_DAYS` después de terminar (30 días) |
+| Trabajos, llamadas a otros servicios, auditoría, mensajes, métricas | Su propia variable `RETENTION_*`; véase [Operación](page:guides/operations) |

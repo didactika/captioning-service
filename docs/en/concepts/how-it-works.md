@@ -1,0 +1,182 @@
+---
+title: How it works
+summary: The life of a captioning from the request to its end, every status of the captioning and of its tracks, the processes and jobs that move it, the events it publishes and what happens on failures and restarts.
+order: 10
+---
+
+This page follows one captioning from the moment it is asked for until it ends, from the point of view of the service itself: its statuses, its jobs and its events. [The flow of a captioning](page:concepts/the-flow-of-a-captioning) tells the same story from the point of view of the three services it works with.
+
+## The path of a captioning
+
+```text
+requester / file manager ──POST /v1/captionings, caption_file or file_available──► api / subscriber
+        captioning waiting + CAPTIONING_START                                            ──► captioning_started
+worker ──CAPTIONING_START──► read grant of the audio, transcribe_media ──► transcribing
+transcription result (events or polling) ──► subscriber / worker ──► TRANSCRIPT_READY
+worker ──TRANSCRIPT_READY──► original track ready; translate_content ──► translating
+translation results (per language) ──► subscriber / worker ──► TRANSLATION_READY per language
+worker ──TRACK_PUBLICATION per track──► the file manager stores the caption   ──► caption_published
+       the last track to end closes the captioning                            ──► captioning_completed
+```
+
+### 1. Arrival
+
+A captioning starts in one of three ways:
+
+| Way | Process | Requester recorded |
+|---|---|---|
+| `POST /v1/captionings` | `api` | The key (`key:<id>`) or token (`token:<sub>`) that asked; `source` is `api` |
+| The order `caption_file` | `subscriber` | `order`; `source` is `order` |
+| The event `file_available` of the file manager, with `AUTO_CAPTION=true` | `subscriber` | `file-manager`; `source` is `event` |
+
+In one database transaction the service stores the captioning in the status `waiting`, queues a `CAPTIONING_START` job and writes the event `captioning_started` to its outbox. A `request.uuid` that already exists creates nothing new.
+
+The target languages are those asked for or, when none are given, those of `DEFAULT_TARGET_LANGUAGES`, at most `MAX_TARGETS`. A file never has two captionings in progress, whichever way they are asked for:
+
+| Refusal | API | Order `caption_file` | `file_available` |
+|---|---|---|---|
+| The file has a captioning `waiting`, `transcribing` or `translating` | `409 captioning_in_progress` | Stored and ended at once in `captioning_failed` with `captioning_in_progress` | Ignored |
+| More target languages than `MAX_TARGETS` | `422 too_many_languages` | Stored and ended at once in `captioning_failed` with `too_many_languages` | Only the first `MAX_TARGETS` of `DEFAULT_TARGET_LANGUAGES` are used |
+| `EXISTING_AUTO_CAPTIONS=keep`, automatic captions already stored, no `force` | `409 auto_captions_exist` | Stored and ended at once in `captioning_failed` with `auto_captions_exist` | Ignored |
+
+An order is stored before it fails because whoever sent it is waiting for an event. A file announced by `file_available` is also captioned only when its media type starts with one of `CAPTION_MEDIA_TYPES` and one of its renditions has audio. [Caption every new medium](page:guides/caption-every-new-medium) gives every condition.
+
+### 2. Start
+
+A `worker` takes `CAPTIONING_START`. If `TRANSCRIPTION_MAX_IN_FLIGHT` captionings (8 by default) are already `transcribing`, the job waits and comes back in 5 to 7.5 seconds, without spending an attempt. Otherwise it gets a read grant of the lightest rendition of the file that has audio, valid for `MEDIA_GRANT_SECONDS`, and asks the transcription service to transcribe the medium at that address.
+
+- With `FILE_MANAGER_TRANSPORT=api`, the worker asks the file manager for the grant through its API in the same job.
+- With `FILE_MANAGER_TRANSPORT=bus`, the job sends the order `issue_read_grant` and ends. The answer `read_grant_issued` queues `CAPTIONING_START` again, now with the grant, and that run sends the transcription.
+
+When the transcription has been asked for, the captioning moves to `transcribing` and `started_at` is stamped. A file without audio fails the captioning with `no_audio`.
+
+### 3. Transcript
+
+The transcript arrives as the event `transcription_completed`, perhaps in several ordered parts, or is read by a `TRANSCRIPTION_POLL` job when the transcription service is reached through its API. Each part is kept in the table `result_part`. When every part is there, a `TRANSCRIPT_READY` job:
+
+1. joins the parts in order and checks their fingerprint; a mismatch fails the captioning with `result_mismatch`;
+2. completes the captioning with no tracks when the transcript has no segments, because the medium holds no speech;
+3. otherwise takes the language of the speech, writes the original track as WebVTT in the status `ready` and queues its `TRACK_PUBLICATION`;
+4. if there are target languages other than that of the speech, waits until fewer than `TRANSLATION_MAX_IN_FLIGHT` captionings are `translating`, asks the translation service for them, creates one `pending` track per language and moves the captioning to `translating`.
+
+A captioning with no other language to translate into stays `transcribing` until its original track is stored, and then completes.
+
+### 4. Translations
+
+Each target language arrives on its own, as the event `translation_completed`, perhaps in parts, or is read by a `TRANSLATION_POLL` job. When every part of one language is there, a `TRANSLATION_READY` job joins them, checks their fingerprint, writes the track as WebVTT in the status `ready` and queues its `TRACK_PUBLICATION`. A language whose parts do not match its fingerprint fails only its own track, with `result_mismatch`. A language the translation service could not translate fails only its own track, with `translation_<code>`.
+
+### 5. Publication of each track
+
+Each track is stored by its own `TRACK_PUBLICATION` job, so a track never waits for another. The caption is written only if the file has no caption with that key, or if the one there was generated and has not changed; a caption put there by a person stays, and the track ends `kept`. A stored track forgets its content; its fingerprint stays. `caption_published` is published for every track `stored` or `kept`. [Tracks and languages](page:concepts/tracks-and-languages) explains the names and the rule.
+
+### 6. End
+
+When every track has ended, the row of the captioning is locked and the captioning is closed once:
+
+| Ending | When | Event |
+|---|---|---|
+| `completed` | Every track has ended and at least one is `stored` or `kept` | `captioning_completed`, with the outcome of each track |
+| `completed` | The medium had no speech | `captioning_completed` with `language: null` and no tracks |
+| `failed` | Every track has ended and none is `stored` or `kept` | `captioning_failed` with `no_track_stored` |
+| `failed` | A step that concerns the whole captioning failed: no audio, the file or the transcription failed, a result did not match, a job ran out of attempts | `captioning_failed` with its `reason_code` |
+| `canceled` | Somebody canceled it, or its file was deleted | `captioning_canceled` |
+
+A captioning ends with exactly one of these three events.
+
+## Statuses
+
+| Captioning | Meaning |
+|---|---|
+| `waiting` | Stored; its start waits for a worker, for a read grant, or for room under `TRANSCRIPTION_MAX_IN_FLIGHT`. It also comes back here when a read grant stopped working and is renewed |
+| `transcribing` | The transcription service has the medium, or the original track is being stored |
+| `translating` | The translation service has the segments, or the tracks are being stored |
+| `completed` | Ended with at least one track stored or kept, or with no speech |
+| `failed` | Ended without a track; `failure.reason_code` says why |
+| `canceled` | Canceled; the tracks still open are canceled with it |
+
+| Track | Meaning |
+|---|---|
+| `pending` | A translated track whose result has not arrived |
+| `ready` | Its WebVTT is written and waits to be stored in the file manager |
+| `stored` | The file manager stored it |
+| `kept` | A caption put there by a person had its key; it was left as it was |
+| `failed` | It could not be produced or stored; `failure.reason_code` says why |
+| `canceled` | Its captioning ended before it did |
+
+`GET /v1/captionings/{uuid}` shows both, with the history of the captioning: every status it went through, when, by the clock of the database, and, when there is one, why.
+
+## Processes and jobs
+
+| Job | What it does | At once per worker |
+|---|---|---|
+| `CAPTIONING_START` | Gets the read grant and asks for the transcription | `WORKER_PLAN_CONCURRENCY` (2) |
+| `TRANSCRIPTION_POLL` | Reads the transcription through the API of the transcription service, with `SERVICES_TRANSPORT` `api` or `both` | `WORKER_CONCURRENCY` (8) |
+| `TRANSCRIPT_READY` | Joins the transcript, writes the original track, asks for the translations | 2 |
+| `TRANSLATION_POLL` | Reads the translation through the API of the translation service, with `api` or `both` | `WORKER_CONCURRENCY` (8) |
+| `TRANSLATION_READY` | Joins the result of one language and writes its track | 2 |
+| `TRACK_PUBLICATION` | Stores one track in the file manager | `WORKER_CONCURRENCY` (8) |
+| `REMOTE_CANCELLATION` | With `SERVICES_TRANSPORT=api`: tells the transcription or translation service, through its API, that a canceled captioning no longer needs its work | `WORKER_CONCURRENCY` (8) |
+| `RETENTION_CLEANUP` | Deletes what has passed its retention | 1 |
+
+Only the `worker` calls the other services. The `api` stores captionings and reads them; the `subscriber` stores what arrives from the bus and queues jobs, without calling anything; the `publisher` sends the events and orders of the outbox to the bus.
+
+Jobs are claimed in order of priority (`high`, then `normal`, then `low`, from the captioning), then of the moment they became due. A job is held under a *lease*, a reservation that the worker renews while it works; several workers never take the same job. The same job (for example the publication of the English track of one captioning) is never queued twice while one is unfinished. The start that carries a read grant counts as a job of its own, so it is queued even while the first start of the same captioning is still being written back.
+
+## Waiting and retrying
+
+A job ends in one of three ways besides success:
+
+| Outcome | When | Attempt spent? | Comes back |
+|---|---|---|---|
+| Wait | The in-flight limit is reached; another service answers `429` or `503`; a polled transcription or translation has not ended | No | After 5 to 7.5 seconds, or after `POLL_INTERVAL_MS` to 1.5 times it for a poll. As often as needed |
+| Retry | Another service does not answer, takes longer than `SERVICE_TIMEOUT_MS`, or answers `5xx`, `409` or `412`; a caption changed while it was being stored; any other error inside the job, such as a database error | Yes | After a random wait: up to 2 seconds after the first attempt, up to 4 after the second, up to 8 after the third, doubling each time |
+| Fail the work | Another service answers that the file or request does not exist (`404`, `410`) or refuses the call (another `4xx`) | No | Never: the captioning fails with `<service>_not_found` or `<service>_rejected` |
+
+The attempt that reaches `WORKER_MAX_ATTEMPTS` (10 by default) ends the job `FAILED`. With the default, the waits between the ten attempts go up to 2, 4, 8 … 512 seconds and add up to about 8.5 minutes on average and about 17 minutes at most, so a job rides out another service that restarts or is updated. When the last attempt is spent:
+
+- a `TRANSLATION_READY` or `TRACK_PUBLICATION` job fails only its track, and the captioning closes if it was the last open track;
+- a `REMOTE_CANCELLATION` job changes nothing, because its captioning is already canceled;
+- any other job fails the whole captioning;
+- the reason is `<service>_unavailable` (`file_manager_unavailable`, `transcription_unavailable`, `translation_unavailable`) when the attempts failed because another service did not answer, and `retries_exhausted` in the other cases;
+- `notification_generated` is published in the same transaction, for operators.
+
+## Cancellation
+
+`DELETE /v1/captionings/{uuid}`, the order `cancel_captioning` or the event `file_deleted` of the file manager cancels a captioning that is `waiting`, `transcribing` or `translating`. In one transaction it moves to `canceled`, its open tracks move to `canceled`, the parts of results it held are deleted and `captioning_canceled` is published. The work asked of the other services is canceled too, while the captioning is transcribing (the transcription) or translating (the translation, unless it has already ended):
+
+- with `SERVICES_TRANSPORT` `bus` or `both`, by the orders `cancel_transcription` and `cancel_translation`, written in the same transaction;
+- with `api`, by a `REMOTE_CANCELLATION` job queued in the same transaction, which calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A request the other service no longer knows (`404`) counts as canceled; any other error spends an attempt and is tried again.
+
+The same happens when a captioning fails while the other services still work on it. A result that still arrives for a canceled or failed captioning is discarded. A captioning that has ended stays as it is.
+
+An order `cancel_captioning` may arrive before the order `caption_file` it cancels. The service then stores a canceled captioning with that `uuid`, publishing nothing, and the later order creates no work.
+
+## Failures and restarts
+
+| What fails | What happens |
+|---|---|
+| Another service is busy | It answers `429` or `503`; the job waits 5 to 7.5 seconds without spending an attempt |
+| Another service is down, slow or failing | The attempt is spent and the job is tried again after the growing wait above |
+| The file does not exist | The captioning fails with `file_manager_not_found`, or `file_manager_<code>` when the file manager refuses an order |
+| The read grant stopped working | The transcription service fails with `media_access_denied`; the captioning goes back to `waiting` and gets a new grant, up to `MEDIA_GRANT_RENEWALS` times (2) |
+| The transcription fails | The captioning fails with `transcription_<code>` |
+| One language cannot be translated | Only its track fails; the others go on |
+| A result arrives twice, or out of order | Each message is applied once through the inbox, and each part once by its index; the same state is reached in any order |
+| A result arrives for a captioning that moved on | It is ignored |
+| A worker dies | Its jobs stay reserved until their lease expires, five minutes after the last renewal; then another worker takes them |
+| A worker is stopped | It gives the jobs in flight ten seconds to finish and hands the rest back to the queue |
+| Two tracks end at the same moment | The row of the captioning is locked before it is closed, so exactly one closes it |
+| The message bus is down | Events and orders wait in the outbox; messages for this service wait in the broker. Nothing is lost |
+| The API restarts | Captionings are already stored; nothing is lost |
+
+> [!NOTE]
+> When the other services are reached only by the bus, nothing ends a captioning but their answer or a cancellation: there is no time limit. If an answer is lost, the captioning stays where it is. `SERVICES_TRANSPORT=both` adds a poll of their API after `POLL_FALLBACK_MS` for that case; see [Transports](page:concepts/transports).
+
+## What the service keeps and for how long
+
+| Data | Kept until |
+|---|---|
+| The parts of a result | The result is joined, or the captioning ends |
+| The content of a track | It is stored in the file manager, kept, failed or canceled |
+| The captioning, its tracks (without content) and its history | `RETENTION_REQUEST_DAYS` after it ended (30 days) |
+| Jobs, calls to other services, audit, messages, metrics | Their own `RETENTION_*` variable; see [Operations](page:guides/operations) |

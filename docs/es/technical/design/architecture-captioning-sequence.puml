@@ -1,0 +1,30 @@
+@startuml architecture-captioning-sequence
+participant "subscriber" as sub
+participant "worker" as worker
+database "PostgreSQL" as db
+participant "Gestor de archivos" as fm
+participant "Transcripción" as tr
+participant "Traducción" as tl
+
+note over worker, tl : Las órdenes salen a través de la bandeja de salida y el publisher;\ncon un transporte fijado en api, el worker llama en su lugar a la API\ny lee los resultados mediante consulta periódica.
+fm -> sub : file_available
+sub -> db : subtitulado waiting, CAPTIONING_START
+worker -> db : reclama CAPTIONING_START
+worker -> fm : issue_read_grant (bus) o POST grants (api)
+fm -> sub : read_grant_issued (bus)
+sub -> db : CAPTIONING_START con el permiso
+worker -> tr : transcribe_media (media.url)
+worker -> db : transcribing
+tr -> fm : lee el audio a través del permiso
+tr -> sub : transcription_completed (partes)
+sub -> db : guarda las partes, TRANSCRIPT_READY
+worker -> db : pista original ready, TRACK_PUBLICATION, translating
+worker -> tl : translate_content
+tl -> sub : translation_completed por idioma (partes)
+sub -> db : guarda las partes, TRANSLATION_READY
+worker -> db : pista ready, TRACK_PUBLICATION
+worker -> fm : store_attachment (bus) o PUT del subtítulo (api)
+fm -> sub : attachment_stored o attachment_refused (bus)
+sub -> db : pista stored o kept, caption_published
+sub -> db : última pista: completed, captioning_completed
+@enduml

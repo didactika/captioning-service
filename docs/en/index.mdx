@@ -1,0 +1,53 @@
+---
+title: Captioning service
+summary: Gives every audio and video of a file manager its caption tracks, in the languages chosen, without ever replacing a caption written by a person.
+order: 1
+---
+
+The captioning service gives every audio and video kept by a file manager service its captions, also called subtitles. It does not transcribe or translate anything itself: it asks the file manager for a short-lived address of the audio, has a transcription service write down the speech, has a translation service translate that text into the languages asked for, and stores one WebVTT caption track per language as an attachment of the file in the file manager. It starts on its own when the file manager announces a new medium, or when someone asks for it through its HTTP API or an order on a message bus, and it reaches the three other services by orders and events on the bus, through their HTTP APIs, or both.
+
+> [!NOTE]
+> A caption that a person put on a file is never replaced. Captions written by people are uploaded to the file manager directly, not through this service; the captioning service only writes its own automatic tracks, named `es-auto`, `en-auto` and so on by default.
+
+> [!IMPORTANT]
+> The service needs three other services to do anything useful: a file manager, a transcription service and a translation service, all documented on this portal. [Connect the three services](page:guides/connect-the-three-services) shows how to wire them.
+
+## Find your way
+
+Pick the route that matches what you want to do. Each one lists the pages to read, in order.
+
+<div class="d-paths">
+<Path title="I want captions" icon="subtitles-rounded" time="15 min" goal="Ask for the captions of a file, follow the work and find the tracks." pages={['getting-started/first-request', 'guides/caption-a-file-on-demand', 'guides/follow-and-cancel', 'concepts/tracks-and-languages']} />
+<Path title="I run the service" icon="admin-panel-settings-rounded" time="40 min" goal="Install it, connect it to the other three services, size it and watch it work." pages={['getting-started/installation', 'guides/connect-the-three-services', 'guides/caption-every-new-medium', 'guides/deployment-and-sizing', 'guides/operations', 'reference/environment-variables']} />
+<Path title="I integrate through the bus" icon="hub-rounded" time="30 min" goal="Send orders, listen to the events and choose how the services talk to each other." pages={['concepts/transports', 'guides/events-and-orders', 'reference/events', 'concepts/security']} />
+<Path title="I build on it or review it" icon="code-rounded" time="45 min" goal="Follow a captioning from start to end, see what happens when something fails and how the service is built." pages={['concepts/how-it-works', 'concepts/the-flow-of-a-captioning', 'reference/api', 'technical/index']} />
+</div>
+
+## How this documentation is organised
+
+<FeatureGrid>
+  <Feature icon="rocket-launch-rounded" title="Getting started" href="page:getting-started/overview">What the service is, how to install it and a first captioning.</Feature>
+  <Feature icon="lightbulb-rounded" title="Concepts" href="page:concepts/how-it-works">How a captioning moves, what each of the other services does, the transports, the tracks and languages, and security.</Feature>
+  <Feature icon="task-alt-rounded" title="Guides" href="page:guides/caption-a-file-on-demand">One task per page: captioning, following, connecting, integrating, deploying and operating.</Feature>
+  <Feature icon="menu-book-rounded" title="Reference" href="page:reference/api">Every endpoint, message, error and variable.</Feature>
+  <Feature icon="analytics-rounded" title="Studies" href="page:studies/performance">What the whole chain of four services was measured to take, and how.</Feature>
+  <Feature icon="schema-rounded" title="Technical documentation" href="page:technical">Vision, use cases, architecture, data and the map to the code.</Feature>
+</FeatureGrid>
+
+## Why it exists
+
+Captioning a library of videos joins three jobs that belong to three different domains: keeping files, turning speech into text and translating text. Done inside any one of those services, it ties that service to the other two. Done by hand, it does not scale. Done without care, it overwrites the captions a person wrote.
+
+The captioning service does that joining once. It keeps the state of every captioning in its own database, sends each step to the service that owns it, holds back work so that the other services are not flooded, and writes every track with a condition that protects the work of people.
+
+## What it does
+
+<FeatureGrid>
+  <Feature icon="cloud-upload-rounded" title="Captions on their own">Every new audio or video the file manager announces is captioned into the default languages, when automatic captioning is on.</Feature>
+  <Feature icon="subtitles-rounded" title="One track per language">An original track in the language of the speech and one translated track per target language, as WebVTT captions of the file.</Feature>
+  <Feature icon="folder-rounded" title="People's captions kept">A track is written only if none exists, or if the one there was generated and has not changed; a caption written by a person stays.</Feature>
+  <Feature icon="hub-rounded" title="Bus, API or both">The transcription and translation services by orders and events, through their API with polling, or by orders with the API as a fallback; the file manager by orders or through its API.</Feature>
+  <Feature icon="key-rounded" title="Short read grants">The audio is reached through a read grant made just before the transcription is asked for, and renewed when the address stops working.</Feature>
+  <Feature icon="speed-rounded" title="Work held back">At most a set number of captionings are sent at once to transcription and to translation; the rest wait in a queue that survives restarts.</Feature>
+  <Feature icon="translate-rounded" title="Traceable">Every captioning shows its status, history, tracks and the identifiers of the requests it sent to the other services.</Feature>
+</FeatureGrid>
