@@ -159,7 +159,9 @@ Every layer is optional and off by default; each one is turned on by itself.
 Sensitive fields: `grant.url` of `read_grant_issued`, sealed by the file manager for this service, and `media.url` of `transcribe_media`, sealed by this service for transcription when `EVENT_RECIPIENT_KEYS_FILE` has its key. Every service bound to `read_grant_issued` sees the event, which is why the address goes sealed.
 
 `node dist/main.keys.js --event-keys --namespace <EVENT_NAMESPACE>` prints both private keys
-and the entries the other services add to their files. Keys are named by their fingerprint,
+and the entries the other services add to their files. The signing key may sign the events
+of its namespace; a service that sends orders to others lists every type with `--types`
+(for example `--types captioning.*,transcription.transcribe_media`). Keys are named by their fingerprint,
 so a key is rotated by listing the new one next to the old one and restarting. A rejected
 message is acknowledged and logged, never retried. On RabbitMQ, give every service its own
 user, with write permission on the exchange and read permission only on its own queues.

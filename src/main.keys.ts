@@ -17,6 +17,10 @@ import EventCrypto from "./modules/events/security/event-crypto";
  * the fields sealed for it, each with the entry other services add to their
  * `EVENT_TRUSTED_KEYS_FILE` and `EVENT_RECIPIENT_KEYS_FILE`.
  *
+ * The signing key may sign the events of the namespace; `--types` lists every
+ * type it may sign instead, which a service that sends orders to others needs
+ * (`captioning.*,transcription.transcribe_media`).
+ *
  *     node dist/main.keys.js --event-keys --namespace captioning
  *
  * @returns Resolves once both have been printed.
@@ -29,6 +33,7 @@ async function main(): Promise<void> {
             expires: { type: "string" },
             "event-keys": { type: "boolean" },
             namespace: { type: "string" },
+            types: { type: "string" },
         },
     });
 
@@ -43,7 +48,7 @@ async function main(): Promise<void> {
             `EVENT_SIGNING_KEY_FILE of ${values.namespace} (keep it secret):`,
             pem(signing.privateKey),
             `Entry for the EVENT_TRUSTED_KEYS_FILE of the services that take its messages (fingerprint ${EventCrypto.fingerprint(signing.publicKey)}):`,
-            JSON.stringify({ name: values.namespace, public_key: pem(signing.publicKey), types: [`${values.namespace}.*`] }, null, 2),
+            JSON.stringify({ name: values.namespace, public_key: pem(signing.publicKey), types: values.types ? values.types.split(",").map((type) => type.trim()).filter(Boolean) : [`${values.namespace}.*`] }, null, 2),
             "",
             `EVENT_ENCRYPTION_KEY_FILE of ${values.namespace} (keep it secret):`,
             pem(sealing.privateKey),
