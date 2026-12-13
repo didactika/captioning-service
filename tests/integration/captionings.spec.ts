@@ -67,7 +67,7 @@ describe("captionings, with orders and events on the bus", () => {
         await services.start();
         keys = await writeKeys([{ id: "writer", scopes: ["captionings:read", "captionings:write"] }, { id: "auditor", scopes: ["captionings:read", "captionings:read_all", "operations:read"] }]);
         app = await createTestApplication();
-        handlers = new OrderSubscriberService(app.get(ConfigService), null as never, app.get(CaptioningsService), app.get(InboundService)).handlers("captioning");
+        handlers = new OrderSubscriberService(app.get(ConfigService), null as never, null as never, app.get(CaptioningsService), app.get(InboundService)).handlers("captioning");
     });
 
     afterAll(async () => {

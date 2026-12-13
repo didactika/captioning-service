@@ -31,3 +31,5 @@ First version.
   the requests sent to the other services; queue, metrics and health.
 - Docker image with a read-only root file system, Docker Compose and Kubernetes manifests,
   OpenAPI and AsyncAPI contracts checked by the tests.
+- Optional security of the messages, each part on its own: Ed25519 signatures of what the service publishes (`EVENT_SIGNING_KEY_FILE`), checks of what it takes (`EVENT_SIGNATURE_CHECK` `off`, `verify` or `require`, `EVENT_TRUSTED_KEYS_FILE`), sensitive fields sealed for their receiver with X25519 and AES-256-GCM (`EVENT_RECIPIENT_KEYS_FILE`, `EVENT_ENCRYPTION_KEY_FILE`, `EVENT_ENCRYPTION_CHECK`), and `keys --event-keys` to create the keys; TLS with `amqps://`.
+- The file manager reached by orders on the bus (`FILE_MANAGER_TRANSPORT=bus`, the default): `issue_read_grant` and `store_attachment`, with their answers, so that neither its address nor a key is needed; the address of a grant travels sealed both ways when the keys are known.

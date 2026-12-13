@@ -4,10 +4,13 @@ import type { EnvironmentSection } from "../../types/config/environment-section.
 
 /**
  * The namespaces of the services the captioning works with: the routing keys
- * of the orders it sends them and of the events it takes from them.
+ * of the orders it sends them and of the events it takes from them. The file
+ * manager is asked for read grants and to store captions by orders on the bus
+ * (`FILE_MANAGER_TRANSPORT=bus`) or through its API (`api`).
  */
 export const NamespacesEnvironmentSchema: EnvironmentSection = {
     shape: {
+        FILE_MANAGER_TRANSPORT: z.enum(["bus", "api"]).default("bus"),
         FILE_MANAGER_EVENT_NAMESPACE: EnvironmentValues.name("file-manager"),
         TRANSCRIPTION_EVENT_NAMESPACE: EnvironmentValues.name("transcription"),
         TRANSLATION_EVENT_NAMESPACE: EnvironmentValues.name("translation"),
@@ -15,8 +18,9 @@ export const NamespacesEnvironmentSchema: EnvironmentSection = {
 };
 
 /**
- * How the captioning reaches the other services. The file manager is always
- * reached through its API, for read grants and attachments. Transcription and
+ * How the captioning reaches the other services. The file manager is reached
+ * as `FILE_MANAGER_TRANSPORT` says, and needs `FILE_MANAGER_URL` only with
+ * `api`. Transcription and
  * translation are asked by orders on the bus (`bus`), through their API
  * (`api`), or by orders with their API as a fallback when no event arrives in
  * `POLL_FALLBACK_MS` (`both`). Keys are read from their `*_KEY_FILE` when it is
@@ -25,7 +29,7 @@ export const NamespacesEnvironmentSchema: EnvironmentSection = {
 export const DependenciesEnvironmentSchema: EnvironmentSection = {
     shape: {
         SERVICES_TRANSPORT: z.enum(["bus", "api", "both"]).default("bus"),
-        FILE_MANAGER_URL: z.url({ protocol: /^https?$/ }),
+        FILE_MANAGER_URL: z.url({ protocol: /^https?$/ }).optional(),
         FILE_MANAGER_KEY: z.string().optional(),
         FILE_MANAGER_KEY_FILE: z.string().optional(),
         TRANSCRIPTION_URL: z.url({ protocol: /^https?$/ }).optional(),
@@ -41,4 +45,5 @@ export const DependenciesEnvironmentSchema: EnvironmentSection = {
         TRANSCRIPTION_MAX_IN_FLIGHT: EnvironmentValues.integer(8, 1, 10_000),
         TRANSLATION_MAX_IN_FLIGHT: EnvironmentValues.integer(8, 1, 10_000),
     },
+    check: (values) => (values.FILE_MANAGER_TRANSPORT === "api" && !values.FILE_MANAGER_URL ? ["FILE_MANAGER_TRANSPORT=api needs FILE_MANAGER_URL"] : []),
 };

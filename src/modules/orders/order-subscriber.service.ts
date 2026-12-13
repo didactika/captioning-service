@@ -2,13 +2,18 @@ import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { IgnoredEventError, ResilientConsumer, type EventMessage, type EventProcessConfig } from "@resilientmq/core";
 import { EventStores } from "../events/event-stores";
+import { MessageGuard } from "../events/security/message-guard";
 import ResilientMqLoggingAdapter from "../events/resilient-mq-logging.adapter";
 import {
+    AttachmentRefusedSchema,
+    AttachmentStoredSchema,
     CancelCaptioningOrderSchema,
     CaptionFileOrderSchema,
     FileAvailableSchema,
     FileDeletedSchema,
     LanguageDetectedSchema,
+    ReadGrantIssuedSchema,
+    ReadGrantRefusedSchema,
     TranscriptionCompletedSchema,
     TranscriptionFailedSchema,
     TranslationCompletedSchema,
@@ -25,7 +30,8 @@ export const ORDER_NAMES = ["transcribe_media", "cancel_captioning"] as const;
 /**
  * Reads, from `ORDER_QUEUE`, the orders of the service (`caption_file`,
  * `cancel_captioning`) and the events it works with: `file_available` and
- * `file_deleted` of the file manager, and the events of transcription and
+ * `file_deleted` of the file manager (and, with `FILE_MANAGER_TRANSPORT=bus`,
+ * its answers to the orders of this service), and the events of transcription and
  * translation, each bound to `EVENT_EXCHANGE` with its exact routing key.
  * Each message is validated against its schema and applied through the inbox,
  * so a repeated delivery does nothing twice; nothing here calls the network.
@@ -42,6 +48,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
     public constructor(
         private readonly config: ConfigService,
         private readonly stores: EventStores,
+        private readonly guard: MessageGuard,
         private readonly captionings: CaptioningsService,
         private readonly inbound: InboundService,
     ) {}
@@ -84,6 +91,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             processingTimeoutMs: 60_000,
             shutdownTimeoutMs: 15_000,
             ignoreUnknownEvents: true,
+            middleware: [this.guard.middleware({ [`${this.config.getOrThrow<string>("FILE_MANAGER_EVENT_NAMESPACE")}.read_grant_issued`]: ["grant.url"] })],
             ...stores.consumerOptions,
             eventsToProcess: this.handlers(namespace),
         });
@@ -124,7 +132,19 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             },
         });
 
+        const answers = this.config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus"
+            ? [
+                on(`${files}.read_grant_issued`, ReadGrantIssuedSchema, async (event) => event.request.reference && await this.inbound.grantIssued(event.request.reference, { url: event.grant.url, rendition: event.grant.rendition })),
+                on(`${files}.read_grant_refused`, ReadGrantRefusedSchema, async (event) => event.request.reference && await this.inbound.grantRefused(event.request.reference, event.failure)),
+                on(`${files}.attachment_stored`, AttachmentStoredSchema, async (event) => await this.inbound.captionStored(event.requester, event.request?.reference, event.attachment.key, false)),
+                on(`${files}.attachment_refused`, AttachmentRefusedSchema, async (event) => event.failure.reason_code === "manual_exists"
+                    ? await this.inbound.captionStored(event.requester, event.request.reference, event.attachment.key, true)
+                    : await this.inbound.captionRefused(event.requester, event.request.reference, event.failure)),
+            ]
+            : [];
+
         return [
+            ...answers,
             on(`${namespace}.caption_file`, CaptionFileOrderSchema, async (order) => await this.captionings.submitOrder(order)),
             on(`${namespace}.cancel_captioning`, CancelCaptioningOrderSchema, async (order) => await this.captionings.cancelOrder(order.request.uuid)),
             on(`${files}.file_available`, FileAvailableSchema, async (event) => await this.captionings.fromFileAvailable(event)),

@@ -51,6 +51,24 @@ channels:
   fileDeleted:
     address: file-manager.file_deleted
     messages: { FileDeleted: {$ref: '#/components/messages/FileDeleted'} }
+  issueReadGrant:
+    address: file-manager.issue_read_grant
+    messages: { IssueReadGrant: {$ref: '#/components/messages/IssueReadGrant'} }
+  storeAttachment:
+    address: file-manager.store_attachment
+    messages: { StoreAttachment: {$ref: '#/components/messages/StoreAttachment'} }
+  readGrantIssued:
+    address: file-manager.read_grant_issued
+    messages: { ReadGrantIssued: {$ref: '#/components/messages/ReadGrantIssued'} }
+  readGrantRefused:
+    address: file-manager.read_grant_refused
+    messages: { ReadGrantRefused: {$ref: '#/components/messages/ReadGrantRefused'} }
+  attachmentStored:
+    address: file-manager.attachment_stored
+    messages: { AttachmentStored: {$ref: '#/components/messages/AttachmentStored'} }
+  attachmentRefused:
+    address: file-manager.attachment_refused
+    messages: { AttachmentRefused: {$ref: '#/components/messages/AttachmentRefused'} }
   transcribeMedia:
     address: transcription.transcribe_media
     messages: { TranscribeMedia: {$ref: '#/components/messages/TranscribeMedia'} }
@@ -120,6 +138,36 @@ operations:
     channel: { $ref: '#/channels/fileDeleted' }
     summary: Cancel the captioning in progress of a deleted file.
     messages: [{$ref: '#/channels/fileDeleted/messages/FileDeleted'}]
+  sendIssueReadGrant:
+    action: send
+    channel: { $ref: '#/channels/issueReadGrant' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask the file manager for a read grant of the audio of a file.'
+    messages: [{$ref: '#/channels/issueReadGrant/messages/IssueReadGrant'}]
+  sendStoreAttachment:
+    action: send
+    channel: { $ref: '#/channels/storeAttachment' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask the file manager to store a caption, keeping one put there by a person unless REPLACE_MANUAL_CAPTIONS.'
+    messages: [{$ref: '#/channels/storeAttachment/messages/StoreAttachment'}]
+  receiveReadGrantIssued:
+    action: receive
+    channel: { $ref: '#/channels/readGrantIssued' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, send the transcription with the grant; request.reference is the captioning.'
+    messages: [{$ref: '#/channels/readGrantIssued/messages/ReadGrantIssued'}]
+  receiveReadGrantRefused:
+    action: receive
+    channel: { $ref: '#/channels/readGrantRefused' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask again a minute later when the content has not arrived, up to MEDIA_GRANT_RENEWALS times, or fail the captioning.'
+    messages: [{$ref: '#/channels/readGrantRefused/messages/ReadGrantRefused'}]
+  receiveAttachmentStored:
+    action: receive
+    channel: { $ref: '#/channels/attachmentStored' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, end the track whose store_attachment this answers (requester captioning, request.reference <captioning>:<language>).'
+    messages: [{$ref: '#/channels/attachmentStored/messages/AttachmentStored'}]
+  receiveAttachmentRefused:
+    action: receive
+    channel: { $ref: '#/channels/attachmentRefused' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, keep the caption of a person (manual_exists) or fail the captioning.'
+    messages: [{$ref: '#/channels/attachmentRefused/messages/AttachmentRefused'}]
   sendTranscribeMedia:
     action: send
     channel: { $ref: '#/channels/transcribeMedia' }
@@ -204,11 +252,20 @@ components:
   tags:
     command: { name: command, description: 'An order: a service is asked to do something; the service that receives it defines its shape.' }
     event: { name: event, description: 'A domain event: a fact that has already happened, published only by the service it happened in.' }
+  messageTraits:
+    Signed:
+      headers:
+        type: object
+        description: 'Present when the sender signs its messages (EVENT_SIGNING_KEY_FILE). The signature is Ed25519 over the canonical JSON (keys sorted, no spaces) of {"message_id", "payload", "type"}. A receiver checks it as EVENT_SIGNATURE_CHECK says. A field may come sealed for its receiver as "sealed:v1:<key fingerprint>:<data>" (X25519, HKDF-SHA256, AES-256-GCM) when the sender has the public key of the receiver in EVENT_RECIPIENT_KEYS_FILE.'
+        properties:
+          x-signature-key: { type: string, pattern: '^[0-9a-f]{32}$', description: 'Fingerprint of the signing key: the first 16 bytes of the SHA-256 of its raw public key, in hexadecimal.', examples: ['a8d36fd8040a341c152ad0cc1e4657c0'] }
+          x-signature: { type: string, description: 'The signature, in base64url.', examples: ['Wm9tZS1leGFtcGxlLXNpZ25hdHVyZS1vZi02NC1ieXRlcy1pbi1iYXNlNjR1cmwtZm9ybWF0LWZvci1kb2NzLW9ubHk'] }
   messages:
     CaptionFile:
       name: caption_file
       title: Caption file
       tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -232,6 +289,7 @@ components:
       name: cancel_captioning
       title: Cancel captioning
       tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -245,6 +303,7 @@ components:
       name: file_available
       title: File available (file manager)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -277,6 +336,7 @@ components:
       name: file_deleted
       title: File deleted (file manager)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -286,10 +346,122 @@ components:
       examples:
         - name: deleted
           payload: { uuid: 1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b, fired_at: '2026-12-11T10:00:00.000Z', file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e} }
+    IssueReadGrant:
+      name: issue_read_grant
+      title: Issue read grant (to the file manager)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, rendition, expires_in_seconds]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string, description: 'The EVENT_NAMESPACE of this service: the answer is sealed for it.' }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              rendition: { type: string, description: '"audio" for the lightest rendition with audio, or a rendition key.' }
+              expires_in_seconds: { type: integer, minimum: 60 }
+      examples:
+        - name: audio
+          payload: { uuid: 2f1e0d9c-8b7a-4c6d-9e5f-1a2b3c4d5e6f, fired_at: '2026-12-11T09:00:00.500Z', request: {uuid: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, rendition: audio, expires_in_seconds: 21600 }
+    StoreAttachment:
+      name: store_attachment
+      title: Store attachment (to the file manager)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, attachment, replace]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              attachment: { type: object, required: [kind, key, label, language, origin, media_type, content], properties: {kind: {type: string}, key: {type: string}, label: {type: string}, language: {type: string}, origin: {type: string, enum: [generated]}, media_type: {type: string}, content: {type: string}} }
+              replace: { type: string, enum: [always, generated_only] }
+      examples:
+        - name: caption
+          payload: { uuid: 4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e, fired_at: '2026-12-11T09:06:00.000Z', request: {uuid: 5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f, reference: '5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es'}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, attachment: {kind: caption, key: es-auto, label: Español (auto), language: es, origin: generated, media_type: text/vtt, content: "WEBVTT\n\n00:00:01.200 --> 00:00:04.380\nBienvenidos a la primera sesión.\n"}, replace: generated_only }
+    ReadGrantIssued:
+      name: read_grant_issued
+      title: Read grant issued (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, grant]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              grant: { type: object, required: [uuid, rendition, url, expires_at], properties: {uuid: {type: string, format: uuid}, rendition: {type: string}, url: {type: string, description: 'The address of the grant, sealed for the requester when the file manager has its key.'}, expires_at: {type: string, format: date-time}} }
+      examples:
+        - name: issued
+          payload: { uuid: 6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a, fired_at: '2026-12-11T09:00:01.000Z', request: {uuid: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, grant: {uuid: 7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b, rendition: audio, url: 'https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8', expires_at: '2026-12-11T15:00:01.000Z'} }
+    ReadGrantRefused:
+      name: read_grant_refused
+      title: Read grant refused (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, failure]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              failure: {type: object, required: [reason_code, message, retryable], properties: {reason_code: {type: string}, message: {type: string}, retryable: {type: boolean}}}
+      examples:
+        - name: no_audio
+          payload: { uuid: 8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c, fired_at: '2026-12-11T09:00:01.000Z', request: {uuid: 3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {reason_code: no_audio, message: No rendition of the file has audio., retryable: false} }
+    AttachmentStored:
+      name: attachment_stored
+      title: Attachment stored (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file, attachment]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string, description: Present when the write answered an order. }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              attachment: { type: object, required: [kind, key], properties: {kind: {type: string}, key: {type: string}} }
+      examples:
+        - name: stored
+          payload: { uuid: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d, fired_at: '2026-12-11T09:06:01.000Z', request: {uuid: 5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f, reference: '5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es'}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, attachment: {kind: caption, key: es-auto} }
+    AttachmentRefused:
+      name: attachment_refused
+      title: Attachment refused (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, attachment, failure]
+            properties:
+              request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
+              requester: { type: string }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              attachment: { type: object, required: [kind, key], properties: {kind: {type: string}, key: {type: string}} }
+              failure: {type: object, required: [reason_code, message, retryable], properties: {reason_code: {type: string}, message: {type: string}, retryable: {type: boolean}}}
+      examples:
+        - name: manual
+          payload: { uuid: 0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e, fired_at: '2026-12-11T09:06:01.000Z', request: {uuid: 5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f, reference: '5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es'}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, attachment: {kind: caption, key: es-auto}, failure: {reason_code: manual_exists, message: A caption put there by a person is kept., retryable: false} }
     TranscribeMedia:
       name: transcribe_media
       title: Transcribe media (to the transcription service)
       tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -297,7 +469,7 @@ components:
             required: [request, media, options]
             properties:
               request: { $ref: '#/components/schemas/OutgoingRequest' }
-              media: { type: object, required: [url], properties: {url: {type: string, format: uri}} }
+              media: { type: object, required: [url], properties: {url: {type: string, description: 'The address of the grant, sealed for the transcription service (sealed:v1:…) when this service has its key in EVENT_RECIPIENT_KEYS_FILE.'}} }
               options: { type: object, required: [languages], properties: {languages: {type: array, items: {type: string}}} }
       examples:
         - name: audio
@@ -306,6 +478,7 @@ components:
       name: cancel_transcription
       title: Cancel transcription (to the transcription service)
       tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -319,6 +492,7 @@ components:
       name: language_detected
       title: Language detected (transcription service)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -332,6 +506,7 @@ components:
       name: transcription_completed
       title: Transcription completed (transcription service)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -366,6 +541,7 @@ components:
       name: transcription_failed
       title: Transcription failed (transcription service)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -379,6 +555,7 @@ components:
       name: translate_content
       title: Translate content (to the translation service)
       tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -405,6 +582,7 @@ components:
       name: cancel_translation
       title: Cancel translation (to the translation service)
       tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -418,6 +596,7 @@ components:
       name: translation_completed
       title: Translation completed (translation service)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -452,6 +631,7 @@ components:
       name: translation_failed
       title: Translation failed (translation service)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -465,6 +645,7 @@ components:
       name: translation_request_completed
       title: Translation request completed (translation service)
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -480,6 +661,7 @@ components:
       name: captioning_started
       title: Captioning started
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -493,6 +675,7 @@ components:
       name: caption_published
       title: Caption published
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -516,6 +699,7 @@ components:
       name: captioning_completed
       title: Captioning completed
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -549,6 +733,7 @@ components:
       name: captioning_failed
       title: Captioning failed
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -562,6 +747,7 @@ components:
       name: captioning_canceled
       title: Captioning canceled
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -575,6 +761,7 @@ components:
       name: notification_generated
       title: Notification generated
       tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }

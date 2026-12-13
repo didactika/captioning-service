@@ -8,16 +8,20 @@ import { CaptioningLedger } from "../captionings/captioning-ledger";
 import { FileManagerClient } from "../clients/file-manager.client";
 import type { Rendition } from "../../types/clients/file-manager.types";
 import { Dispatcher } from "./dispatcher";
+import { FileManagerOrders } from "./file-manager-orders";
 import ServiceOutcomes from "./service-outcomes";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
 
 /**
  * `CAPTIONING_START`: when fewer than `TRANSCRIPTION_MAX_IN_FLIGHT` captionings
- * are being transcribed, finds the lightest rendition of the file with audio,
- * asks the file manager for a read grant of `MEDIA_GRANT_SECONDS` just now,
- * and sends `transcribe_media`. A file without audio, or that no longer
- * exists, fails the captioning.
+ * are being transcribed, gets a read grant of `MEDIA_GRANT_SECONDS` for the
+ * lightest rendition of the file with audio and sends `transcribe_media`.
+ * Through the API of the file manager (`FILE_MANAGER_TRANSPORT=api`) it does
+ * both at once. By the bus it first sends `issue_read_grant` and ends; the
+ * answer `read_grant_issued` queues this job again with the grant, which then
+ * sends `transcribe_media`. A file without audio, or that no longer exists,
+ * fails the captioning.
  */
 @Injectable()
 export class StartRunner implements ProcessRunner {
@@ -25,15 +29,19 @@ export class StartRunner implements ProcessRunner {
 
     private readonly grantSeconds: number;
 
+    private readonly fileManagerByBus: boolean;
+
     public constructor(
         config: ConfigService,
         private readonly prisma: PrismaService,
         private readonly files: FileManagerClient,
         private readonly ledger: CaptioningLedger,
         private readonly dispatcher: Dispatcher,
+        private readonly fileManager: FileManagerOrders,
     ) {
         this.maxInFlight = config.getOrThrow<number>("TRANSCRIPTION_MAX_IN_FLIGHT");
         this.grantSeconds = config.getOrThrow<number>("MEDIA_GRANT_SECONDS");
+        this.fileManagerByBus = config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus";
     }
 
     /**
@@ -43,7 +51,7 @@ export class StartRunner implements ProcessRunner {
      * @returns How it went.
      */
     public async run(process: ProcessQueue): Promise<ProcessOutcome> {
-        const { captioningUuid } = process.details as unknown as CaptioningJobDetails;
+        const { captioningUuid, grant } = process.details as unknown as CaptioningJobDetails;
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
         if (!captioning || captioning.status !== CaptioningStatus.WAITING) return { id: process.id, result: "skipped", reason: `the captioning is ${captioning?.status.toLowerCase() ?? "gone"}` };
@@ -51,30 +59,40 @@ export class StartRunner implements ProcessRunner {
             return { id: process.id, result: "notYet", reason: "TRANSCRIPTION_MAX_IN_FLIGHT reached", retryAfterMs: 5000 };
         }
 
-        let rendition = captioning.rendition;
+        if (this.fileManagerByBus && !grant) {
+            await runTransaction(async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid, captioning.rendition ?? "audio"));
+
+            return { id: process.id, result: "succeeded", reason: "read grant asked to the file manager" };
+        }
+
+        let rendition = grant?.rendition ?? captioning.rendition;
         let library = captioning.library;
         let fileName = captioning.fileName;
         const transcriptionUuid = randomUUID();
         let url: string;
 
         try {
-            if (!rendition) {
-                const file = await this.files.file(captioning.fileUuid);
-                const chosen = StartRunner.lightestWithAudio(file.renditions ?? []);
+            if (grant) {
+                url = grant.url;
+            } else {
+                if (!rendition) {
+                    const file = await this.files.file(captioning.fileUuid);
+                    const chosen = StartRunner.lightestWithAudio(file.renditions ?? []);
 
-                library = `${file.library.provider}:${file.library.external_id}`;
-                fileName = file.name;
+                    library = `${file.library.provider}:${file.library.external_id}`;
+                    fileName = file.name;
 
-                if (!chosen) {
-                    await this.ledger.fail(captioning.uuid, { reason_code: "no_audio", message: "No rendition of the file has audio.", retryable: false });
+                    if (!chosen) {
+                        await this.ledger.fail(captioning.uuid, { reason_code: "no_audio", message: "No rendition of the file has audio.", retryable: false });
 
-                    return { id: process.id, result: "skipped", reason: "the file has no audio" };
+                        return { id: process.id, result: "skipped", reason: "the file has no audio" };
+                    }
+
+                    rendition = chosen.key;
                 }
 
-                rendition = chosen.key;
+                url = await this.files.grant(captioning.fileUuid, rendition, this.grantSeconds);
             }
-
-            url = await this.files.grant(captioning.fileUuid, rendition, this.grantSeconds);
         } catch (error) {
             return await this.handle(process, captioning.uuid, error);
         }

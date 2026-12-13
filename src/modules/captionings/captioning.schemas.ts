@@ -31,6 +31,36 @@ export const CaptionFileOrderSchema = EnvelopeSchema.extend({
 /** The order `cancel_captioning`. */
 export const CancelCaptioningOrderSchema = EnvelopeSchema.extend({ request: z.object({ uuid: z.uuid() }) });
 
+const FileManagerReplySchema = EnvelopeSchema.extend({
+    request: z.object({ uuid: z.uuid(), reference: z.string().nullable().optional() }),
+    requester: z.string(),
+    file: z.object({ uuid: z.uuid() }),
+});
+
+const FileManagerFailureSchema = z.object({ reason_code: z.string(), message: z.string(), retryable: z.boolean() });
+
+/** `read_grant_issued` of the file manager, in answer to `issue_read_grant`. */
+export const ReadGrantIssuedSchema = FileManagerReplySchema.extend({
+    grant: z.object({ uuid: z.uuid(), rendition: z.string(), url: z.url({ protocol: /^https?$/ }), expires_at: z.iso.datetime({ offset: true }) }),
+});
+
+/** `read_grant_refused` of the file manager, in answer to `issue_read_grant`. */
+export const ReadGrantRefusedSchema = FileManagerReplySchema.extend({ failure: FileManagerFailureSchema });
+
+/** `attachment_stored` of the file manager, read only when it answers a `store_attachment` of this service. */
+export const AttachmentStoredSchema = EnvelopeSchema.extend({
+    request: z.object({ uuid: z.uuid(), reference: z.string().nullable().optional() }).optional(),
+    requester: z.string().optional(),
+    file: z.object({ uuid: z.uuid() }),
+    attachment: z.object({ kind: z.string(), key: z.string() }),
+});
+
+/** `attachment_refused` of the file manager, in answer to `store_attachment`. */
+export const AttachmentRefusedSchema = FileManagerReplySchema.extend({
+    attachment: z.object({ kind: z.string(), key: z.string() }),
+    failure: FileManagerFailureSchema,
+});
+
 /** `file_available` of the file manager: only what the captioning reads of it. */
 export const FileAvailableSchema = EnvelopeSchema.extend({
     file: z.object({

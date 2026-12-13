@@ -2,11 +2,12 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { CaptioningStatus, TrackStatus, type ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
-import { activeClient, runTransaction } from "../../database/transaction-context";
+import { runTransaction } from "../../database/transaction-context";
 import { CaptioningLedger } from "../captionings/captioning-ledger";
 import { FileManagerClient } from "../clients/file-manager.client";
 import { ServiceError } from "../clients/service.error";
-import { EventOutbox } from "../events/event-outbox";
+import { TrackLedger } from "../captionings/track-ledger";
+import { FileManagerOrders } from "./file-manager-orders";
 import TrackNaming from "../tracks/track-naming";
 import ServiceOutcomes from "./service-outcomes";
 import type { TrackJobDetails } from "../../types/queue/process-details.types";
@@ -19,6 +20,8 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
  * since it was read. A track put there by a person is kept, unless
  * `REPLACE_MANUAL_CAPTIONS` is on. Once stored, its content is forgotten and
  * only its fingerprint stays; the captioning closes when it was the last track.
+ * With `FILE_MANAGER_TRANSPORT=bus` the job sends `store_attachment`, the
+ * file manager applies the same rule, and its answer ends the track.
  */
 @Injectable()
 export class TrackPublicationRunner implements ProcessRunner {
@@ -28,16 +31,20 @@ export class TrackPublicationRunner implements ProcessRunner {
 
     private readonly replaceManual: boolean;
 
+    private readonly fileManagerByBus: boolean;
+
     public constructor(
         config: ConfigService,
         private readonly prisma: PrismaService,
         private readonly files: FileManagerClient,
         private readonly ledger: CaptioningLedger,
-        private readonly outbox: EventOutbox,
+        private readonly tracks: TrackLedger,
+        private readonly fileManager: FileManagerOrders,
     ) {
         this.keySuffix = config.getOrThrow<string>("CAPTION_KEY_SUFFIX");
         this.labelSuffix = config.getOrThrow<string>("CAPTION_LABEL_SUFFIX");
         this.replaceManual = config.getOrThrow<boolean>("REPLACE_MANUAL_CAPTIONS");
+        this.fileManagerByBus = config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus";
     }
 
     /**
@@ -57,7 +64,16 @@ export class TrackPublicationRunner implements ProcessRunner {
         if (!track || track.status !== TrackStatus.READY || !track.content) return { id: process.id, result: "succeeded", reason: "nothing to store" };
 
         const key = TrackNaming.key(language, this.keySuffix);
-        let kept = false;
+
+        if (this.fileManagerByBus) {
+            const caption = { key, label: TrackNaming.label(language, this.labelSuffix), language, content: track.content };
+
+            await runTransaction(async () => await this.fileManager.storeCaption(captioningUuid, captioning.fileUuid, caption, this.replaceManual));
+
+            return { id: process.id, result: "succeeded", reason: `${key} sent to the file manager` };
+        }
+
+        let kept: boolean;
 
         try {
             const existing = await this.files.attachment(captioning.fileUuid, "caption", key);
@@ -85,20 +101,7 @@ export class TrackPublicationRunner implements ProcessRunner {
             return { id: process.id, result: "skipped", reason: verdict.code };
         }
 
-        await runTransaction(async () => {
-            const { count } = await activeClient().track.updateMany({
-                where: { captioningUuid, language, status: TrackStatus.READY },
-                data: { status: kept ? TrackStatus.KEPT : TrackStatus.STORED, content: null, key, storedAt: new Date() },
-            });
-
-            if (count === 0) return;
-
-            await this.outbox.record([{
-                name: "caption_published",
-                body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: captioning.fileUuid }, track: { language, kind: track.kind, key, status: kept ? "kept" : "stored" } },
-            }]);
-            await this.ledger.closeIfDone(captioningUuid);
-        });
+        await this.tracks.published(captioning, language, key, kept);
 
         return { id: process.id, result: "succeeded", reason: kept ? `${key} kept: it was put there by a person` : `${key} stored` };
     }

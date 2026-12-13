@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { activeClient } from "../../database/transaction-context";
+import { MessageSigner } from "./security/message-signer";
 import type { ServiceEvent } from "../../types/events/event.types";
 
 /**
@@ -20,7 +21,10 @@ import type { ServiceEvent } from "../../types/events/event.types";
 export class EventOutbox {
     private readonly logger = new Logger(EventOutbox.name);
 
-    public constructor(private readonly config: ConfigService) {}
+    public constructor(
+        private readonly config: ConfigService,
+        private readonly signer: MessageSigner,
+    ) {}
 
     /**
      * Records facts.
@@ -54,7 +58,7 @@ export class EventOutbox {
                     timestamp: firedAt.getTime(),
                     deliveryMode: 2,
                     contentType: "application/json",
-                    headers: { type, content_type: "application/json" },
+                    headers: { type, content_type: "application/json", ...this.signer.headersFor({ type, messageId: uuid, payload }) },
                 },
                 payloadJson: payload as Prisma.InputJsonValue,
             };

@@ -6,14 +6,16 @@ import { activeClient, runTransaction } from "../../database/transaction-context
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { CaptioningLedger } from "./captioning-ledger";
 import { QUEUE_PRIORITY } from "./captionings.service";
+import { TrackLedger } from "./track-ledger";
 import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbound.types";
 
 /**
- * Takes what transcription and translation tell about the requests of a
- * captioning, whether it arrives as events on the bus or is read from their API
+ * Takes what the file manager, transcription and translation tell about the
+ * requests of a captioning, whether it arrives as events on the bus or is read from their API
  * by a poll. It never calls the network: it keeps the parts of each result,
  * moves tracks and captionings, and queues the jobs that do the rest. Every
- * message is matched by the `request.uuid` the captioning sent; a message of a
+ * message is matched by the `request.uuid` the captioning sent (by
+ * `request.reference` for the answers of the file manager); a message of a
  * request the captioning no longer waits for is ignored, so they may arrive in
  * any order and more than once.
  */
@@ -21,13 +23,106 @@ import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbo
 export class InboundService {
     private readonly grantRenewals: number;
 
+    private readonly namespace: string;
+
     public constructor(
         config: ConfigService,
         private readonly prisma: PrismaService,
         private readonly ledger: CaptioningLedger,
         private readonly queue: ProcessQueueService,
+        private readonly tracks: TrackLedger,
     ) {
         this.grantRenewals = config.getOrThrow<number>("MEDIA_GRANT_RENEWALS");
+        this.namespace = config.getOrThrow<string>("EVENT_NAMESPACE");
+    }
+
+    /**
+     * The file manager gave the read grant a captioning asked for: the start
+     * job is queued again with it, and sends the transcription.
+     *
+     * @param captioningUuid - The captioning, from `request.reference`.
+     * @param grant - The address of the grant and the rendition it reads.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async grantIssued(captioningUuid: string, grant: { url: string; rendition: string }): Promise<boolean> {
+        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, status: CaptioningStatus.WAITING } });
+
+        if (!captioning) return false;
+
+        await this.queue.enqueue(ProcessType.CAPTIONING_START, { captioningUuid, grant }, { priority: QUEUE_PRIORITY[captioning.priority] });
+
+        return true;
+    }
+
+    /**
+     * The file manager refused the read grant. A file whose content has not
+     * arrived yet is asked for again a minute later, up to
+     * `MEDIA_GRANT_RENEWALS` times; anything else fails the captioning.
+     *
+     * @param captioningUuid - The captioning, from `request.reference`.
+     * @param failure - Why.
+     */
+    public async grantRefused(captioningUuid: string, failure: ReceivedFailure): Promise<void> {
+        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, status: CaptioningStatus.WAITING } });
+
+        if (!captioning) return;
+
+        if (failure.retryable && captioning.grantRenewals < this.grantRenewals) {
+            await runTransaction(async () => {
+                await activeClient().captioning.update({ where: { uuid: captioningUuid }, data: { grantRenewals: { increment: 1 } } });
+                await this.queue.enqueue(ProcessType.CAPTIONING_START, { captioningUuid }, { priority: QUEUE_PRIORITY[captioning.priority], availableAt: new Date(Date.now() + 60_000) });
+            });
+
+            return;
+        }
+
+        const code = failure.reason_code === "no_audio" ? "no_audio" : `file_manager_${failure.reason_code}`.slice(0, 60);
+
+        await this.ledger.fail(captioningUuid, { reason_code: code, message: failure.message, retryable: failure.retryable });
+    }
+
+    /**
+     * The file manager stored a caption this service asked for, or kept the one
+     * a person had put there.
+     *
+     * @param requester - The namespace that asked; answers to others are ignored.
+     * @param reference - The `request.reference` of the order: `<captioning>:<language>`.
+     * @param key - The key of the attachment.
+     * @param kept - Whether the caption of a person was kept.
+     * @returns Whether a track was waiting for it.
+     */
+    public async captionStored(requester: string | undefined, reference: string | null | undefined, key: string, kept: boolean): Promise<boolean> {
+        const track = this.trackOf(requester, reference);
+
+        if (!track) return false;
+
+        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: track.captioningUuid, status: { in: [CaptioningStatus.TRANSCRIBING, CaptioningStatus.TRANSLATING] } } });
+
+        return captioning ? await this.tracks.published(captioning, track.language, key, kept) : false;
+    }
+
+    /**
+     * The file manager refused to store a caption for another reason than a
+     * caption of a person being there: the captioning fails.
+     *
+     * @param requester - The namespace that asked.
+     * @param reference - The `request.reference` of the order.
+     * @param failure - Why.
+     */
+    public async captionRefused(requester: string, reference: string | null | undefined, failure: ReceivedFailure): Promise<void> {
+        const track = this.trackOf(requester, reference);
+
+        if (!track) return;
+
+        await this.ledger.fail(track.captioningUuid, { reason_code: `file_manager_${failure.reason_code}`.slice(0, 60), message: failure.message, retryable: failure.retryable });
+    }
+
+    private trackOf(requester: string | undefined, reference: string | null | undefined): { captioningUuid: string; language: string } | null {
+        if (requester !== this.namespace || !reference) return null;
+
+        const [captioningUuid, language] = reference.split(":");
+
+        return captioningUuid && language ? { captioningUuid, language } : null;
     }
 
     /**

@@ -14,7 +14,7 @@ service.
 |---|---|
 | Starting | On its own when the file manager publishes `file_available` (`AUTO_CAPTION`), with the order `caption_file`, or with `POST /v1/captionings` |
 | Languages | `DEFAULT_TARGET_LANGUAGES` for every file, or those asked for; the language of the speech gets the original track |
-| Reaching the others | `SERVICES_TRANSPORT`: orders and events on the bus (`bus`), their API with polling (`api`), or orders with the API as a fallback (`both`); the file manager always through its API |
+| Reaching the others | `SERVICES_TRANSPORT`: orders and events on the bus (`bus`), their API with polling (`api`), or orders with the API as a fallback (`both`); the file manager by orders on the bus or through its API (`FILE_MANAGER_TRANSPORT`) |
 | Tracks | `<language>-auto` captions, labelled in their own language (`Español (auto)`), stored only if absent or generated and unchanged; a caption put there by a person is kept |
 | Not falling over | Every step is a job on a PostgreSQL queue; at most `TRANSCRIPTION_MAX_IN_FLIGHT` and `TRANSLATION_MAX_IN_FLIGHT` captionings are sent at once; a read grant that stopped working is renewed |
 | Following | `GET /v1/captionings/{uuid}`: status, tracks, history and the `request.uuid` sent to transcription and translation, to follow it there |
@@ -25,7 +25,7 @@ Version **1.0.0**. Licence: [Apache-2.0](LICENSE).
 
 | Service | What the captioning needs from it | How |
 |---|---|---|
-| File manager | `file_available` and `file_deleted`; `GET /v1/files/{uuid}`, `POST /v1/files/{uuid}/grants`, `GET` and `PUT /v1/files/{uuid}/attachments/caption/{key}` | Its events on the bus; its API with a key with `files:read`, `grants:create` and `attachments:write` |
+| File manager | `file_available` and `file_deleted`; a read grant of the audio and the storage of each caption | Its events on the bus. With `FILE_MANAGER_TRANSPORT=bus` (default), the orders `issue_read_grant` and `store_attachment` and their answers `read_grant_issued`, `read_grant_refused`, `attachment_stored`, `attachment_refused`, with no API and no key; with `api`, `GET /v1/files/{uuid}`, `POST /v1/files/{uuid}/grants`, `GET` and `PUT /v1/files/{uuid}/attachments/caption/{key}` with a key with `files:read`, `grants:create` and `attachments:write` |
 | Transcription | `transcribe_media`, `cancel_transcription`; `language_detected`, `transcription_completed`, `transcription_failed` | Orders and events, or `POST`/`GET /v1/transcriptions` with `transcriptions:read` and `transcriptions:write` |
 | Translation | `translate_content`, `cancel_translation`; `translation_completed`, `translation_failed`, `translation_request_completed` | Orders and events, or `POST`/`GET /v1/translations` with `translations:read` and `translations:write` |
 
@@ -36,11 +36,13 @@ Version **1.0.0**. Licence: [Apache-2.0](LICENSE).
 ```text
 file manager ──file_available──► subscriber ──► captioning waiting + CAPTIONING_START
 worker ──CAPTIONING_START──► file manager: read grant of the lightest rendition with audio
-       ──transcribe_media──► transcription
+       (bus: issue_read_grant ──► read_grant_issued ──► subscriber ──► CAPTIONING_START again)
+       ──transcribe_media──► transcription (the address sealed for it when its key is known)
 transcription ──transcription_completed (parts)──► subscriber ──► TRANSCRIPT_READY
 worker ──TRANSCRIPT_READY──► original track; translate_content ──► translation
 translation ──translation_completed (per language, parts)──► subscriber ──► TRANSLATION_READY
 worker ──TRACK_PUBLICATION (per track)──► file manager: PUT caption, with a condition
+       (bus: store_attachment ──► attachment_stored or attachment_refused ──► subscriber)
        the last track closes the captioning ──► captioning_completed
 ```
 
@@ -106,7 +108,8 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `MAX_TARGETS` | `20` | Most target languages in one captioning |
 | `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `21600`, `2` | Life of the read grant, and how many times it is renewed |
 | `SERVICES_TRANSPORT` | `bus` | `bus`, `api` or `both` |
-| `FILE_MANAGER_URL`, `FILE_MANAGER_KEY_FILE` | | The API of the file manager and its key |
+| `FILE_MANAGER_TRANSPORT` | `bus` | `bus`: orders to the file manager on the bus; `api`: its API |
+| `FILE_MANAGER_URL`, `FILE_MANAGER_KEY_FILE` | | The API of the file manager and its key, only for `FILE_MANAGER_TRANSPORT=api` |
 | `TRANSCRIPTION_URL`, `TRANSCRIPTION_KEY_FILE`, `TRANSLATION_URL`, `TRANSLATION_KEY_FILE` | | Their APIs and keys, for `api` and `both` |
 | `FILE_MANAGER_EVENT_NAMESPACE`, `TRANSCRIPTION_EVENT_NAMESPACE`, `TRANSLATION_EVENT_NAMESPACE` | `file-manager`, `transcription`, `translation` | Their namespaces on the bus |
 | `POLL_INTERVAL_MS`, `POLL_FALLBACK_MS` | `15000`, `600000` | Polling with `api`, and the wait before polling with `both` |
@@ -114,6 +117,8 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `TRANSCRIPTION_MAX_IN_FLIGHT`, `TRANSLATION_MAX_IN_FLIGHT` | `8`, `8` | Captionings sent at once to each |
 | `EVENTS_ENABLED`, `EVENT_NAMESPACE`, `EVENT_MAX_BYTES` | `true`, `captioning`, 1 MiB | Its events |
 | `RABBITMQ_URL`, `EVENT_EXCHANGE`, `ORDER_QUEUE` | , `events`, `captioning.inbox` | The bus |
+| `EVENT_SIGNING_KEY_FILE`, `EVENT_SIGNATURE_CHECK`, `EVENT_TRUSTED_KEYS_FILE` | none, `off`, none | Sign the messages of the service and check those it takes ([Securing the messages](#securing-the-messages)) |
+| `EVENT_ENCRYPTION_KEY_FILE`, `EVENT_ENCRYPTION_CHECK`, `EVENT_RECIPIENT_KEYS_FILE` | none, `off`, none | Open the fields sealed for this service, and seal sensitive fields for their receivers |
 | `WORKER_*`, `RETENTION_*` | | The worker, and how long each record is kept |
 
 ## Access
@@ -138,6 +143,26 @@ made with `node dist/main.keys.js` or a JWT of a trusted issuer.
 | `captioning_failed` | The captioning cannot be completed, with a stable `reason_code` |
 | `captioning_canceled` | It was canceled, by request or because its file was deleted |
 | `notification_generated` | A background job ended in FAILED |
+
+### Securing the messages
+
+Every layer is optional and off by default; each one is turned on by itself.
+
+| Layer | How | Off |
+|---|---|---|
+| TLS to the broker | `RABBITMQ_URL=amqps://…`; `NODE_EXTRA_CA_CERTS` for a private certificate authority | `amqp://` |
+| Sign what the service publishes | `EVENT_SIGNING_KEY_FILE`: an Ed25519 private key in PEM; the signature travels in the headers `x-signature-key` and `x-signature` | leave it empty |
+| Check what the service takes | `EVENT_SIGNATURE_CHECK=verify` rejects wrong signatures and unknown keys and takes unsigned messages; `require` also rejects unsigned ones. `EVENT_TRUSTED_KEYS_FILE` lists the trusted public keys, each optionally limited to some message types | `off` |
+| Seal sensitive fields | `EVENT_RECIPIENT_KEYS_FILE` lists the X25519 public key of each receiver by namespace; a sensitive field is sealed for its receiver when its key is there | leave it empty |
+| Open sealed fields | `EVENT_ENCRYPTION_KEY_FILE`: one or more X25519 private keys in PEM. `EVENT_ENCRYPTION_CHECK=require` rejects a message whose expected sealed fields came in clear | `off` |
+
+Sensitive fields: `grant.url` of `read_grant_issued`, sealed by the file manager for this service, and `media.url` of `transcribe_media`, sealed by this service for transcription when `EVENT_RECIPIENT_KEYS_FILE` has its key. Every service bound to `read_grant_issued` sees the event, which is why the address goes sealed.
+
+`node dist/main.keys.js --event-keys --namespace <EVENT_NAMESPACE>` prints both private keys
+and the entries the other services add to their files. Keys are named by their fingerprint,
+so a key is rotated by listing the new one next to the old one and restarting. A rejected
+message is acknowledged and logged, never retried. On RabbitMQ, give every service its own
+user, with write permission on the exchange and read permission only on its own queues.
 
 ## Development
 

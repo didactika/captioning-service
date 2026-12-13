@@ -46,4 +46,6 @@ export type ServiceEvent =
     | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url: string; content_type?: string }; options: { languages: string[] } } }
     | { name: "cancel_transcription"; namespace: string; body: { request: { uuid: string } } }
     | { name: "translate_content"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; source_language: string; target_languages: string[]; content: { type: "segments"; items: SegmentBody[] } } }
-    | { name: "cancel_translation"; namespace: string; body: { request: { uuid: string } } };
+    | { name: "cancel_translation"; namespace: string; body: { request: { uuid: string } } }
+    | { name: "issue_read_grant"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; rendition: string; expires_in_seconds: number } }
+    | { name: "store_attachment"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; attachment: { kind: string; key: string; label: string; language: string; origin: "generated"; media_type: string; content: string }; replace: "always" | "generated_only" } };

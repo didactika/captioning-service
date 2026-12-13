@@ -5,6 +5,7 @@ import { BrokerEnvironmentSchema } from "./broker.schema";
 import { CaptioningEnvironmentSchema } from "./captioning.schema";
 import { DatabaseEnvironmentSchema } from "./database.schema";
 import { EventsEnvironmentSchema } from "./events.schema";
+import { MessageSecurityEnvironmentSchema } from "./message-security.schema";
 import { ServiceEnvironmentSchema } from "./service.schema";
 import { DependenciesEnvironmentSchema, NamespacesEnvironmentSchema } from "./services.schema";
 import { SubscriberEnvironmentSchema } from "./subscriber.schema";
@@ -20,10 +21,10 @@ const BASE: readonly EnvironmentSection[] = [ServiceEnvironmentSchema, DatabaseE
  * broker, and only the worker talks to the other services.
  */
 const SECTIONS: Record<RuntimeName, readonly EnvironmentSection[]> = {
-    api: [...BASE, ApiEnvironmentSchema, AuthEnvironmentSchema, EventsEnvironmentSchema, CaptioningEnvironmentSchema],
-    worker: [...BASE, EventsEnvironmentSchema, WorkerEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema, DependenciesEnvironmentSchema],
+    api: [...BASE, ApiEnvironmentSchema, AuthEnvironmentSchema, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, CaptioningEnvironmentSchema],
+    worker: [...BASE, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, WorkerEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema, DependenciesEnvironmentSchema],
     publisher: [...BASE, EventsEnvironmentSchema, BrokerEnvironmentSchema],
-    subscriber: [...BASE, EventsEnvironmentSchema, BrokerEnvironmentSchema, SubscriberEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema],
+    subscriber: [...BASE, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, BrokerEnvironmentSchema, SubscriberEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema],
     keys: [ServiceEnvironmentSchema],
 };
 
@@ -33,6 +34,7 @@ const EVERY_SECTION: readonly EnvironmentSection[] = [
     ApiEnvironmentSchema,
     AuthEnvironmentSchema,
     EventsEnvironmentSchema,
+    MessageSecurityEnvironmentSchema,
     WorkerEnvironmentSchema,
     CaptioningEnvironmentSchema,
     NamespacesEnvironmentSchema,

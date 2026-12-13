@@ -49,7 +49,8 @@ describe("the environment", () => {
         expect(EnvironmentValidator.validate("publisher", { DATABASE_URL: base.DATABASE_URL, RABBITMQ_URL: "amqps://u:p@broker.example.org/vhost" })).toMatchObject({ EVENT_EXCHANGE: "events" });
         expect(() => EnvironmentValidator.validate("publisher", { DATABASE_URL: base.DATABASE_URL })).toThrow("RABBITMQ_URL");
         expect(EnvironmentValidator.validate("worker", { DATABASE_URL: base.DATABASE_URL, FILE_MANAGER_URL: "https://files.example.org" })).toMatchObject({ WORKER_CONCURRENCY: 8, SERVICES_TRANSPORT: "bus" });
-        expect(() => EnvironmentValidator.validate("worker", { DATABASE_URL: base.DATABASE_URL })).toThrow("FILE_MANAGER_URL");
+        expect(EnvironmentValidator.validate("worker", { DATABASE_URL: base.DATABASE_URL })).toMatchObject({ FILE_MANAGER_TRANSPORT: "bus" });
+        expect(() => EnvironmentValidator.validate("worker", { DATABASE_URL: base.DATABASE_URL, FILE_MANAGER_TRANSPORT: "api" })).toThrow("FILE_MANAGER_URL");
         expect(EnvironmentValidator.validate("keys", {})).toMatchObject({ SERVICE_NAME: "captioning-service" });
     });
 });

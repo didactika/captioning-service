@@ -18,6 +18,8 @@ export interface CaptioningJobDetails extends ProcessDetailsBase {
     captioningUuid: string;
     /** The failure code the captioning gets if the job runs out of attempts. */
     failureCode?: string;
+    /** The read grant the file manager gave by the bus, when it came that way. */
+    grant?: { url: string; rendition: string };
 }
 
 /** A job about one track of a captioning. */

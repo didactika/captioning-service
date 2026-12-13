@@ -83,7 +83,7 @@ describe("the AsyncAPI contract", () => {
 
     it("describes every message it sends, as it sends it", async () => {
         const file = "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e";
-        const handlers = new OrderSubscriberService(app.get(ConfigService), null as never, app.get(CaptioningsService), app.get(InboundService)).handlers("captioning");
+        const handlers = new OrderSubscriberService(app.get(ConfigService), null as never, null as never, app.get(CaptioningsService), app.get(InboundService)).handlers("captioning");
         const deliver = async (type: string, payload: Json) => await handlers.find((one) => one.type === type)!.handler({ messageId: randomUUID(), type, payload: { uuid: randomUUID(), fired_at: new Date().toISOString(), ...payload } } as EventMessage, {} as never);
         const outbox = async (): Promise<{ name: string; payload: Json }[]> => (await app.get(PrismaService).resilientMqOutboxEvent.findMany({ orderBy: { createdAt: "asc" } })).map((row) => ({ name: (row.type ?? "").split(".").pop()!, payload: row.payloadJson as Json }));
         const segments = [{ start_ms: 0, end_ms: 900, text: "Hola." }];

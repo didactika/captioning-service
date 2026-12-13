@@ -5,6 +5,7 @@ import { TranscriptionClient } from "../clients/transcription.client";
 import { TranslationClient } from "../clients/translation.client";
 import { QUEUE_PRIORITY } from "../captionings/captionings.service";
 import { EventOutbox } from "../events/event-outbox";
+import { FieldSealer } from "../events/security/field-sealer";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import type { Order } from "../../types/work/dispatcher.types";
 
@@ -12,7 +13,8 @@ import type { Order } from "../../types/work/dispatcher.types";
  * Sends work to transcription and translation the way `SERVICES_TRANSPORT`
  * says: `bus` writes the order to the outbox, `api` calls their API and
  * queues a poll, `both` writes the order and queues a poll after
- * `POLL_FALLBACK_MS`, in case no event arrives.
+ * `POLL_FALLBACK_MS`, in case no event arrives. On the bus, the address of
+ * the medium is sealed for transcription when its key is known.
  */
 @Injectable()
 export class Dispatcher {
@@ -30,6 +32,7 @@ export class Dispatcher {
         private readonly queue: ProcessQueueService,
         private readonly transcription: TranscriptionClient,
         private readonly translation: TranslationClient,
+        private readonly sealer: FieldSealer,
     ) {
         this.transport = config.getOrThrow<"bus" | "api" | "both">("SERVICES_TRANSPORT");
         this.namespaces = { transcription: config.getOrThrow<string>("TRANSCRIPTION_EVENT_NAMESPACE"), translation: config.getOrThrow<string>("TRANSLATION_EVENT_NAMESPACE") };
@@ -61,8 +64,11 @@ export class Dispatcher {
     public async record(order: Omit<Order, "namespace">, captioningUuid: string, priority: string): Promise<void> {
         if (this.transport !== "api") {
             const namespace = order.name === "transcribe_media" ? this.namespaces.transcription : this.namespaces.translation;
+            const sealed = "media" in order.body
+                ? { ...order, body: { ...order.body, media: { ...order.body.media, url: this.sealer.seal(order.body.media.url, namespace, `${namespace}.transcribe_media`, "media.url") } } }
+                : order;
 
-            await this.outbox.record([{ ...order, namespace } as Order]);
+            await this.outbox.record([{ ...sealed, namespace } as Order]);
         }
 
         if (this.transport === "bus") return;

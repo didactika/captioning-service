@@ -7,6 +7,8 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
 import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { EventStores } from "../../src/modules/events/event-stores";
+import { MessageGuard } from "../../src/modules/events/security/message-guard";
+import { MessageKeys } from "../../src/modules/events/security/message-keys";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
 import { createTestApplication, resetDatabase } from "../support/test-application";
 
@@ -56,7 +58,7 @@ describe("the messages from the bus", () => {
             RESILIENTMQ_METRICS_ENABLED: false,
         });
 
-        subscriber = new OrderSubscriberService(config, new EventStores(config, app.get(PrismaService)), app.get(CaptioningsService), app.get(InboundService));
+        subscriber = new OrderSubscriberService(config, new EventStores(config, app.get(PrismaService)), new MessageGuard(config, new MessageKeys(config)), app.get(CaptioningsService), app.get(InboundService));
         await subscriber.start();
         connection = await connect(BROKER);
         channel = await connection.createChannel();
