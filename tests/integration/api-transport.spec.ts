@@ -47,7 +47,7 @@ describe("captionings, with the other services reached through their API", () =>
         expect(posted).toEqual([`fm /v1/files/${FILE}/grants`, "tr /v1/transcriptions", "tl /v1/translations"]);
         expect(services.attachments.get(FakeServices.attachmentKey(FILE, "en-auto"))!.content).toContain("en: Hola a todos.");
         expect((await outboxEvents(app)).map((event) => event.name).filter((name) => ["transcribe_media", "translate_content"].includes(name))).toEqual([]);
-        expect(await app.get(PrismaService).webserviceLog.count({ where: { webserviceName: "transcription.get" } })).toBeGreaterThan(0);
+        expect(await app.get(PrismaService).serviceCall.count({ where: { service: "transcription", operation: "get" } })).toBeGreaterThan(0);
     });
 
     it("fails the captioning when the transcription service refuses it", async () => {

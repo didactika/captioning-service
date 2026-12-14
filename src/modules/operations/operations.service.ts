@@ -43,20 +43,20 @@ export class OperationsService {
     /**
      * The figures of the last hour.
      *
-     * @returns Messaging, queue and outbound calls.
+     * @returns Messaging, queue and calls to the other services.
      */
     public async metrics(): Promise<Record<string, unknown>> {
         const since = new Date(Date.now() - WINDOW_SECONDS * 1000);
         const [metricRows, queue, calls] = await Promise.all([
             this.prisma.resilientMqMetricEvent.groupBy({ by: ["name"], where: { timestamp: { gte: since } }, _count: { _all: true } }),
             this.queue(),
-            // Grouped in SQL because the target is the prefix of the call name and Prisma cannot group by part of a column.
-            this.prisma.$queryRaw<{ target: string; total: bigint; failed: bigint; average_ms: number | null }[]>(Prisma.sql`
-                SELECT split_part("webservice_name", '.', 1) AS "target",
+            // Grouped in SQL because Prisma cannot average a number inside the JSON details of a call.
+            this.prisma.$queryRaw<{ service: string; total: bigint; failed: bigint; average_ms: number | null }[]>(Prisma.sql`
+                SELECT "service",
                        count(*) AS "total",
                        count(*) FILTER (WHERE "status" = 'failed') AS "failed",
                        avg(("details"->>'durationMs')::numeric)::float AS "average_ms"
-                FROM "operations"."webservice_log"
+                FROM "operations"."service_call"
                 WHERE "created_at" >= ${since}
                 GROUP BY 1
                 ORDER BY 1`),
@@ -77,7 +77,7 @@ export class OperationsService {
                 processing: queue.types.reduce((sum, one) => sum + Number(one.processing), 0),
                 failed: queue.types.reduce((sum, one) => sum + Number(one.failed), 0),
             },
-            outbound_calls: calls.map((row) => ({ target: row.target, total: Number(row.total), failed: Number(row.failed), average_ms: Math.round(row.average_ms ?? 0) })),
+            service_calls: calls.map((row) => ({ service: row.service, total: Number(row.total), failed: Number(row.failed), average_ms: Math.round(row.average_ms ?? 0) })),
         };
     }
 
@@ -95,10 +95,10 @@ export class OperationsService {
         for (const [name, value] of Object.entries(messaging)) if (name !== "window_seconds") lines.push(`service_messages_${name}_last_hour ${value}`);
         for (const [name, value] of Object.entries(queue)) lines.push(`service_queue_${name} ${value}`);
 
-        for (const call of metrics.outbound_calls as { target: string; total: number; failed: number; average_ms: number }[]) {
-            lines.push(`service_outbound_calls_last_hour{target="${call.target}"} ${call.total}`);
-            lines.push(`service_outbound_calls_failed_last_hour{target="${call.target}"} ${call.failed}`);
-            lines.push(`service_outbound_call_average_ms{target="${call.target}"} ${call.average_ms}`);
+        for (const call of metrics.service_calls as { service: string; total: number; failed: number; average_ms: number }[]) {
+            lines.push(`service_calls_last_hour{service="${call.service}"} ${call.total}`);
+            lines.push(`service_calls_failed_last_hour{service="${call.service}"} ${call.failed}`);
+            lines.push(`service_call_average_ms{service="${call.service}"} ${call.average_ms}`);
         }
 
         return `${lines.join("\n")}\n`;

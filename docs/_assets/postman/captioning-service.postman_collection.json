@@ -1582,7 +1582,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"messaging\": {\n    \"window_seconds\": 3600,\n    \"published\": 120,\n    \"consumed\": 40,\n    \"retried\": 0,\n    \"dead_lettered\": 0,\n    \"reconnections\": 0\n  },\n  \"queue\": {\n    \"pending\": 18,\n    \"processing\": 6,\n    \"failed\": 0\n  },\n  \"outbound_calls\": [\n    {\n      \"target\": \"file-manager\",\n      \"total\": 64,\n      \"failed\": 2,\n      \"average_ms\": 120\n    }\n  ]\n}"
+              "body": "{\n  \"messaging\": {\n    \"window_seconds\": 3600,\n    \"published\": 120,\n    \"consumed\": 40,\n    \"retried\": 0,\n    \"dead_lettered\": 0,\n    \"reconnections\": 0\n  },\n  \"queue\": {\n    \"pending\": 18,\n    \"processing\": 6,\n    \"failed\": 0\n  },\n  \"service_calls\": [\n    {\n      \"service\": \"file-manager\",\n      \"total\": 64,\n      \"failed\": 2,\n      \"average_ms\": 120\n    }\n  ]\n}"
             },
             {
               "name": "200 prometheus",
@@ -1611,7 +1611,7 @@
                   "value": "text/plain"
                 }
               ],
-              "body": "service_queue_pending 18\nservice_outbound_calls_last_hour{target=\"file-manager\"} 64\n"
+              "body": "service_queue_pending 18\nservice_calls_last_hour{service=\"file-manager\"} 64\n"
             },
             {
               "name": "401 unauthorized",

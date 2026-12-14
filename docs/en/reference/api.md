@@ -149,7 +149,7 @@ Each track:
 
 ### `GET /v1/operations/metrics`
 
-`200` with the figures of the last hour: `messaging` (`window_seconds`, `published`, `consumed`, `retried`, `dead_lettered`, `reconnections`), `queue` (`pending`, `processing`, `failed`) and `outbound_calls` (per `target`: `total`, `failed`, `average_ms`). With `Accept: text/plain`, the same in the text format of Prometheus.
+`200` with the figures of the last hour: `messaging` (`window_seconds`, `published`, `consumed`, `retried`, `dead_lettered`, `reconnections`), `queue` (`pending`, `processing`, `failed`) and `service_calls` (per `service`: `total`, `failed`, `average_ms`). With `Accept: text/plain`, the same in the text format of Prometheus.
 
 ## Health
 

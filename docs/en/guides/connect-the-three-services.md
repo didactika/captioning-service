@@ -21,7 +21,7 @@ Needed for automatic captioning and for every transport that uses orders.
 
 1. Use the broker the other three services use, and the same exchange: `EVENT_EXCHANGE` (`events` by default) must be equal in the four services. It is a topic exchange.
 2. Point `RABBITMQ_URL` of the `subscriber` and the `publisher` at it, with a user of its own for the captioning service. Use `amqps://`.
-3. Give that user the permissions of [Security](page:concepts/security): its own queues (`captioning.inbox`, `.retry`, `.dead`), publishing its events and the orders it sends, and binding to the events it takes.
+3. Give that user the permissions of [Security](page:concepts/security): its own queues (`ORDER_QUEUE`, `ORDER_RETRY_QUEUE` and `ORDER_DEAD_LETTER_QUEUE`; by default `captioning.inbox`, `captioning.inbox.retry` and `captioning.inbox.dead`), publishing its events and the orders it sends, and binding to the events it takes.
 4. Set the namespaces to the `EVENT_NAMESPACE` of each service:
 
    ```bash

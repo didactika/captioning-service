@@ -65,8 +65,8 @@ The figures cover the last hour:
 {
   "messaging": { "window_seconds": 3600, "published": 120, "consumed": 40, "retried": 0, "dead_lettered": 0, "reconnections": 0 },
   "queue": { "pending": 18, "processing": 6, "failed": 0 },
-  "outbound_calls": [
-    { "target": "file-manager", "total": 64, "failed": 2, "average_ms": 120 }
+  "service_calls": [
+    { "service": "file-manager", "total": 64, "failed": 2, "average_ms": 120 }
   ]
 }
 ```
@@ -75,13 +75,13 @@ The figures cover the last hour:
 |---|---|---|
 | `messaging` | `published` | Messages the publisher sent: events and orders |
 | | `consumed` | Messages the subscriber took |
-| | `retried`, `dead_lettered` | Messages sent to `.retry`, and to `.dead` after `ORDER_MAX_ATTEMPTS` |
+| | `retried`, `dead_lettered` | Messages sent to `ORDER_RETRY_QUEUE`, and to `ORDER_DEAD_LETTER_QUEUE` after `ORDER_MAX_ATTEMPTS` |
 | | `reconnections` | Times a connection to the broker was opened again |
 | `queue` | `pending`, `processing`, `failed` | Jobs of every type |
-| `outbound_calls` | `target` | `file-manager`, `transcription` or `translation` |
+| `service_calls` | `service` | `file-manager`, `transcription` or `translation` |
 | | `total`, `failed`, `average_ms` | Calls made to that service through its API, those that failed, and their average duration |
 
-The messaging figures are written by the publisher and the subscriber, when `RESILIENTMQ_METRICS_ENABLED` is `true` (the default). Calls to other services exist only for the transports that use their APIs; with the bus for everything, `outbound_calls` is empty.
+The messaging figures are written by the publisher and the subscriber, when `RESILIENTMQ_METRICS_ENABLED` is `true` (the default). Calls to other services exist only for the transports that use their APIs; with the bus for everything, `service_calls` is empty.
 
 With `Accept: text/plain`, the same figures in the text format of Prometheus:
 
@@ -94,9 +94,9 @@ service_messages_reconnections_last_hour 0
 service_queue_pending 18
 service_queue_processing 6
 service_queue_failed 0
-service_outbound_calls_last_hour{target="file-manager"} 64
-service_outbound_calls_failed_last_hour{target="file-manager"} 2
-service_outbound_call_average_ms{target="file-manager"} 120
+service_calls_last_hour{service=\"file-manager\"} 64
+service_calls_failed_last_hour{service="file-manager"} 2
+service_call_average_ms{service="file-manager"} 120
 ```
 
 The route needs a key with `operations:read`; a scraper must send it.
@@ -114,7 +114,7 @@ Every process writes to its standard output. `SERVICE_LOG_LEVEL` sets how much: 
 
 Every process that starts with a missing or wrong variable stops at once and logs `The <runtime> environment is not usable:` with every problem.
 
-The calls to other services are also logged in the database (`operations.webservice_log`), with their name, their path stripped of identifiers and query, their result and their duration, never their body.
+The calls to other services are also logged in the database (`operations.service_call`), with their name, their path stripped of identifiers and query, their result and their duration, never their body.
 
 ## Audit
 
@@ -129,7 +129,7 @@ The worker deletes what has passed its retention once every `RETENTION_INTERVAL_
 | Ended captionings, with their tracks and history | `captioning.captioning`, `captioning.track` | 30 days after they ended | `RETENTION_REQUEST_DAYS` |
 | Jobs completed, canceled or skipped | `operations.process_queue` | 7 days | `RETENTION_FINISHED_JOB_DAYS` |
 | Jobs failed | `operations.process_queue` | 30 days | `RETENTION_FAILED_JOB_DAYS` |
-| Calls to other services | `operations.webservice_log` | 30 days | `RETENTION_OUTBOUND_CALL_DAYS` |
+| Calls to other services | `operations.service_call` | 30 days | `RETENTION_SERVICE_CALL_DAYS` |
 | Audit lines | `operations.audit_log` | 365 days | `RETENTION_AUDIT_DAYS` |
 | Messages sent, and messages received and handled | `resilientmq.outbox_events`, `resilientmq.inbox_events` | 7 days | `RETENTION_MESSAGE_DAYS` |
 | Messaging metrics | `resilientmq.metric_events` | 30 days | `RETENTION_METRIC_DAYS` |
@@ -145,8 +145,8 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 | Captionings `failed` | `GET /v1/captionings?status=failed` | Read `failure.reason_code` of each |
 | `oldest_pending_seconds` of `CAPTIONING_START` | The queue | How long captionings wait for room under the transcription limit |
 | Captionings `waiting`, `transcribing` or `translating` for much longer than usual | The list by status | A message lost, a service that stopped answering on the bus, or a grant answer that was rejected |
-| `outbound_calls[].failed` | The metrics | Another service fails through its API |
-| `dead_lettered` | The metrics, and the queue `captioning.inbox.dead` | Messages that could not be stored after `ORDER_MAX_ATTEMPTS` |
+| `service_calls[].failed` | The metrics | Another service fails through its API |
+| `dead_lettered` | The metrics, and the queue `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default) | Messages that could not be stored after `ORDER_MAX_ATTEMPTS` |
 | `Rejected the message` | The log of the subscriber | A message failed the signature or sealing checks; its captioning may stay where it was |
 | The health of the API | `/health/ready` | The API reaches its database |
 
@@ -157,10 +157,10 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 | Captioning job failed | Any `notification_generated` |
 | Captionings failing | More `captioning_failed` than usual in an hour |
 | Work stuck | A captioning in progress older than the longest transcription you expect, plus `POLL_FALLBACK_MS` with `both` |
-| Dead messages | `service_messages_dead_lettered_last_hour` above zero, or messages in `captioning.inbox.dead` |
-| Another service failing | `service_outbound_calls_failed_last_hour` growing |
+| Dead messages | `service_messages_dead_lettered_last_hour` above zero, or messages in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default) |
+| Another service failing | `service_calls_failed_last_hour` growing |
 | API down | `/health/ready` not `200` |
 
 ## The dead queue
 
-A message that could not be stored after `ORDER_MAX_ATTEMPTS` attempts (5) lands in `captioning.inbox.dead`. It is usually a database that was down for longer than `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Once the cause is fixed, move the messages back to the exchange with their routing keys, for example with the shovel or the management interface of RabbitMQ; the inbox makes sure a message already handled does nothing twice.
+A message that could not be stored after `ORDER_MAX_ATTEMPTS` attempts (5) lands in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default). It is usually a database that was down for longer than `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Once the cause is fixed, move the messages back to the exchange with their routing keys, for example with the shovel or the management interface of RabbitMQ; the inbox makes sure a message already handled does nothing twice.

@@ -31,14 +31,14 @@ describe("the background work", () => {
         const kept = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091";
 
         await prisma.processQueue.create({ data: { type: ProcessType.CAPTIONING_START, status: ProcessStatus.COMPLETED, details: { captioningUuid: kept }, updatedAt: old } });
-        await prisma.webserviceLog.create({ data: { webserviceName: "file-manager.grant", status: "completed", createdAt: old } });
+        await prisma.serviceCall.create({ data: { service: "file-manager", operation: "grant", status: "completed", createdAt: old } });
         await prisma.captioning.create({ data: { uuid: CAPTIONING, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: old } });
         await prisma.captioning.create({ data: { uuid: kept, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: new Date() } });
-        await prisma.processQueue.createMany({ data: ["finished_job", "outbound_call", "captioning"].map((target) => ({ type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PENDING, details: { target } })) });
+        await prisma.processQueue.createMany({ data: ["finished_job", "service_call", "captioning"].map((target) => ({ type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PENDING, details: { target } })) });
 
         await drainQueue(app, [ProcessType.RETENTION_CLEANUP]);
 
-        expect(await prisma.webserviceLog.count()).toBe(0);
+        expect(await prisma.serviceCall.count()).toBe(0);
         expect(await prisma.processQueue.count({ where: { type: ProcessType.CAPTIONING_START } })).toBe(0);
         expect(await prisma.captioning.findMany({ select: { uuid: true } })).toEqual([{ uuid: kept }]);
     });

@@ -149,4 +149,4 @@ Véase [Subtitular cada medio nuevo](page:guides/caption-every-new-medium) para 
 
 Un mensaje rechazado o ignorado se confirma y nunca se reintenta; no se guarda nada de él. Si era una respuesta a este servicio, el subtitulado al que se refería se queda donde estaba: cancélelo y pídalo de nuevo cuando se haya corregido la causa.
 
-Los mensajes que no pudieron guardarse van a `captioning.inbox.retry` y, tras `ORDER_MAX_ATTEMPTS`, a `captioning.inbox.dead`; véase [Operación](page:guides/operations).
+Los mensajes que no pudieron guardarse van a `ORDER_RETRY_QUEUE` (`captioning.inbox.retry` por defecto) y, tras `ORDER_MAX_ATTEMPTS`, a `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto); véase [Operación](page:guides/operations).

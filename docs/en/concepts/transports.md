@@ -40,7 +40,7 @@ The worker calls `POST /v1/transcriptions` and `POST /v1/translations` with the 
 
 - Each poll is a call; results are read whole, in one answer.
 - A canceled or failed captioning queues a `REMOTE_CANCELLATION` job, which calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}` on the service working on it. A request that service no longer knows counts as canceled.
-- Calls are written to `operations.webservice_log`, so their count, failures and average time appear in the metrics.
+- Calls are written to `operations.service_call`, so their count, failures and average time appear in the metrics.
 
 Use it when there is no shared bus with those services, or when one of them does not take orders.
 

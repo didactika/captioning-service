@@ -149,7 +149,7 @@ Cada pista:
 
 ### `GET /v1/operations/metrics`
 
-`200` con las cifras de la última hora: `messaging` (`window_seconds`, `published`, `consumed`, `retried`, `dead_lettered`, `reconnections`), `queue` (`pending`, `processing`, `failed`) y `outbound_calls` (por `target`: `total`, `failed`, `average_ms`). Con `Accept: text/plain`, lo mismo en el formato de texto de Prometheus.
+`200` con las cifras de la última hora: `messaging` (`window_seconds`, `published`, `consumed`, `retried`, `dead_lettered`, `reconnections`), `queue` (`pending`, `processing`, `failed`) y `service_calls` (por `service`: `total`, `failed`, `average_ms`). Con `Accept: text/plain`, lo mismo en el formato de texto de Prometheus.
 
 ## Estado de salud
 

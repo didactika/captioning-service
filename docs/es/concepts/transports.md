@@ -40,7 +40,7 @@ El `worker` llama a `POST /v1/transcriptions` y a `POST /v1/translations` con lo
 
 - Cada consulta es una llamada; los resultados se leen completos, en una sola respuesta.
 - Un subtitulado cancelado o fallido pone en cola un trabajo `REMOTE_CANCELLATION`, que llama a `DELETE /v1/transcriptions/{uuid}` o a `DELETE /v1/translations/{uuid}` en el servicio que trabaja en él. Una solicitud que ese servicio ya no conoce cuenta como cancelada.
-- Las llamadas se escriben en `operations.webservice_log`, de modo que su número, sus fallos y su tiempo medio aparecen en las métricas.
+- Las llamadas se escriben en `operations.service_call`, de modo que su número, sus fallos y su tiempo medio aparecen en las métricas.
 
 Úselo cuando no haya un bus compartido con esos servicios, o cuando uno de ellos no acepte órdenes.
 

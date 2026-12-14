@@ -64,7 +64,7 @@ export async function createTestApplication(): Promise<NestFastifyApplication> {
 export async function resetDatabase(app: NestFastifyApplication): Promise<void> {
     const prisma = app.get(PrismaService);
 
-    await prisma.$executeRawUnsafe(`TRUNCATE "captioning"."captioning", "captioning"."track", "captioning"."result_part", "operations"."process_queue", "operations"."webservice_log", "operations"."audit_log", "operations"."deleted_record", "resilientmq"."outbox_events", "resilientmq"."inbox_events", "resilientmq"."metric_events" RESTART IDENTITY CASCADE`);
+    await prisma.$executeRawUnsafe(`TRUNCATE "captioning"."captioning", "captioning"."track", "captioning"."result_part", "operations"."process_queue", "operations"."service_call", "operations"."audit_log", "operations"."deleted_record", "resilientmq"."outbox_events", "resilientmq"."inbox_events", "resilientmq"."metric_events" RESTART IDENTITY CASCADE`);
 }
 
 /**

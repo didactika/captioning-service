@@ -135,10 +135,12 @@ El `worker` comprueba estas variables al arrancar, junto con los transportes y `
 | `PUBLISH_INTERVAL_MS` | `2000` | `publisher` | Número entero, al menos 100 | Con qué frecuencia lee el `publisher` la bandeja de salida. Un valor más bajo hace que los eventos y las órdenes salgan antes |
 | `PUBLISH_BATCH_SIZE` | `100` | `publisher` | De 1 a 10000 | Mensajes enviados como máximo en cada lectura |
 | `RESILIENTMQ_METRICS_ENABLED` | `true` | `subscriber`, `publisher` | `true`, `false` | Registrar las métricas de mensajería que muestra `GET /v1/operations/metrics` |
-| `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | La cola de la que el `subscriber` lee sus órdenes y los eventos de los otros servicios. `<ORDER_QUEUE>.retry` y `<ORDER_QUEUE>.dead` se crean con ella |
+| `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | La cola de la que el `subscriber` lee sus órdenes y los eventos de los otros servicios |
+| `ORDER_RETRY_QUEUE` | `<ORDER_QUEUE>.retry` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | Cola en la que espera `ORDER_RETRY_DELAY_MS` un mensaje que no se pudo guardar antes de volver a intentarse |
+| `ORDER_DEAD_LETTER_QUEUE` | `<ORDER_QUEUE>.dead` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | Cola de los mensajes que agotaron sus intentos. Puede ser una sola cola compartida con otros servicios |
 | `ORDER_PREFETCH` | `16` | `subscriber` | De 1 a 1000 | Mensajes que tiene a la vez el `subscriber` |
-| `ORDER_MAX_ATTEMPTS` | `5` | `subscriber` | De 1 a 100 | Intentos de guardar un mensaje antes de que vaya a `<ORDER_QUEUE>.dead` |
-| `ORDER_RETRY_DELAY_MS` | `10000` | `subscriber` | Número entero, al menos 100 | Cuánto espera en `<ORDER_QUEUE>.retry` un mensaje que no pudo guardarse |
+| `ORDER_MAX_ATTEMPTS` | `5` | `subscriber` | De 1 a 100 | Intentos de guardar un mensaje antes de que vaya a `ORDER_DEAD_LETTER_QUEUE` |
+| `ORDER_RETRY_DELAY_MS` | `10000` | `subscriber` | Número entero, al menos 100 | Cuánto espera en `ORDER_RETRY_QUEUE` un mensaje que no pudo guardarse |
 
 `NODE_EXTRA_CA_CERTS`, una variable del propio Node.js, apunta a un archivo de certificados en los que confiar; configúrela en el `subscriber` y en el `publisher` cuando el certificado del broker de mensajes proceda de una autoridad de certificación privada. El `worker` también la necesita cuando una API de otro servicio usa un certificado de ese tipo.
 
@@ -173,7 +175,7 @@ Todas las variables de este apartado las validan `api`, `worker` y `subscriber`,
 | `RETENTION_REQUEST_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conservan un subtitulado terminado, sus pistas y su historial. Con `EXISTING_AUTO_CAPTIONS=keep`, también cuánto tiempo recuerda el servicio que un archivo se subtituló |
 | `RETENTION_FINISHED_JOB_DAYS` | `7` | `worker` | Número entero, al menos 1 | Días que se conserva un trabajo completado, cancelado u omitido |
 | `RETENTION_FAILED_JOB_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva un trabajo fallido |
-| `RETENTION_OUTBOUND_CALL_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de llamadas a otros servicios |
+| `RETENTION_SERVICE_CALL_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de llamadas a otros servicios |
 | `RETENTION_AUDIT_DAYS` | `365` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de auditoría |
 | `RETENTION_MESSAGE_DAYS` | `7` | `worker` | Número entero, al menos 1 | Días que se conservan los mensajes enviados y recibidos |
 | `RETENTION_METRIC_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conservan las métricas de mensajería |

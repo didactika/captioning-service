@@ -21,7 +21,7 @@ Es necesario para el subtitulado automático y para todo transporte que use órd
 
 1. Use el broker de mensajes que usan los otros tres servicios, y el mismo exchange: `EVENT_EXCHANGE` (`events` por defecto) debe ser igual en los cuatro servicios. Es un exchange de tipo topic.
 2. Apunte `RABBITMQ_URL` del `subscriber` y del `publisher` a él, con un usuario propio para el servicio de subtitulado. Use `amqps://`.
-3. Dé a ese usuario los permisos de [Seguridad](page:concepts/security): sus propias colas (`captioning.inbox`, `.retry`, `.dead`), publicar sus eventos y las órdenes que envía, y vincularse a los eventos que toma.
+3. Dé a ese usuario los permisos de [Seguridad](page:concepts/security): sus propias colas (`ORDER_QUEUE`, `ORDER_RETRY_QUEUE` y `ORDER_DEAD_LETTER_QUEUE`; por defecto `captioning.inbox`, `captioning.inbox.retry` y `captioning.inbox.dead`), publicar sus eventos y las órdenes que envía, y vincularse a los eventos que toma.
 4. Configure los espacios de nombres con el `EVENT_NAMESPACE` de cada servicio:
 
    ```bash

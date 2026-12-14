@@ -123,7 +123,7 @@ Reduzca `MEDIA_GRANT_SECONDS` para acortar la vida de una dirección; el servici
 | Los trabajos, con sus detalles; un trabajo de inicio que recibió un permiso contiene su dirección | `RETENTION_FINISHED_JOB_DAYS` (7) o `RETENTION_FAILED_JOB_DAYS` (30) |
 | Los mensajes enviados y recibidos, tal como se escribieron o llegaron | `RETENTION_MESSAGE_DAYS` (7) |
 | El registro de auditoría: quién pidió o canceló cada subtitulado, y cada llamada rechazada | `RETENTION_AUDIT_DAYS` (365 días) |
-| El registro de las llamadas a otros servicios: nombre, ruta sin identificadores, resultado y duración | `RETENTION_OUTBOUND_CALL_DAYS` (30 días) |
+| El registro de las llamadas a otros servicios: nombre, ruta sin identificadores, resultado y duración | `RETENTION_SERVICE_CALL_DAYS` (30 días) |
 
 ## Red
 
@@ -193,7 +193,7 @@ Cada clave se identifica por su *huella*: los primeros 16 bytes del SHA-256 de s
 
 ### Un mensaje rechazado
 
-Un mensaje rechazado por cualquiera de estas comprobaciones se confirma, se escribe en el registro del `subscriber` como advertencia (`Rejected the message <type> <id>: <reason>`) y nunca se reintenta: volver a intentarlo no lo haría fiable. No va a la cola `.dead` y no se guarda nada de él. Un `read_grant_issued` rechazado deja su subtitulado en `waiting`; una respuesta rechazada del servicio de transcripción o de traducción lo deja donde estaba. [Resolución de problemas](page:guides/troubleshooting) indica todos los motivos.
+Un mensaje rechazado por cualquiera de estas comprobaciones se confirma, se escribe en el registro del `subscriber` como advertencia (`Rejected the message <type> <id>: <reason>`) y nunca se reintenta: volver a intentarlo no lo haría fiable. No va a la cola `ORDER_DEAD_LETTER_QUEUE` y no se guarda nada de él. Un `read_grant_issued` rechazado deja su subtitulado en `waiting`; una respuesta rechazada del servicio de transcripción o de traducción lo deja donde estaba. [Resolución de problemas](page:guides/troubleshooting) indica todos los motivos.
 
 ### Usuarios en RabbitMQ
 
@@ -201,8 +201,8 @@ Dé a cada servicio su propio usuario en el broker de mensajes, nunca uno compar
 
 | Permiso | Qué necesita el servicio de subtitulado |
 |---|---|
-| Configure | El exchange `EVENT_EXCHANGE` y sus propias colas, `ORDER_QUEUE` con `.retry` y `.dead`: el `publisher` y el `subscriber` los declaran al arrancar |
-| Write | El exchange, para publicar sus eventos y órdenes, y sus propias colas, para mover un mensaje a `.retry` o `.dead` |
+| Configure | El exchange `EVENT_EXCHANGE` y sus propias colas, `ORDER_QUEUE`, `ORDER_RETRY_QUEUE` y `ORDER_DEAD_LETTER_QUEUE`: el `publisher` y el `subscriber` los declaran al arrancar |
+| Write | El exchange, para publicar sus eventos y órdenes, y sus propias colas, para mover un mensaje a `ORDER_RETRY_QUEUE` o a `ORDER_DEAD_LETTER_QUEUE` |
 | Read | Sus propias colas, y el exchange, para vincular su cola a él |
 | Permisos de topic sobre el exchange | Publicar las claves de enrutamiento de su espacio de nombres y de las órdenes que envía a los demás; vincularse a las claves de enrutamiento que toma |
 

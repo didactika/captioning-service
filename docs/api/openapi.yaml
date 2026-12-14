@@ -244,13 +244,13 @@ paths:
                   value:
                     messaging: { window_seconds: 3600, published: 120, consumed: 40, retried: 0, dead_lettered: 0, reconnections: 0 }
                     queue: { pending: 18, processing: 6, failed: 0 }
-                    outbound_calls:
-                      - { target: file-manager, total: 64, failed: 2, average_ms: 120 }
+                    service_calls:
+                      - { service: file-manager, total: 64, failed: 2, average_ms: 120 }
             text/plain:
               schema: { type: string }
               examples:
                 prometheus:
-                  value: "service_queue_pending 18\nservice_outbound_calls_last_hour{target=\"file-manager\"} 64\n"
+                  value: "service_queue_pending 18\nservice_calls_last_hour{service=\"file-manager\"} 64\n"
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -493,20 +493,20 @@ components:
         reconnections: { type: integer }
     Metrics:
       type: object
-      required: [messaging, queue, outbound_calls]
+      required: [messaging, queue, service_calls]
       properties:
         messaging: { $ref: '#/components/schemas/MessagingMetrics' }
         queue:
           type: object
           properties: { pending: {type: integer}, processing: {type: integer}, failed: {type: integer} }
-        outbound_calls:
+        service_calls:
           type: array
-          description: 'Calls to the other services in the period, from `operations.webservice_log`.'
+          description: 'Calls to the other services in the period, from `operations.service_call`.'
           items:
             type: object
-            required: [target, total, failed, average_ms]
+            required: [service, total, failed, average_ms]
             properties:
-              target: { type: string }
+              service: { type: string }
               total: { type: integer }
               failed: { type: integer }
               average_ms: { type: integer }

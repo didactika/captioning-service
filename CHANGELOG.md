@@ -4,6 +4,25 @@ Every change that matters to whoever deploys or calls the service. The format fo
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `ORDER_RETRY_QUEUE` and `ORDER_DEAD_LETTER_QUEUE` name the two helper queues of the
+  subscriber; unset, they stay `<ORDER_QUEUE>.retry` and `<ORDER_QUEUE>.dead`. The dead-letter
+  queue can be one queue shared with other services.
+
+### Changed
+
+- The log of the calls to the other services is the table `operations.service_call` (it was
+  `operations.webservice_log`), with the columns `service` and `operation` (they were one
+  column, `webservice_name`, `<service>.<operation>`) and the status type `ServiceCallStatus`.
+  A migration renames them and keeps every row.
+- `RETENTION_OUTBOUND_CALL_DAYS` is now `RETENTION_SERVICE_CALL_DAYS`.
+- `GET /v1/operations/metrics` gives `service_calls`, one entry per `service`, instead of
+  `outbound_calls` by `target`; the Prometheus lines are `service_calls_last_hour`,
+  `service_calls_failed_last_hour` and `service_call_average_ms`, labelled by `service`.
+
 ## [1.0.0] - 2026-12-12
 
 First version.

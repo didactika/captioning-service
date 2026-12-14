@@ -123,7 +123,7 @@ Lower `MEDIA_GRANT_SECONDS` to shorten the life of an address; the service renew
 | Jobs, with their details; a start job that received a grant holds its address | `RETENTION_FINISHED_JOB_DAYS` (7) or `RETENTION_FAILED_JOB_DAYS` (30) |
 | Messages sent and received, as they were written or arrived | `RETENTION_MESSAGE_DAYS` (7) |
 | The audit log: who asked for or canceled which captioning, and every refused call | `RETENTION_AUDIT_DAYS` (365 days) |
-| The log of the calls to other services: name, path without identifiers, result and duration | `RETENTION_OUTBOUND_CALL_DAYS` (30 days) |
+| The log of the calls to other services: name, path without identifiers, result and duration | `RETENTION_SERVICE_CALL_DAYS` (30 days) |
 
 ## Network
 
@@ -193,7 +193,7 @@ Every key is named by its *fingerprint*: the first 16 bytes of the SHA-256 of it
 
 ### A rejected message
 
-A message refused by any of these checks is acknowledged, written to the log of the subscriber as a warning (`Rejected the message <type> <id>: <reason>`) and never retried: trying again would not make it trustworthy. It does not go to the `.dead` queue, and nothing is stored for it. A rejected `read_grant_issued` leaves its captioning `waiting`; a rejected answer of the transcription or translation service leaves it where it was. [Troubleshooting](page:guides/troubleshooting) lists every reason.
+A message refused by any of these checks is acknowledged, written to the log of the subscriber as a warning (`Rejected the message <type> <id>: <reason>`) and never retried: trying again would not make it trustworthy. It does not go to the queue `ORDER_DEAD_LETTER_QUEUE`, and nothing is stored for it. A rejected `read_grant_issued` leaves its captioning `waiting`; a rejected answer of the transcription or translation service leaves it where it was. [Troubleshooting](page:guides/troubleshooting) lists every reason.
 
 ### Users on RabbitMQ
 
@@ -201,8 +201,8 @@ Give every service its own user on the broker, never a shared one, with permissi
 
 | Permission | What the captioning service needs |
 |---|---|
-| Configure | The exchange `EVENT_EXCHANGE` and its own queues, `ORDER_QUEUE` with `.retry` and `.dead`: the publisher and the subscriber declare them when they start |
-| Write | The exchange, to publish its events and orders, and its own queues, to move a message to `.retry` or `.dead` |
+| Configure | The exchange `EVENT_EXCHANGE` and its own queues, `ORDER_QUEUE`, `ORDER_RETRY_QUEUE` and `ORDER_DEAD_LETTER_QUEUE`: the publisher and the subscriber declare them when they start |
+| Write | The exchange, to publish its events and orders, and its own queues, to move a message to `ORDER_RETRY_QUEUE` or `ORDER_DEAD_LETTER_QUEUE` |
 | Read | Its own queues, and the exchange, to bind its queue to it |
 | Topic permissions on the exchange | Publish the routing keys of its namespace and of the orders it sends to the others; bind to the routing keys it takes |
 

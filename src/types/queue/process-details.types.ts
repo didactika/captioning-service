@@ -41,7 +41,7 @@ export interface RetentionCleanupDetails extends ProcessDetailsBase {
     target:
         | "finished_job"
         | "failed_job"
-        | "outbound_call"
+        | "service_call"
         | "audit_entry"
         | "message"
         | "received_message"
