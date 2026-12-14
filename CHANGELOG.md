@@ -8,6 +8,10 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Added
 
+- `GET /v1/openapi.json`, `/v1/openapi.yaml`, `/v1/asyncapi.json` and `/v1/asyncapi.yaml` serve the
+  contracts of the service, the files kept in `docs/api`, to whoever has the scope `captionings:read`.
+  The OpenAPI document comes with the address of the deployment as its server. The image now
+  carries `docs/api`; `CONTRACTS_DIR` says where the documents are read from.
 - `ORDER_RETRY_QUEUE` and `ORDER_DEAD_LETTER_QUEUE` name the two helper queues of the
   subscriber; unset, they stay `<ORDER_QUEUE>.retry` and `<ORDER_QUEUE>.dead`. The dead-letter
   queue can be one queue shared with other services.

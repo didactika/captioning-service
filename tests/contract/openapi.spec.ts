@@ -62,6 +62,11 @@ describe("the OpenAPI contract", () => {
         await call("GET", "/v1/captionings/00000000-0000-4000-8000-000000000000", one, admin);
         await call("DELETE", `/v1/captionings/${uuid}`, one, admin);
         await call("DELETE", "/v1/captionings/00000000-0000-4000-8000-000000000000", one, admin);
+        for (const document of ["openapi.json", "openapi.yaml", "asyncapi.json", "asyncapi.yaml"]) {
+            await call("GET", `/v1/${document}`, `/v1/${document}`, reader);
+            await call("GET", `/v1/${document}`, `/v1/${document}`, null);
+        }
+
         await call("GET", "/v1/operations/queue", "/v1/operations/queue", admin);
         await call("GET", "/v1/operations/metrics", "/v1/operations/metrics", admin);
 

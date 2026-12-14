@@ -8,6 +8,7 @@ coverage
 data
 secrets
 tests
-docs
+docs/*
+!docs/api
 etc
 *.log

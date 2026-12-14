@@ -28,6 +28,8 @@ The HTTP API is version 1. Every path starts with `/v1`, except the health route
 | `GET` | `/v1/captionings` | `captionings:read` | List captionings, newest first |
 | `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Read a captioning: status, tracks, the requests sent to the other services and its history |
 | `DELETE` | `/v1/captionings/{uuid}` | `captionings:write` | Cancel a captioning in progress |
+| `GET` | `/v1/openapi.json`, `/v1/openapi.yaml` | `captionings:read` | The contract of this HTTP API (OpenAPI 3.1) |
+| `GET` | `/v1/asyncapi.json`, `/v1/asyncapi.yaml` | `captionings:read` | The contract of the messages of the service (AsyncAPI 3.0) |
 | `GET` | `/v1/operations/queue` | `operations:read` | Work waiting and in progress, by job type |
 | `GET` | `/v1/operations/metrics` | `operations:read` | Metrics of the last hour, in JSON or the Prometheus text format |
 | `GET` | `/health/live` | None | The process is up |
@@ -141,6 +143,20 @@ Each track:
 | `sha256` | text or `null` | Fingerprint of the segments the track was written from |
 | `failure` | object or `null` | Why it failed |
 | `stored_at` | time or `null` | When it was stored or kept |
+
+## Contracts
+
+The service serves its own contracts, so that a client, a gateway or a documentation portal reads them from the deployment it is going to call. They are the files kept in `docs/api` of the repository, in JSON or in YAML.
+
+### `GET /v1/openapi.json` and `GET /v1/openapi.yaml`
+
+`200` with the OpenAPI 3.1 document of this API. Its `servers` is the address of this deployment (`PUBLIC_BASE_URL`), so a tool that loads it calls the service it was read from.
+
+### `GET /v1/asyncapi.json` and `GET /v1/asyncapi.yaml`
+
+`200` with the AsyncAPI 3.0 document: the orders the service takes and the events it publishes.
+
+The four routes ask for the scope `captionings:read`: whoever may read from the service may read its contracts. They answer `404` when the deployment does not carry the documents (`CONTRACTS_DIR`).
 
 ## Operations
 

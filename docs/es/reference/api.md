@@ -28,6 +28,8 @@ La API HTTP es la versión 1. Todas las rutas empiezan por `/v1`, salvo las ruta
 | `GET` | `/v1/captionings` | `captionings:read` | Lista los subtitulados, primero los más recientes |
 | `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Lee un subtitulado: estado, pistas, las solicitudes enviadas a los otros servicios y su historial |
 | `DELETE` | `/v1/captionings/{uuid}` | `captionings:write` | Cancela un subtitulado en curso |
+| `GET` | `/v1/openapi.json`, `/v1/openapi.yaml` | `captionings:read` | El contrato de esta API HTTP (OpenAPI 3.1) |
+| `GET` | `/v1/asyncapi.json`, `/v1/asyncapi.yaml` | `captionings:read` | El contrato de los mensajes del servicio (AsyncAPI 3.0) |
 | `GET` | `/v1/operations/queue` | `operations:read` | Trabajo en espera y en curso, por tipo de trabajo |
 | `GET` | `/v1/operations/metrics` | `operations:read` | Métricas de la última hora, en JSON o en el formato de texto de Prometheus |
 | `GET` | `/health/live` | Ninguno | El proceso está activo |
@@ -141,6 +143,20 @@ Cada pista:
 | `sha256` | texto o `null` | Huella de los segmentos a partir de los que se escribió la pista |
 | `failure` | objeto o `null` | Por qué falló |
 | `stored_at` | tiempo o `null` | Cuándo se guardó o se conservó |
+
+## Contratos
+
+El servicio sirve sus propios contratos, para que un cliente, una pasarela o un portal de documentación los lea del despliegue al que va a llamar. Son los ficheros que se guardan en `docs/api` del repositorio, en JSON o en YAML.
+
+### `GET /v1/openapi.json` y `GET /v1/openapi.yaml`
+
+`200` con el documento OpenAPI 3.1 de esta API. Su `servers` es la dirección de este despliegue (`PUBLIC_BASE_URL`), de modo que una herramienta que lo cargue llama al servicio del que lo leyó.
+
+### `GET /v1/asyncapi.json` y `GET /v1/asyncapi.yaml`
+
+`200` con el documento AsyncAPI 3.0: las órdenes que el servicio atiende y los eventos que publica.
+
+Las cuatro rutas piden el permiso `captionings:read`: quien puede leer del servicio puede leer sus contratos. Responden `404` cuando el despliegue no lleva los documentos (`CONTRACTS_DIR`).
 
 ## Operaciones
 

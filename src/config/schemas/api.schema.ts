@@ -17,5 +17,6 @@ export const ApiEnvironmentSchema: EnvironmentSection = {
         BODY_LIMIT_BYTES: EnvironmentValues.integer(16 * 1024 * 1024, 1024),
         TRUST_PROXY: EnvironmentValues.flag(false),
         EXTENSION_MODULES: EnvironmentValues.list(),
+        CONTRACTS_DIR: z.string().min(1).default("docs/api"),
     },
 };
