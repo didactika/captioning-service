@@ -45,6 +45,10 @@ La colección ya usa la autorización **Bearer Token** con `{{key}}` como token,
 | `captionings` | List captionings, newest first | `GET /v1/captionings` | `captionings:read` |
 | `captionings` | Read a captioning: status, tracks, the requests sent to the other services and its history | `GET /v1/captionings/:uuid` | `captionings:read` |
 | `captionings` | Cancel a captioning in progress, and the work asked of the other services | `DELETE /v1/captionings/:uuid` | `captionings:write` |
+| `contracts` | The contract of this HTTP API, as JSON | `GET /v1/openapi.json` | `captionings:read` |
+| `contracts` | The contract of this HTTP API, as YAML | `GET /v1/openapi.yaml` | `captionings:read` |
+| `contracts` | The contract of the messages of the service, as JSON | `GET /v1/asyncapi.json` | `captionings:read` |
+| `contracts` | The contract of the messages of the service, as YAML | `GET /v1/asyncapi.yaml` | `captionings:read` |
 | `operations` | Work waiting and in progress, by job type | `GET /v1/operations/queue` | `operations:read` |
 | `operations` | Metrics of the service | `GET /v1/operations/metrics` | `operations:read` |
 | `operations` | The process is up | `GET /health/live` | Ninguno |
