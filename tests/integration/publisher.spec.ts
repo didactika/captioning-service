@@ -16,7 +16,8 @@ const BROKER = process.env.TEST_RABBITMQ_URL ?? "amqp://guest:guest@127.0.0.1:58
 describe("the publisher", () => {
     const prisma = new PrismaService();
     const keys = signingKeyFiles();
-    const config = new ConfigService({ EVENT_SIGNING_KEY_FILE: keys.privateKey, EVENTS_ENABLED: true, EVENT_NAMESPACE: "service-test", EVENT_MAX_BYTES: 1024 * 1024, RABBITMQ_URL: BROKER, EVENT_EXCHANGE: "events-test", PUBLISH_INTERVAL_MS: 200, PUBLISH_BATCH_SIZE: 50, RESILIENTMQ_METRICS_ENABLED: true });
+    const settings = { EVENT_SIGNING_KEY_FILE: keys.privateKey, EVENTS_ENABLED: true, EVENT_NAMESPACE: "service-test", EVENT_MAX_BYTES: 1024 * 1024, RABBITMQ_URL: BROKER, EVENT_EXCHANGE: "events-test", PUBLISH_INTERVAL_MS: 200, PUBLISH_BATCH_SIZE: 50, RESILIENTMQ_METRICS_ENABLED: true, OUTBOX_ORDER_RETRY_MS: 60_000 };
+    const config = new ConfigService(settings);
 
     beforeAll(async () => {
         await prisma.onModuleInit();
@@ -66,6 +67,27 @@ describe("the publisher", () => {
 
         expect(() => guard.check(delivered)).not.toThrow();
         expect(guard.signerOf(delivered)?.name).toBe("example-signer");
+    });
+
+    it("counts a fact nobody listens to as published, instead of sending it again for ever", async () => {
+        const unheard = new ConfigService({ ...settings, EVENT_NAMESPACE: "service-test-unheard" });
+
+        await prisma.resilientMqOutboxEvent.deleteMany({ where: { namespace: "service-test-unheard" } });
+        await runTransaction(async () => {
+            await outbox(unheard).record([{ name: "captioning_canceled", body: { captioning: { uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", reference: "example-100001" }, file: { uuid: "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091" } } }]);
+        });
+
+        const publisher = new EventPublisherService(unheard, new EventStores(unheard, prisma));
+        const published = async (): Promise<number> => await prisma.resilientMqOutboxEvent.count({ where: { namespace: "service-test-unheard", status: "PUBLISHED" } });
+
+        await publisher.start();
+
+        for (let wait = 0; wait < 50 && await published() === 0; wait++) await new Promise((resolve) => setTimeout(resolve, 200));
+
+        await publisher.onApplicationShutdown();
+
+        expect(await published()).toBe(1);
+        expect(await prisma.resilientMqOutboxEvent.count({ where: { namespace: "service-test-unheard", status: { not: "PUBLISHED" } } })).toBe(0);
     });
 
     it("refuses to write an event larger than EVENT_MAX_BYTES", async () => {

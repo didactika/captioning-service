@@ -134,6 +134,7 @@ The worker checks these when it starts, together with the transports and `EVENTS
 | `EVENT_EXCHANGE` | `events` | `subscriber`, `publisher` | Lowercase letters, digits, `.`, `-`, `_` | The topic exchange shared with the other services |
 | `PUBLISH_INTERVAL_MS` | `2000` | `publisher` | Whole number, at least 100 | How often the publisher reads the outbox. Lower makes events and orders leave sooner |
 | `PUBLISH_BATCH_SIZE` | `100` | `publisher` | 1 to 10000 | Messages sent at most at each reading |
+| `OUTBOX_ORDER_RETRY_MS` | `60000` | `publisher` | 1000 or more | Wait before an order is sent again when its receiver has no queue yet. A fact of the service that nobody listens to is not sent again: it counts as published |
 | `RESILIENTMQ_METRICS_ENABLED` | `true` | `subscriber`, `publisher` | `true`, `false` | Record the messaging metrics shown by `GET /v1/operations/metrics` |
 | `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | The queue the subscriber reads its orders and the events of the other services from |
 | `ORDER_RETRY_QUEUE` | `<ORDER_QUEUE>.retry` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | Queue where a message that could not be stored waits `ORDER_RETRY_DELAY_MS` before it is tried again |
