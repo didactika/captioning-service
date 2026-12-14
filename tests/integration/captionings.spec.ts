@@ -269,7 +269,8 @@ describe("captionings, with orders and events on the bus", () => {
         const canceled = await app.inject({ method: "DELETE", url: `/v1/captionings/${body.uuid}`, headers: keys.writer!.header });
 
         expect(transcribe!.payload.options).toEqual({ languages: ["es"] });
-        expect((JSON.parse(list.body) as Json).items).toHaveLength(1);
+        expect(JSON.parse(list.body)).toMatchObject({ data: [{ uuid: body.uuid }], pagination: { page: 1, limit: 50, total: 1, totalPages: 1, hasNext: false, hasPrev: false } });
+        expect((JSON.parse(list.body) as { _links: { self: { href: string } } })._links.self.href).toContain(`file_uuid=${FILE}`);
         expect([canceled.statusCode, (JSON.parse(canceled.body) as Json).status]).toEqual([202, "canceled"]);
         expect(await orders("cancel_transcription")).toHaveLength(1);
     });

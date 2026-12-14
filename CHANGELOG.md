@@ -14,6 +14,10 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Changed
 
+- **Breaking:** `GET /v1/captionings` answers HAL as @didactika/prisma-autoread writes it, `{ data,
+  pagination, _links }`, instead of `{ items, next_cursor }`. A page is asked by number with
+  `page` and `limit`, or by `cursor` with the `pagination.nextCursor` of the previous page;
+  `pagination` adds `total` and `totalPages`, and the links are absolute under `PUBLIC_BASE_URL`.
 - The log of the calls to the other services is the table `operations.service_call` (it was
   `operations.webservice_log`), with the columns `service` and `operation` (they were one
   column, `webservice_name`, `<service>.<operation>`) and the status type `ServiceCallStatus`.

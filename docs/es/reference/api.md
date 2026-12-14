@@ -78,13 +78,14 @@ Lista los subtitulados, primero los más recientes.
 
 | Parámetro de consulta | Significado |
 |---|---|
+| `page` | La página, desde 1, 1 por defecto; no junto con `cursor` |
 | `limit` | Tamaño de la página, de 1 a 200, 50 por defecto |
-| `cursor` | El `next_cursor` de la página anterior |
+| `cursor` | El `pagination.nextCursor` de la página anterior; no junto con `page` |
 | `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` o `canceled` |
 | `reference` | Exactamente esta referencia, de hasta 200 caracteres |
 | `file_uuid` | Solo los subtitulados de este archivo |
 
-La respuesta es `200` con `items`, una lista de subtitulados, y `next_cursor`, `null` en la última página. Un cursor o un parámetro no válido responde `400 invalid_request`.
+La respuesta es `200` en HAL, como la escribe @didactika/prisma-autoread: `data`, los subtitulados; `pagination`, con `page`, `limit`, `total`, `totalPages`, `hasNext`, `hasPrev` y, por cursor, `nextCursor`; y `_links`, con `self`, `first`, `last`, `prev` y `next` por página, o `self` y `next` por cursor. Un cursor o un parámetro no válido, o `page` junto con `cursor`, responde `400 invalid_request`.
 
 ### `GET /v1/captionings/{uuid}`
 

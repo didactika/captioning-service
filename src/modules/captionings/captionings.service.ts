@@ -11,6 +11,7 @@ import { ProcessQueueService } from "../queue/process-queue.service";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
 import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
+import type { PageSlice } from "../../types/http/hal.types";
 
 /** The requester of every order that arrives through the bus. */
 export const ORDER_REQUESTER: Requester = { subject: "order", source: CaptioningSource.order, seesAll: true };
@@ -266,32 +267,46 @@ export class CaptioningsService {
     }
 
     /**
-     * Lists the captionings the requester may see, newest first.
+     * Lists the captionings the requester may see, newest first, one page by
+     * number or, with a cursor, the page after the one the cursor ends.
      *
      * @param requester - Who asks.
      * @param query - Filters and page.
-     * @returns One page and the cursor of the next one.
+     * @returns One page, the size of the whole list and, by cursor, the cursor of the next page.
+     * @throws ProblemError 400 when both `page` and `cursor` are given, or the cursor is not one of this service.
      */
-    public async list(requester: Requester, query: CaptioningListQuery): Promise<{ items: CaptioningView[]; next_cursor: string | null }> {
+    public async list(requester: Requester, query: CaptioningListQuery): Promise<PageSlice<CaptioningView>> {
+        if (query.page !== undefined && query.cursor !== undefined) throw ProblemError.invalid("Send page or cursor, not both.");
+
+        const where: Prisma.CaptioningWhereInput = {
+            ...(requester.seesAll ? {} : { owner: requester.subject }),
+            ...(query.status ? { status: query.status.toUpperCase() as CaptioningStatus } : {}),
+            ...(query.reference !== undefined ? { reference: query.reference } : {}),
+            ...(query.file_uuid ? { fileUuid: query.file_uuid } : {}),
+        };
         const after = query.cursor ? CursorUtils.decode(query.cursor, ["created_at", "uuid"]) : null;
-        const rows = await this.prisma.captioning.findMany({
-            where: {
-                ...(requester.seesAll ? {} : { owner: requester.subject }),
-                ...(query.status ? { status: query.status.toUpperCase() as CaptioningStatus } : {}),
-                ...(query.reference !== undefined ? { reference: query.reference } : {}),
-                ...(query.file_uuid ? { fileUuid: query.file_uuid } : {}),
-                ...(after ? { OR: [{ createdAt: { lt: new Date(after.created_at) } }, { createdAt: new Date(after.created_at), uuid: { lt: after.uuid } }] } : {}),
-            },
-            include: { tracks: { orderBy: [{ kind: "asc" }, { language: "asc" }] } },
-            orderBy: [{ createdAt: "desc" }, { uuid: "desc" }],
-            take: query.limit + 1,
-        });
-        const page = rows.slice(0, query.limit);
-        const last = page.at(-1);
+        const page = query.page ?? 1;
+        const [total, rows] = await Promise.all([
+            this.prisma.captioning.count({ where }),
+            this.prisma.captioning.findMany({
+                where: after ? { AND: [where, { OR: [{ createdAt: { lt: new Date(after.created_at) } }, { createdAt: new Date(after.created_at), uuid: { lt: after.uuid } }] }] } : where,
+                include: { tracks: { orderBy: [{ kind: "asc" }, { language: "asc" }] } },
+                orderBy: [{ createdAt: "desc" }, { uuid: "desc" }],
+                ...(after ? {} : { skip: (page - 1) * query.limit }),
+                take: query.limit + 1,
+            }),
+        ]);
+        const items = rows.slice(0, query.limit);
+        const last = items.at(-1);
+        const cursorMode = query.cursor !== undefined;
 
         return {
-            items: page.map((row) => CaptioningViews.captioning(row, row.tracks)),
-            next_cursor: rows.length > query.limit && last ? CursorUtils.encode({ created_at: last.createdAt.toISOString(), uuid: last.uuid }) : null,
+            data: items.map((row) => CaptioningViews.captioning(row, row.tracks)),
+            total,
+            page: cursorMode ? 1 : page,
+            limit: query.limit,
+            cursorMode,
+            nextCursor: cursorMode && rows.length > query.limit && last ? CursorUtils.encode({ created_at: last.createdAt.toISOString(), uuid: last.uuid }) : null,
         };
     }
 

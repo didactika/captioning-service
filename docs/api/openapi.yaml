@@ -114,8 +114,13 @@ paths:
       tags: [captionings]
       operationId: listCaptionings
       summary: List captionings, newest first
+      description: >-
+        One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and
+        `_links`. Ask for a page by number with `page` and `limit`, or follow
+        `pagination.nextCursor` with `cursor`; not both.
       security: [{bearer: ['captionings:read']}]
       parameters:
+        - { $ref: '#/components/parameters/Page' }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
         - name: status
@@ -140,7 +145,7 @@ paths:
               examples:
                 page:
                   value:
-                    items:
+                    data:
                       - uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
                         reference: null
                         priority: normal
@@ -158,7 +163,13 @@ paths:
                         created_at: '2026-12-11T09:00:00.100Z'
                         started_at: '2026-12-11T09:00:00.900Z'
                         finished_at: null
-                    next_cursor: null
+                    pagination: { page: 2, limit: 1, total: 3, totalPages: 3, hasNext: true, hasPrev: true }
+                    _links:
+                      self: { href: 'https://captioning.example.org/v1/captionings?status=transcribing&page=2&limit=1' }
+                      first: { href: 'https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=1' }
+                      last: { href: 'https://captioning.example.org/v1/captionings?status=transcribing&page=3&limit=1' }
+                      prev: { href: 'https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=1' }
+                      next: { href: 'https://captioning.example.org/v1/captionings?status=transcribing&page=3&limit=1' }
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -303,10 +314,16 @@ components:
       description: Size of the page.
       schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
       example: 50
+    Page:
+      name: page
+      in: query
+      description: The page, from 1. Not together with `cursor`.
+      schema: { type: integer, minimum: 1, default: 1 }
+      example: 1
     Cursor:
       name: cursor
       in: query
-      description: The `next_cursor` of the previous page.
+      description: 'The `pagination.nextCursor` of the previous page, to read the list by cursor instead of by page. Not together with `page`.'
       schema: { type: string }
       example: eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9
     CaptioningUuid:
@@ -448,6 +465,34 @@ components:
                 detail: Too many requests; try again later.
                 code: rate_limited
   schemas:
+    Pagination:
+      type: object
+      required: [page, limit, total, totalPages, hasNext, hasPrev]
+      description: The summary of a page, as @didactika/prisma-autoread writes it.
+      properties:
+        page: { type: integer, minimum: 1, description: 'The page, from 1; 1 when the list is read by cursor.' }
+        limit: { type: integer, minimum: 1, description: The size of the page. }
+        total: { type: integer, minimum: 0, description: How many items the whole list has. }
+        totalPages: { type: integer, minimum: 0, description: How many pages of `limit` items the list has. }
+        hasNext: { type: boolean }
+        hasPrev: { type: boolean }
+        nextCursor: { type: string, description: 'Read by cursor: the cursor of the next page; absent on the last one.' }
+    HalLink:
+      type: object
+      required: [href]
+      properties:
+        href: { type: string, format: uri }
+    HalLinks:
+      type: object
+      required: [self]
+      description: 'By page: `self`, `first`, `last`, and `prev` and `next` when they exist. By cursor: `self`, and `next` until the last page.'
+      additionalProperties: false
+      properties:
+        self: { $ref: '#/components/schemas/HalLink' }
+        first: { $ref: '#/components/schemas/HalLink' }
+        last: { $ref: '#/components/schemas/HalLink' }
+        prev: { $ref: '#/components/schemas/HalLink' }
+        next: { $ref: '#/components/schemas/HalLink' }
     Problem:
       type: object
       required: [type, title, status, code]
@@ -612,7 +657,9 @@ components:
         finished_at: { type: [string, 'null'], format: date-time }
     CaptioningPage:
       type: object
-      required: [items, next_cursor]
+      required: [data, pagination, _links]
+      description: One page of captionings in HAL, as @didactika/prisma-autoread writes it.
       properties:
-        items: { type: array, items: {$ref: '#/components/schemas/Captioning'} }
-        next_cursor: { type: [string, 'null'] }
+        data: { type: array, items: {$ref: '#/components/schemas/Captioning'} }
+        pagination: { $ref: '#/components/schemas/Pagination' }
+        _links: { $ref: '#/components/schemas/HalLinks' }

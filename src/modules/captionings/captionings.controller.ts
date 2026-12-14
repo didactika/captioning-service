@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res } from "@nestjs/common";
 import { CaptioningSource } from "@prisma/client";
+import { HalPages } from "../../shared/http/hal-pages";
 import { CurrentIdentity, RequireScope } from "../auth/auth.decorators";
 import { AuditService } from "../audit/audit.service";
 import { CaptioningBodySchema, CaptioningListQuerySchema } from "./captioning.schemas";
@@ -7,6 +8,8 @@ import { CaptioningsService } from "./captionings.service";
 import type { CaptioningView, Requester } from "../../types/captionings/captionings.types";
 import type { Identity } from "../../types/auth/identity.types";
 import type { ReplyLike } from "../../types/http/http.types";
+import type { HalPage } from "../../types/http/hal.types";
+import type { RequestLike } from "../../types/http/problem.types";
 
 /** `/v1/captionings`: the same requests as the orders, and their status, tracks and history. */
 @Controller("v1/captionings")
@@ -14,6 +17,7 @@ export class CaptioningsController {
     public constructor(
         private readonly captionings: CaptioningsService,
         private readonly audit: AuditService,
+        private readonly hal: HalPages,
     ) {}
 
     /**
@@ -40,12 +44,13 @@ export class CaptioningsController {
      *
      * @param identity - Who asks.
      * @param query - Filters and page.
-     * @returns One page.
+     * @param request - The request, whose address the links repeat.
+     * @returns One page in HAL.
      */
     @Get()
     @RequireScope("captionings:read")
-    public async list(@CurrentIdentity() identity: Identity, @Query() query: unknown): Promise<{ items: CaptioningView[]; next_cursor: string | null }> {
-        return await this.captionings.list(CaptioningsController.requester(identity), CaptioningListQuerySchema.parse(query));
+    public async list(@CurrentIdentity() identity: Identity, @Query() query: unknown, @Req() request: RequestLike): Promise<HalPage<CaptioningView>> {
+        return this.hal.page(await this.captionings.list(CaptioningsController.requester(identity), CaptioningListQuerySchema.parse(query)), request.url ?? "/v1/captionings");
     }
 
     /**

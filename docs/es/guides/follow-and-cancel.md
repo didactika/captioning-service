@@ -76,14 +76,15 @@ curl -H "$AUTH" "$CP/v1/captionings?file_uuid=0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d
 | `status` | Solo los subtitulados en este estado |
 | `reference` | Solo los que tienen exactamente esta referencia |
 | `file_uuid` | Solo los de este archivo |
+| `page` | La página, desde 1; 1 por defecto |
 | `limit` | Tamaño de la página, de 1 a 200; 50 por defecto |
-| `cursor` | El `next_cursor` de la página anterior |
+| `cursor` | El `pagination.nextCursor` de la página anterior, para leer por cursor en lugar de por página |
 
 La lista está ordenada del más reciente al más antiguo. Una clave sin `captionings:read_all` solo lista sus propios subtitulados.
 
 ```json
 {
-  "items": [
+  "data": [
     {
       "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
       "reference": null,
@@ -107,13 +108,20 @@ La lista está ordenada del más reciente al más antiguo. Una clave sin `captio
       "finished_at": null
     }
   ],
-  "next_cursor": null
+  "pagination": { "page": 1, "limit": 50, "total": 1, "totalPages": 1, "hasNext": false, "hasPrev": false },
+  "_links": {
+    "self": { "href": "https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=50" },
+    "first": { "href": "https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=50" },
+    "last": { "href": "https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=50" }
+  }
 }
 ```
 
 ### Recorrer las páginas
 
-Cuando `next_cursor` no es `null`, hay más: envíelo de vuelta como `cursor` con los mismos filtros. Un cursor que no ha escrito el servicio responde `400 invalid_request` con `cursor is not valid.`. El cursor es una posición, no un número de página: los subtitulados creados mientras se recorren las páginas no desplazan las páginas.
+La respuesta es HAL, como la escribe @didactika/prisma-autoread: `data`, `pagination` (`page`, `limit`, `total`, `totalPages`, `hasNext`, `hasPrev`) y `_links`. Siga `_links.next` hasta que desaparezca, o pida cualquier página con `page`; los enlaces conservan los filtros.
+
+Para leer una lista que sigue creciendo sin saltarse ni repetir subtitulados, léala por cursor: envíe `cursor` en lugar de `page`, y la respuesta trae `pagination.nextCursor` y un enlace `next` hasta la última página. Un cursor es una posición, no un número de página: los subtitulados creados mientras se recorren las páginas no las desplazan. Un cursor que no ha escrito el servicio responde `400 invalid_request` con `cursor is not valid.`, y `page` junto con `cursor` también responde `400`.
 
 ## Cancelar
 
