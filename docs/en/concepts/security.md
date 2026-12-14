@@ -193,7 +193,7 @@ Every key is named by its *fingerprint*: the first 16 bytes of the SHA-256 of it
 
 ### A rejected message
 
-A message refused by any of these checks is acknowledged, written to the log of the subscriber as a warning (`Rejected the message <type> <id>: <reason>`) and never retried: trying again would not make it trustworthy. It does not go to the `.dead` queue, and nothing is stored for it. A rejected `read_grant_issued` leaves its captioning `waiting`; a rejected answer of the transcription or translation service leaves it where it was. [Troubleshooting](page:guides/troubleshooting) lists every reason.
+A message refused by any of these checks is acknowledged, written to the log of the subscriber as a warning (`Rejected the message <type> <id>: <reason>`) and never retried: trying again would not make it trustworthy. It does not go to the queue `ORDER_DEAD_LETTER_QUEUE`, and nothing is stored for it. A rejected `read_grant_issued` leaves its captioning `waiting`; a rejected answer of the transcription or translation service leaves it where it was. [Troubleshooting](page:guides/troubleshooting) lists every reason.
 
 ### Users on RabbitMQ
 
@@ -201,8 +201,8 @@ Give every service its own user on the broker, never a shared one, with permissi
 
 | Permission | What the captioning service needs |
 |---|---|
-| Configure | The exchange `EVENT_EXCHANGE` and its own queues, `ORDER_QUEUE` with `.retry` and `.dead`: the publisher and the subscriber declare them when they start |
-| Write | The exchange, to publish its events and orders, and its own queues, to move a message to `.retry` or `.dead` |
+| Configure | The exchange `EVENT_EXCHANGE` and its own queues, `ORDER_QUEUE`, `ORDER_RETRY_QUEUE` and `ORDER_DEAD_LETTER_QUEUE`: the publisher and the subscriber declare them when they start |
+| Write | The exchange, to publish its events and orders, and its own queues, to move a message to `ORDER_RETRY_QUEUE` or `ORDER_DEAD_LETTER_QUEUE` |
 | Read | Its own queues, and the exchange, to bind its queue to it |
 | Topic permissions on the exchange | Publish the routing keys of its namespace and of the orders it sends to the others; bind to the routing keys it takes |
 

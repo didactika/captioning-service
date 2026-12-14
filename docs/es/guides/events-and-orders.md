@@ -68,7 +68,7 @@ Los subtitulados que llegan como órdenes pertenecen a la identidad `order`. A t
 | El mismo mensaje se entrega dos veces | Se registra en una bandeja de entrada al llegar, y una entrega repetida no hace nada dos veces |
 | El mensaje no sigue su esquema | Se confirma y se registra como `Ignored the order <type> <id>: <problem>`, y nunca se reintenta: volvería a fallar igual |
 | Su firma o un campo sellado no supera las comprobaciones | Se confirma y se registra como rechazado, con el motivo, nunca se reintenta y ningún evento lo responde |
-| No puede guardarse, por ejemplo porque la base de datos no responde | Va a la cola `<ORDER_QUEUE>.retry` y vuelve tras `ORDER_RETRY_DELAY_MS` (10 segundos). Tras `ORDER_MAX_ATTEMPTS` intentos (5), va a `<ORDER_QUEUE>.dead` |
+| No puede guardarse, por ejemplo porque la base de datos no responde | Va a la cola `ORDER_RETRY_QUEUE` (`<ORDER_QUEUE>.retry` por defecto) y vuelve tras `ORDER_RETRY_DELAY_MS` (10 segundos). Tras `ORDER_MAX_ATTEMPTS` intentos (5), va a `ORDER_DEAD_LETTER_QUEUE` (`<ORDER_QUEUE>.dead` por defecto) |
 
 El `subscriber` lee de `ORDER_QUEUE` (`captioning.inbox` por defecto), vinculada al exchange con una clave de enrutamiento exacta por mensaje, y toma hasta `ORDER_PREFETCH` mensajes a la vez (16). La misma cola recibe los eventos de los otros servicios con los que trabaja este.
 

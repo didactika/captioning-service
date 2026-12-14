@@ -68,7 +68,7 @@ Captionings that arrive as orders belong to the identity `order`. Through the AP
 | The same message is delivered twice | It is recorded in an inbox when it arrives, and a repeated delivery does nothing twice |
 | The message does not follow its schema | It is acknowledged and logged as `Ignored the order <type> <id>: <problem>`, never retried: it would fail the same way again |
 | Its signature or a sealed field does not pass the checks | It is acknowledged and logged as rejected, with the reason, never retried, and no event answers it |
-| It cannot be stored, for example because the database does not answer | It goes to the queue `<ORDER_QUEUE>.retry` and comes back after `ORDER_RETRY_DELAY_MS` (10 seconds). After `ORDER_MAX_ATTEMPTS` attempts (5) it goes to `<ORDER_QUEUE>.dead` |
+| It cannot be stored, for example because the database does not answer | It goes to the queue `ORDER_RETRY_QUEUE` (`<ORDER_QUEUE>.retry` by default) and comes back after `ORDER_RETRY_DELAY_MS` (10 seconds). After `ORDER_MAX_ATTEMPTS` attempts (5) it goes to `ORDER_DEAD_LETTER_QUEUE` (`<ORDER_QUEUE>.dead` by default) |
 
 The subscriber reads from `ORDER_QUEUE` (`captioning.inbox` by default), bound to the exchange with one exact routing key per message, taking up to `ORDER_PREFETCH` messages at once (16). The same queue receives the events of the other services this one works with.
 

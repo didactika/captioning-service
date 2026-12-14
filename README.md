@@ -118,6 +118,7 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `TRANSCRIPTION_MAX_IN_FLIGHT`, `TRANSLATION_MAX_IN_FLIGHT` | `8`, `8` | Captionings sent at once to each |
 | `EVENTS_ENABLED`, `EVENT_NAMESPACE`, `EVENT_MAX_BYTES` | `true`, `captioning`, 1 MiB | Its events |
 | `RABBITMQ_URL`, `EVENT_EXCHANGE`, `ORDER_QUEUE` | , `events`, `captioning.inbox` | The bus |
+| `ORDER_RETRY_QUEUE`, `ORDER_DEAD_LETTER_QUEUE` | `<ORDER_QUEUE>.retry`, `<ORDER_QUEUE>.dead` | Where a message waits before it is tried again, and where it goes after its last attempt; the second can be shared with other services |
 | `EVENT_SIGNING_KEY_FILE`, `EVENT_SIGNATURE_CHECK`, `EVENT_TRUSTED_KEYS_FILE` | none, `off`, none | Sign the messages of the service and check those it takes ([Securing the messages](#securing-the-messages)) |
 | `EVENT_ENCRYPTION_KEY_FILE`, `EVENT_ENCRYPTION_CHECK`, `EVENT_RECIPIENT_KEYS_FILE` | none, `off`, none | Open the fields sealed for this service, and seal sensitive fields for their receivers |
 | `WORKER_*`, `RETENTION_*` | | The worker, and how long each record is kept |

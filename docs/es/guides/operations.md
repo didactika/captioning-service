@@ -75,7 +75,7 @@ Las cifras cubren la última hora:
 |---|---|---|
 | `messaging` | `published` | Mensajes que envió el `publisher`: eventos y órdenes |
 | | `consumed` | Mensajes que tomó el `subscriber` |
-| | `retried`, `dead_lettered` | Mensajes enviados a `.retry`, y a `.dead` tras `ORDER_MAX_ATTEMPTS` |
+| | `retried`, `dead_lettered` | Mensajes enviados a `ORDER_RETRY_QUEUE`, y a `ORDER_DEAD_LETTER_QUEUE` tras `ORDER_MAX_ATTEMPTS` |
 | | `reconnections` | Veces que se volvió a abrir una conexión con el broker de mensajes |
 | `queue` | `pending`, `processing`, `failed` | Trabajos de todos los tipos |
 | `outbound_calls` | `target` | `file-manager`, `transcription` o `translation` |
@@ -146,7 +146,7 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 | `oldest_pending_seconds` de `CAPTIONING_START` | La cola | Cuánto esperan los subtitulados a que haya hueco bajo el límite de transcripción |
 | Subtitulados `waiting`, `transcribing` o `translating` durante mucho más tiempo de lo habitual | La lista por estado | Un mensaje perdido, un servicio que dejó de responder en el bus o una respuesta de permiso que se rechazó |
 | `outbound_calls[].failed` | Las métricas | Otro servicio falla a través de su API |
-| `dead_lettered` | Las métricas, y la cola `captioning.inbox.dead` | Mensajes que no pudieron guardarse tras `ORDER_MAX_ATTEMPTS` |
+| `dead_lettered` | Las métricas, y la cola `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto) | Mensajes que no pudieron guardarse tras `ORDER_MAX_ATTEMPTS` |
 | `Rejected the message` | El registro del `subscriber` | Un mensaje no superó las comprobaciones de firma o de sellado; su subtitulado puede quedarse donde estaba |
 | El estado de salud de la API | `/health/ready` | La API llega a su base de datos |
 
@@ -157,10 +157,10 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 | Trabajo de subtitulado fallido | Cualquier `notification_generated` |
 | Subtitulados que fallan | Más `captioning_failed` de lo habitual en una hora |
 | Trabajo atascado | Un subtitulado en curso más antiguo que la transcripción más larga que espera, más `POLL_FALLBACK_MS` con `both` |
-| Mensajes muertos | `service_messages_dead_lettered_last_hour` por encima de cero, o mensajes en `captioning.inbox.dead` |
+| Mensajes muertos | `service_messages_dead_lettered_last_hour` por encima de cero, o mensajes en `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto) |
 | Otro servicio que falla | `service_outbound_calls_failed_last_hour` creciente |
 | API caída | `/health/ready` distinto de `200` |
 
 ## La cola de mensajes muertos
 
-Un mensaje que no pudo guardarse tras `ORDER_MAX_ATTEMPTS` intentos (5) acaba en `captioning.inbox.dead`. Suele deberse a una base de datos que estuvo caída más tiempo que `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Una vez corregida la causa, devuelva los mensajes al exchange con sus claves de enrutamiento, por ejemplo con el shovel o la interfaz de gestión de RabbitMQ; la bandeja de entrada garantiza que un mensaje ya tratado no haga nada dos veces.
+Un mensaje que no pudo guardarse tras `ORDER_MAX_ATTEMPTS` intentos (5) acaba en `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto). Suele deberse a una base de datos que estuvo caída más tiempo que `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Una vez corregida la causa, devuelva los mensajes al exchange con sus claves de enrutamiento, por ejemplo con el shovel o la interfaz de gestión de RabbitMQ; la bandeja de entrada garantiza que un mensaje ya tratado no haga nada dos veces.

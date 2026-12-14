@@ -75,7 +75,7 @@ The figures cover the last hour:
 |---|---|---|
 | `messaging` | `published` | Messages the publisher sent: events and orders |
 | | `consumed` | Messages the subscriber took |
-| | `retried`, `dead_lettered` | Messages sent to `.retry`, and to `.dead` after `ORDER_MAX_ATTEMPTS` |
+| | `retried`, `dead_lettered` | Messages sent to `ORDER_RETRY_QUEUE`, and to `ORDER_DEAD_LETTER_QUEUE` after `ORDER_MAX_ATTEMPTS` |
 | | `reconnections` | Times a connection to the broker was opened again |
 | `queue` | `pending`, `processing`, `failed` | Jobs of every type |
 | `outbound_calls` | `target` | `file-manager`, `transcription` or `translation` |
@@ -146,7 +146,7 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 | `oldest_pending_seconds` of `CAPTIONING_START` | The queue | How long captionings wait for room under the transcription limit |
 | Captionings `waiting`, `transcribing` or `translating` for much longer than usual | The list by status | A message lost, a service that stopped answering on the bus, or a grant answer that was rejected |
 | `outbound_calls[].failed` | The metrics | Another service fails through its API |
-| `dead_lettered` | The metrics, and the queue `captioning.inbox.dead` | Messages that could not be stored after `ORDER_MAX_ATTEMPTS` |
+| `dead_lettered` | The metrics, and the queue `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default) | Messages that could not be stored after `ORDER_MAX_ATTEMPTS` |
 | `Rejected the message` | The log of the subscriber | A message failed the signature or sealing checks; its captioning may stay where it was |
 | The health of the API | `/health/ready` | The API reaches its database |
 
@@ -157,10 +157,10 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 | Captioning job failed | Any `notification_generated` |
 | Captionings failing | More `captioning_failed` than usual in an hour |
 | Work stuck | A captioning in progress older than the longest transcription you expect, plus `POLL_FALLBACK_MS` with `both` |
-| Dead messages | `service_messages_dead_lettered_last_hour` above zero, or messages in `captioning.inbox.dead` |
+| Dead messages | `service_messages_dead_lettered_last_hour` above zero, or messages in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default) |
 | Another service failing | `service_outbound_calls_failed_last_hour` growing |
 | API down | `/health/ready` not `200` |
 
 ## The dead queue
 
-A message that could not be stored after `ORDER_MAX_ATTEMPTS` attempts (5) lands in `captioning.inbox.dead`. It is usually a database that was down for longer than `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Once the cause is fixed, move the messages back to the exchange with their routing keys, for example with the shovel or the management interface of RabbitMQ; the inbox makes sure a message already handled does nothing twice.
+A message that could not be stored after `ORDER_MAX_ATTEMPTS` attempts (5) lands in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default). It is usually a database that was down for longer than `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Once the cause is fixed, move the messages back to the exchange with their routing keys, for example with the shovel or the management interface of RabbitMQ; the inbox makes sure a message already handled does nothing twice.

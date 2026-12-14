@@ -149,4 +149,4 @@ See [Caption every new medium](page:guides/caption-every-new-medium) for the con
 
 A rejected or ignored message is acknowledged and never retried; nothing is stored for it. If it was an answer to this service, the captioning it concerned stays where it was: cancel it and ask again once the cause is fixed.
 
-Messages that could not be stored go to `captioning.inbox.retry` and, after `ORDER_MAX_ATTEMPTS`, to `captioning.inbox.dead`; see [Operations](page:guides/operations).
+Messages that could not be stored go to `ORDER_RETRY_QUEUE` (`captioning.inbox.retry` by default) and, after `ORDER_MAX_ATTEMPTS`, to `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default); see [Operations](page:guides/operations).

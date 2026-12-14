@@ -55,4 +55,14 @@ export default class EnvironmentValues {
     public static name(fallback: string): z.ZodType<string> {
         return z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "use lowercase letters, digits, dots, dashes and underscores").default(fallback);
     }
+
+    /**
+     * A name like {@link EnvironmentValues.name} that may be left unset, for a
+     * value whose default depends on another variable.
+     *
+     * @returns The schema.
+     */
+    public static optionalName(): z.ZodType<string | undefined> {
+        return z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "use lowercase letters, digits, dots, dashes and underscores").optional();
+    }
 }

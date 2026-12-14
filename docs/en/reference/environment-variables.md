@@ -135,10 +135,12 @@ The worker checks these when it starts, together with the transports and `EVENTS
 | `PUBLISH_INTERVAL_MS` | `2000` | `publisher` | Whole number, at least 100 | How often the publisher reads the outbox. Lower makes events and orders leave sooner |
 | `PUBLISH_BATCH_SIZE` | `100` | `publisher` | 1 to 10000 | Messages sent at most at each reading |
 | `RESILIENTMQ_METRICS_ENABLED` | `true` | `subscriber`, `publisher` | `true`, `false` | Record the messaging metrics shown by `GET /v1/operations/metrics` |
-| `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | The queue the subscriber reads its orders and the events of the other services from. `<ORDER_QUEUE>.retry` and `<ORDER_QUEUE>.dead` are created with it |
+| `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | The queue the subscriber reads its orders and the events of the other services from |
+| `ORDER_RETRY_QUEUE` | `<ORDER_QUEUE>.retry` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | Queue where a message that could not be stored waits `ORDER_RETRY_DELAY_MS` before it is tried again |
+| `ORDER_DEAD_LETTER_QUEUE` | `<ORDER_QUEUE>.dead` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | Queue of the messages that ran out of attempts. It can be one queue shared with other services |
 | `ORDER_PREFETCH` | `16` | `subscriber` | 1 to 1000 | Messages the subscriber holds at once |
-| `ORDER_MAX_ATTEMPTS` | `5` | `subscriber` | 1 to 100 | Attempts to store a message before it goes to `<ORDER_QUEUE>.dead` |
-| `ORDER_RETRY_DELAY_MS` | `10000` | `subscriber` | Whole number, at least 100 | How long a message that could not be stored waits in `<ORDER_QUEUE>.retry` |
+| `ORDER_MAX_ATTEMPTS` | `5` | `subscriber` | 1 to 100 | Attempts to store a message before it goes to `ORDER_DEAD_LETTER_QUEUE` |
+| `ORDER_RETRY_DELAY_MS` | `10000` | `subscriber` | Whole number, at least 100 | How long a message that could not be stored waits in `ORDER_RETRY_QUEUE` |
 
 `NODE_EXTRA_CA_CERTS`, a variable of Node.js itself, points at a file of certificates to trust; set it in the subscriber and the publisher when the certificate of the broker comes from a private certificate authority. The worker needs it too when an API of another service uses such a certificate.
 

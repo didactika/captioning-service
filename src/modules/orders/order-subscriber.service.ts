@@ -33,8 +33,9 @@ import type { z } from "zod";
  * Each message is validated against its schema and applied through the inbox,
  * so a repeated delivery does nothing twice; nothing here calls the network.
  * A message that does not validate is acknowledged and logged, never retried.
- * A message whose storage fails goes to `<ORDER_QUEUE>.retry` and, after
- * `ORDER_MAX_ATTEMPTS`, to `<ORDER_QUEUE>.dead`.
+ * A message whose storage fails goes to `ORDER_RETRY_QUEUE` and, after
+ * `ORDER_MAX_ATTEMPTS`, to `ORDER_DEAD_LETTER_QUEUE`; unset, they are
+ * `<ORDER_QUEUE>.retry` and `<ORDER_QUEUE>.dead`.
  */
 @Injectable()
 export class OrderSubscriberService implements OnApplicationShutdown {
@@ -78,12 +79,12 @@ export class OrderSubscriberService implements OnApplicationShutdown {
                 exchanges: this.handlers(namespace).map((handler) => ({ name: exchange, type: "topic" as const, routingKey: handler.type, options: { durable: true } })),
             },
             retryQueue: {
-                queue: `${queue}.retry`,
+                queue: this.config.get<string>("ORDER_RETRY_QUEUE") ?? `${queue}.retry`,
                 options: { durable: true },
                 ttlMs: this.config.getOrThrow<number>("ORDER_RETRY_DELAY_MS"),
                 maxAttempts: this.config.getOrThrow<number>("ORDER_MAX_ATTEMPTS"),
             },
-            deadLetterQueue: { queue: `${queue}.dead`, options: { durable: true } },
+            deadLetterQueue: { queue: this.config.get<string>("ORDER_DEAD_LETTER_QUEUE") ?? `${queue}.dead`, options: { durable: true } },
             prefetch: this.config.getOrThrow<number>("ORDER_PREFETCH"),
             processingTimeoutMs: 60_000,
             shutdownTimeoutMs: 15_000,

@@ -4,6 +4,14 @@ Every change that matters to whoever deploys or calls the service. The format fo
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `ORDER_RETRY_QUEUE` and `ORDER_DEAD_LETTER_QUEUE` name the two helper queues of the
+  subscriber; unset, they stay `<ORDER_QUEUE>.retry` and `<ORDER_QUEUE>.dead`. The dead-letter
+  queue can be one queue shared with other services.
+
 ## [1.0.0] - 2026-12-12
 
 First version.
