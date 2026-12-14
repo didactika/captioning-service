@@ -10,11 +10,11 @@ export interface Rendition {
 /** A file, with its renditions and the references of its attachments. */
 export interface ManagedFile {
     readonly uuid: string;
-    readonly library: { provider: string; external_id: string };
+    /** The library that holds it, by its key. */
+    readonly library: { key: string; provider: string };
     readonly name: string;
     readonly media_type: string;
     readonly status: string;
-    readonly languages?: string[];
     readonly renditions?: Rendition[];
 }
 

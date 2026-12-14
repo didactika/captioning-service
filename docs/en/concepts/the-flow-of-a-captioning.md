@@ -24,7 +24,7 @@ The three services are documented on this portal: the file manager service, the 
 
 The file manager publishes `file_available` when a file has been uploaded and its renditions are ready. The event carries the file (its `uuid`, its library, its name, its media type and the languages known for it) and its renditions, each with `has_audio`, `has_video` and its size.
 
-With `AUTO_CAPTION=true`, the `subscriber` starts a captioning when the media type begins with one of `CAPTION_MEDIA_TYPES` (`video/` and `audio/` by default), at least one rendition has audio, and the file has no captioning in progress. It already chooses the rendition here: the lightest one with audio. When the file lists exactly one language, that language is taken as the language of the speech. The captioning gets the languages of `DEFAULT_TARGET_LANGUAGES`, at most the first `MAX_TARGETS` of them.
+With `AUTO_CAPTION=true`, the `subscriber` starts a captioning when the media type begins with one of `CAPTION_MEDIA_TYPES` (`video/` and `audio/` by default), at least one rendition has audio, and the file has no captioning in progress. It already chooses the rendition here: the lightest one with audio. No language is asked for: the transcription service detects the language of the speech. The captioning gets the languages of `DEFAULT_TARGET_LANGUAGES`, at most the first `MAX_TARGETS` of them.
 
 A captioning asked for through `POST /v1/captionings` or the order `caption_file` names only the `uuid` of the file; the rendition is chosen in the next step. Nothing is asked of the file manager yet, but a file that already has a captioning in progress is refused: the API answers `409 captioning_in_progress`, and an order ends in `captioning_failed` with the same code.
 

@@ -70,7 +70,7 @@ The service is written in TypeScript with NestJS. It is one container image that
 | Read grant | An address made by the file manager that lets whoever holds it read one rendition of a file until it expires (`MEDIA_GRANT_SECONDS`) |
 | Transcription | Writing down the speech of an audio as text, in timed segments |
 | Segment | One timed piece of text: a start and an end in milliseconds and the words said between them |
-| Language of the speech | The language the medium is spoken in. It is asked for (`source_language`), detected by the transcription service, or taken from the file when the file manager knows exactly one language for it |
+| Language of the speech | The language the medium is spoken in. It is asked for (`source_language`) or detected by the transcription service |
 | Target language | A language to caption the file into, besides that of the speech |
 | Track | One caption file of one language: the *original* track, in the language of the speech, or a *translated* one |
 | Automatic caption | A track written by this service, marked as generated in the file manager. Its key and label come from `CAPTION_KEY_TEMPLATE` and `CAPTION_LABEL_TEMPLATE` |

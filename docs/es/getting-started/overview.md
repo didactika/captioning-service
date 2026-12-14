@@ -70,7 +70,7 @@ El servicio está escrito en TypeScript con NestJS. Es una sola imagen de conten
 | Permiso de lectura | Una dirección creada por el gestor de archivos que permite a quien la tenga leer una variante de un archivo hasta que caduca (`MEDIA_GRANT_SECONDS`) |
 | Transcripción | Escribir como texto la voz de un audio, en segmentos con tiempos |
 | Segmento | Un fragmento de texto con tiempos: un inicio y un final en milisegundos y las palabras dichas entre ambos |
-| Idioma de la voz | El idioma en que se habla en el medio. Se pide (`source_language`), lo detecta el servicio de transcripción o se toma del archivo cuando el gestor de archivos conoce exactamente un idioma para él |
+| Idioma de la voz | El idioma en que se habla en el medio. Se pide (`source_language`) o lo detecta el servicio de transcripción |
 | Idioma de destino | Un idioma al que subtitular el archivo, además del de la voz |
 | Pista | Un archivo de subtítulos de un idioma: la pista *original*, en el idioma de la voz, o una *traducida* |
 | Subtítulo automático | Una pista escrita por este servicio, marcada como generada en el gestor de archivos. Su clave y su etiqueta proceden de `CAPTION_KEY_TEMPLATE` y `CAPTION_LABEL_TEMPLATE` |

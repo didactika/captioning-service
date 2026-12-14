@@ -79,7 +79,7 @@ export class StartRunner implements ProcessRunner {
                     const file = await this.files.file(captioning.fileUuid);
                     const chosen = StartRunner.lightestWithAudio(file.renditions ?? []);
 
-                    library = `${file.library.provider}:${file.library.external_id}`;
+                    library = file.library.key;
                     fileName = file.name;
 
                     if (!chosen) {

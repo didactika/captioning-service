@@ -43,10 +43,9 @@ Suba un audio o un vídeo al gestor de archivos como de costumbre. Cuando sus va
   "fired_at": "2026-12-11T09:00:00.000Z",
   "file": {
     "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
-    "library": { "provider": "local", "external_id": "media" },
+    "library": { "key": "media", "provider": "local" },
     "name": "Lesson 01",
-    "media_type": "video/mp4",
-    "languages": []
+    "media_type": "video/mp4"
   },
   "renditions": [
     { "key": "original", "kind": "original", "has_audio": true, "has_video": true, "size_bytes": 734003200 },
@@ -72,7 +71,7 @@ El subtitulado se crea con:
 | `source` | `event` |
 | Propietario | `file-manager` |
 | `priority` | `normal` |
-| `file.library` | `<provider>:<external_id>`, aquí `local:media` |
+| `file.library` | La clave de la biblioteca en el gestor de archivos, aquí `media` |
 | `file.name` | El nombre del archivo |
 | Variante | La variante más ligera con audio: primero una variante solo de audio y, si no la hay, la más pequeña. Aquí, `audio` |
 | `source_language` | El idioma del archivo cuando `languages` indica exactamente uno; en otro caso, ninguno, y el servicio de transcripción lo detecta |

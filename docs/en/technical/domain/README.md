@@ -47,7 +47,7 @@ The vertical position of an entity expresses its importance to the project objec
 
 | ID | Rule | Entities | Source |
 | --- | --- | --- | --- |
-| RN-001 | A new medium is captioned only when `AUTO_CAPTION` is on, its media type begins with one of `CAPTION_MEDIA_TYPES`, one of its renditions has audio and it has no captioning in progress; the lightest rendition with audio is used, and a file with exactly one language takes it as the language of the speech. | Captioning, File, Rendition | `CaptioningsService.fromFileAvailable` |
+| RN-001 | A new medium is captioned only when `AUTO_CAPTION` is on, its media type begins with one of `CAPTION_MEDIA_TYPES`, one of its renditions has audio and it has no captioning in progress; the lightest rendition with audio is used, and the language of the speech is detected. | Captioning, File, Rendition | `CaptioningsService.fromFileAvailable` |
 | RN-002 | A repeated `request.uuid` creates no new work; one used by another requester is refused, unless the caller sees every captioning. | Captioning | `CaptioningsService.create`, `repeated` |
 | RN-003 | A file never has two captionings in progress: the API refuses with `409 captioning_in_progress`, an order fails with `captioning_in_progress`, a new announcement is left alone. | Captioning, File | `CaptioningsService.inProgress` |
 | RN-004 | The target languages are those asked for, or `DEFAULT_TARGET_LANGUAGES`, counted once each and at most `MAX_TARGETS`: the API refuses more, an order fails with `too_many_languages`, automatic captioning takes the first `MAX_TARGETS`. | Captioning | `CaptioningsService.submit`, `refusalOf` |

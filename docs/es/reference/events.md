@@ -94,13 +94,12 @@ Con `AUTO_CAPTION=true`, inicia el subtitulado de un medio nuevo con audio y sin
 | Campo que se lee | Significado |
 |---|---|
 | `file.uuid`, `file.name` | El archivo |
-| `file.library.provider`, `file.library.external_id` | Se guardan como `file.library` del subtitulado, `<provider>:<external_id>` |
+| `file.library.key` | Se guarda como `file.library` del subtitulado |
 | `file.media_type` | Se compara con `CAPTION_MEDIA_TYPES` |
-| `file.languages` | Cuando contiene exactamente un idioma, ese es el idioma de la voz |
 | `renditions[].key`, `kind`, `has_audio`, `size_bytes` | Se elige la variante más ligera con audio: primero `kind: audio` y, si no la hay, la más pequeña |
 
 ```json
-{ "uuid": "cfd7bea1-3949-4e02-915b-ff5bfaf0a869", "fired_at": "2026-12-11T09:00:00.000Z", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", "library": { "provider": "local", "external_id": "media" }, "name": "Lesson 01", "media_type": "video/mp4", "languages": [] }, "renditions": [{ "key": "original", "kind": "original", "has_audio": true, "has_video": true, "size_bytes": 734003200 }, { "key": "audio", "kind": "audio", "has_audio": true, "has_video": false, "size_bytes": 43253760 }] }
+{ "uuid": "cfd7bea1-3949-4e02-915b-ff5bfaf0a869", "fired_at": "2026-12-11T09:00:00.000Z", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", "library": { "key": "media", "provider": "local" }, "name": "Lesson 01", "media_type": "video/mp4" }, "renditions": [{ "key": "original", "kind": "original", "has_audio": true, "has_video": true, "size_bytes": 734003200 }, { "key": "audio", "kind": "audio", "has_audio": true, "has_video": false, "size_bytes": 43253760 }] }
 ```
 
 ### `file-manager.file_deleted`

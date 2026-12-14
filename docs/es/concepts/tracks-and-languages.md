@@ -42,7 +42,7 @@ El idioma de la voz es el idioma de la pista original y el idioma desde el que p
 3. el idioma pedido: `source_language` de la solicitud o, en el subtitulado automático, el único idioma que el gestor de archivos indica para el archivo;
 4. `und`, el código de un idioma indeterminado, cuando no se conoce ninguno de los anteriores.
 
-Cuando se pide el idioma, se pasa al servicio de transcripción en `options.languages`, que entonces transcribe en ese idioma en lugar de detectarlo. Cuando no se pide, la lista está vacía y el servicio de transcripción lo detecta. En el subtitulado automático, un archivo cuya ficha en el gestor de archivos indica exactamente un idioma se transcribe en ese idioma; en un archivo sin ninguno o con varios, el idioma se detecta.
+Cuando se pide el idioma, se pasa al servicio de transcripción en `options.languages`, que entonces transcribe en ese idioma en lugar de detectarlo. Cuando no se pide, la lista está vacía y el servicio de transcripción lo detecta. El subtitulado automático nunca pide un idioma: un archivo no dice en qué idioma se habla, así que siempre se detecta.
 
 Un segmento que el servicio de transcripción marca en un idioma distinto del principal se escribe en la pista dentro de un span de idioma de WebVTT, `<lang en>…</lang>`.
 

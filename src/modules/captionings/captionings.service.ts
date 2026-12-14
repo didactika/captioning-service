@@ -179,9 +179,8 @@ export class CaptioningsService {
             uuid: randomUUID(),
             priority: "normal",
             fileUuid: event.file.uuid,
-            ...(event.file.languages.length === 1 ? { sourceLanguage: event.file.languages[0]!.toLowerCase() } : {}),
             targets: this.defaultTargets.slice(0, this.maxTargets),
-            library: `${event.file.library.provider}:${event.file.library.external_id}`,
+            library: event.file.library.key,
             fileName: event.file.name,
             rendition: rendition.key,
         });

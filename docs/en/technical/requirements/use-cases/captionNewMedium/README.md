@@ -50,7 +50,7 @@ A content team wants captions for everything in its library. The file manager an
 | --- | --- | --- |
 | 1 | Announces `file_available` with the file and its renditions. | Records the event in the inbox, so that a repeated delivery does nothing. |
 | 2 |  | Checks that the media type begins with one of `CAPTION_MEDIA_TYPES`, that a rendition has audio and that the file has no captioning in progress. |
-| 3 |  | Picks the lightest rendition with audio; a file with exactly one language takes it as the language of the speech. |
+| 3 |  | Picks the lightest rendition with audio; the language of the speech is left to be detected. |
 | 4 |  | Stores the captioning, its `CAPTIONING_START` and `captioning_started`, in one transaction, and continues with [Caption a file](../captionFile/README.md). |
 
 ## Alternative flows
