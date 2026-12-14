@@ -133,7 +133,6 @@ The worker deletes what has passed its retention once every `RETENTION_INTERVAL_
 | Audit lines | `operations.audit_log` | 365 days | `RETENTION_AUDIT_DAYS` |
 | Messages sent, and messages received and handled | `resilientmq.outbox_events`, `resilientmq.inbox_events` | 7 days | `RETENTION_MESSAGE_DAYS` |
 | Messaging metrics | `resilientmq.metric_events` | 30 days | `RETENTION_METRIC_DAYS` |
-| Marks of deleted records | `operations.deleted_record` | 30 days | `RETENTION_DELETED_RECORD_DAYS` |
 
 With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned lives in the captionings: once a captioning is deleted by retention, its file may be captioned again.
 

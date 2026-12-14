@@ -89,4 +89,10 @@ describe("the background work", () => {
         expect(worker.buildProcessUpdate(job(0), retry)).toMatchObject({ status: ProcessStatus.RETRYING, attempts: 1 });
         expect(worker.buildProcessUpdate(job(worker.maxAttempts - 1), retry)).toMatchObject({ status: ProcessStatus.FAILED, attempts: worker.maxAttempts });
     });
+
+    it("keeps no table for marks of deleted records, which it never wrote", async () => {
+        const [row] = await app.get(PrismaService).$queryRaw<{ table: string | null }[]>`SELECT to_regclass('operations.deleted_record')::text AS "table"`;
+
+        expect(row?.table).toBeNull();
+    });
 });

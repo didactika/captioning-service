@@ -92,19 +92,3 @@ model AuditLog {
   @@map("audit_log")
   @@schema("operations")
 }
-
-/// A mark left by a deleted record, so that a late event does not bring it back.
-model DeletedRecord {
-  id         Int      @id @default(autoincrement())
-  modelName  String   @map("model_name") @db.VarChar(50)
-  key        String   @db.VarChar(1100)
-  deletedAt  DateTime @map("deleted_at") @db.Timestamptz(3)
-  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
-
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@unique([modelName, key])
-  @@index([expiresAt])
-  @@map("deleted_record")
-  @@schema("operations")
-}

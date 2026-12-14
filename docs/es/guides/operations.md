@@ -133,7 +133,6 @@ El `worker` borra lo que ha superado su retención una vez cada `RETENTION_INTER
 | Líneas de auditoría | `operations.audit_log` | 365 días | `RETENTION_AUDIT_DAYS` |
 | Mensajes enviados, y mensajes recibidos y tratados | `resilientmq.outbox_events`, `resilientmq.inbox_events` | 7 días | `RETENTION_MESSAGE_DAYS` |
 | Métricas de mensajería | `resilientmq.metric_events` | 30 días | `RETENTION_METRIC_DAYS` |
-| Marcas de registros borrados | `operations.deleted_record` | 30 días | `RETENTION_DELETED_RECORD_DAYS` |
 
 Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon vive en los subtitulados: cuando la retención borra un subtitulado, su archivo puede volver a subtitularse.
 
