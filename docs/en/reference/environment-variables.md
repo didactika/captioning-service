@@ -175,7 +175,7 @@ Every variable here is validated by `api`, `worker` and `subscriber`, which load
 | `RETENTION_REQUEST_DAYS` | `30` | `worker` | Whole number, at least 1 | Days an ended captioning, its tracks and history are kept. With `EXISTING_AUTO_CAPTIONS=keep`, also how long the service remembers that a file was captioned |
 | `RETENTION_FINISHED_JOB_DAYS` | `7` | `worker` | Whole number, at least 1 | Days a job completed, canceled or skipped is kept |
 | `RETENTION_FAILED_JOB_DAYS` | `30` | `worker` | Whole number, at least 1 | Days a failed job is kept |
-| `RETENTION_OUTBOUND_CALL_DAYS` | `30` | `worker` | Whole number, at least 1 | Days the log of calls to other services is kept |
+| `RETENTION_SERVICE_CALL_DAYS` | `30` | `worker` | Whole number, at least 1 | Days the log of calls to other services is kept |
 | `RETENTION_AUDIT_DAYS` | `365` | `worker` | Whole number, at least 1 | Days the audit log is kept |
 | `RETENTION_MESSAGE_DAYS` | `7` | `worker` | Whole number, at least 1 | Days the messages sent and received are kept |
 | `RETENTION_METRIC_DAYS` | `30` | `worker` | Whole number, at least 1 | Days the messaging metrics are kept |

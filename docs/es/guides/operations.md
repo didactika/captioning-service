@@ -65,8 +65,8 @@ Las cifras cubren la última hora:
 {
   "messaging": { "window_seconds": 3600, "published": 120, "consumed": 40, "retried": 0, "dead_lettered": 0, "reconnections": 0 },
   "queue": { "pending": 18, "processing": 6, "failed": 0 },
-  "outbound_calls": [
-    { "target": "file-manager", "total": 64, "failed": 2, "average_ms": 120 }
+  "service_calls": [
+    { "service": "file-manager", "total": 64, "failed": 2, "average_ms": 120 }
   ]
 }
 ```
@@ -78,10 +78,10 @@ Las cifras cubren la última hora:
 | | `retried`, `dead_lettered` | Mensajes enviados a `ORDER_RETRY_QUEUE`, y a `ORDER_DEAD_LETTER_QUEUE` tras `ORDER_MAX_ATTEMPTS` |
 | | `reconnections` | Veces que se volvió a abrir una conexión con el broker de mensajes |
 | `queue` | `pending`, `processing`, `failed` | Trabajos de todos los tipos |
-| `outbound_calls` | `target` | `file-manager`, `transcription` o `translation` |
+| `service_calls` | `service` | `file-manager`, `transcription` o `translation` |
 | | `total`, `failed`, `average_ms` | Llamadas hechas a ese servicio a través de su API, las que fallaron y su duración media |
 
-Las cifras de mensajería las escriben el `publisher` y el `subscriber`, cuando `RESILIENTMQ_METRICS_ENABLED` es `true` (el valor predeterminado). Las llamadas a otros servicios solo existen con los transportes que usan sus API; si todo va por el bus, `outbound_calls` está vacío.
+Las cifras de mensajería las escriben el `publisher` y el `subscriber`, cuando `RESILIENTMQ_METRICS_ENABLED` es `true` (el valor predeterminado). Las llamadas a otros servicios solo existen con los transportes que usan sus API; si todo va por el bus, `service_calls` está vacío.
 
 Con `Accept: text/plain`, las mismas cifras en el formato de texto de Prometheus:
 
@@ -94,9 +94,9 @@ service_messages_reconnections_last_hour 0
 service_queue_pending 18
 service_queue_processing 6
 service_queue_failed 0
-service_outbound_calls_last_hour{target="file-manager"} 64
-service_outbound_calls_failed_last_hour{target="file-manager"} 2
-service_outbound_call_average_ms{target="file-manager"} 120
+service_calls_last_hour{service=\"file-manager\"} 64
+service_calls_failed_last_hour{service="file-manager"} 2
+service_call_average_ms{service="file-manager"} 120
 ```
 
 La ruta necesita una clave con `operations:read`; un recolector de métricas debe enviarla.
@@ -114,7 +114,7 @@ Cada proceso escribe en su salida estándar. `SERVICE_LOG_LEVEL` fija cuánto: `
 
 Todo proceso que arranca con una variable ausente o incorrecta se detiene de inmediato y registra `The <runtime> environment is not usable:` con todos los problemas.
 
-Las llamadas a otros servicios también se registran en la base de datos (`operations.webservice_log`), con su nombre, su ruta sin identificadores ni consulta, su resultado y su duración, nunca su cuerpo.
+Las llamadas a otros servicios también se registran en la base de datos (`operations.service_call`), con su nombre, su ruta sin identificadores ni consulta, su resultado y su duración, nunca su cuerpo.
 
 ## Auditoría
 
@@ -129,7 +129,7 @@ El `worker` borra lo que ha superado su retención una vez cada `RETENTION_INTER
 | Subtitulados terminados, con sus pistas y su historial | `captioning.captioning`, `captioning.track` | 30 días después de terminar | `RETENTION_REQUEST_DAYS` |
 | Trabajos completados, cancelados u omitidos | `operations.process_queue` | 7 días | `RETENTION_FINISHED_JOB_DAYS` |
 | Trabajos fallidos | `operations.process_queue` | 30 días | `RETENTION_FAILED_JOB_DAYS` |
-| Llamadas a otros servicios | `operations.webservice_log` | 30 días | `RETENTION_OUTBOUND_CALL_DAYS` |
+| Llamadas a otros servicios | `operations.service_call` | 30 días | `RETENTION_SERVICE_CALL_DAYS` |
 | Líneas de auditoría | `operations.audit_log` | 365 días | `RETENTION_AUDIT_DAYS` |
 | Mensajes enviados, y mensajes recibidos y tratados | `resilientmq.outbox_events`, `resilientmq.inbox_events` | 7 días | `RETENTION_MESSAGE_DAYS` |
 | Métricas de mensajería | `resilientmq.metric_events` | 30 días | `RETENTION_METRIC_DAYS` |
@@ -145,7 +145,7 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 | Subtitulados `failed` | `GET /v1/captionings?status=failed` | Lea el `failure.reason_code` de cada uno |
 | `oldest_pending_seconds` de `CAPTIONING_START` | La cola | Cuánto esperan los subtitulados a que haya hueco bajo el límite de transcripción |
 | Subtitulados `waiting`, `transcribing` o `translating` durante mucho más tiempo de lo habitual | La lista por estado | Un mensaje perdido, un servicio que dejó de responder en el bus o una respuesta de permiso que se rechazó |
-| `outbound_calls[].failed` | Las métricas | Otro servicio falla a través de su API |
+| `service_calls[].failed` | Las métricas | Otro servicio falla a través de su API |
 | `dead_lettered` | Las métricas, y la cola `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto) | Mensajes que no pudieron guardarse tras `ORDER_MAX_ATTEMPTS` |
 | `Rejected the message` | El registro del `subscriber` | Un mensaje no superó las comprobaciones de firma o de sellado; su subtitulado puede quedarse donde estaba |
 | El estado de salud de la API | `/health/ready` | La API llega a su base de datos |
@@ -158,7 +158,7 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 | Subtitulados que fallan | Más `captioning_failed` de lo habitual en una hora |
 | Trabajo atascado | Un subtitulado en curso más antiguo que la transcripción más larga que espera, más `POLL_FALLBACK_MS` con `both` |
 | Mensajes muertos | `service_messages_dead_lettered_last_hour` por encima de cero, o mensajes en `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto) |
-| Otro servicio que falla | `service_outbound_calls_failed_last_hour` creciente |
+| Otro servicio que falla | `service_calls_failed_last_hour` creciente |
 | API caída | `/health/ready` distinto de `200` |
 
 ## La cola de mensajes muertos

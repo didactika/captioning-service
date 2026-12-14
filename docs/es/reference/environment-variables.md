@@ -175,7 +175,7 @@ Todas las variables de este apartado las validan `api`, `worker` y `subscriber`,
 | `RETENTION_REQUEST_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conservan un subtitulado terminado, sus pistas y su historial. Con `EXISTING_AUTO_CAPTIONS=keep`, también cuánto tiempo recuerda el servicio que un archivo se subtituló |
 | `RETENTION_FINISHED_JOB_DAYS` | `7` | `worker` | Número entero, al menos 1 | Días que se conserva un trabajo completado, cancelado u omitido |
 | `RETENTION_FAILED_JOB_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva un trabajo fallido |
-| `RETENTION_OUTBOUND_CALL_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de llamadas a otros servicios |
+| `RETENTION_SERVICE_CALL_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de llamadas a otros servicios |
 | `RETENTION_AUDIT_DAYS` | `365` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de auditoría |
 | `RETENTION_MESSAGE_DAYS` | `7` | `worker` | Número entero, al menos 1 | Días que se conservan los mensajes enviados y recibidos |
 | `RETENTION_METRIC_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conservan las métricas de mensajería |

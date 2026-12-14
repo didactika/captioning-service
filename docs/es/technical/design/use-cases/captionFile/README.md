@@ -46,5 +46,5 @@ Análisis: [README](../../../analysis/use-cases/captionFile/README.md)
 | `captioning.track` | inserta y actualiza |
 | `captioning.result_part` | inserta y borra al unirlas |
 | `operations.process_queue` | inserta y actualiza trabajos |
-| `operations.webservice_log` | inserta una fila por llamada |
+| `operations.service_call` | inserta una fila por llamada |
 | `resilientmq.outbox_events` | inserta órdenes y eventos |

@@ -9,7 +9,7 @@ const BATCH = 5000;
 
 /**
  * Deletes what has passed its retention, one target per job, in batches so that
- * no statement holds a large lock: finished jobs, outbound calls, audit lines,
+ * no statement holds a large lock: finished jobs, calls to other services, audit lines,
  * published and received messages, metrics, marks of deleted records and
  * finished captionings past `RETENTION_REQUEST_DAYS`.
  */
@@ -57,8 +57,8 @@ export class RetentionRunner implements ProcessRunner {
                 return Prisma.sql`DELETE FROM "operations"."process_queue" WHERE "id" IN (SELECT "id" FROM "operations"."process_queue" WHERE "status" IN ('COMPLETED', 'CANCELED', 'SKIPPED') AND "updated_at" < ${days("RETENTION_FINISHED_JOB_DAYS")} LIMIT ${BATCH})`;
             case "failed_job":
                 return Prisma.sql`DELETE FROM "operations"."process_queue" WHERE "id" IN (SELECT "id" FROM "operations"."process_queue" WHERE "status" IN ('FAILED', 'MISSING_INFORMATION') AND "updated_at" < ${days("RETENTION_FAILED_JOB_DAYS")} LIMIT ${BATCH})`;
-            case "outbound_call":
-                return Prisma.sql`DELETE FROM "operations"."webservice_log" WHERE "id" IN (SELECT "id" FROM "operations"."webservice_log" WHERE "created_at" < ${days("RETENTION_OUTBOUND_CALL_DAYS")} LIMIT ${BATCH})`;
+            case "service_call":
+                return Prisma.sql`DELETE FROM "operations"."service_call" WHERE "id" IN (SELECT "id" FROM "operations"."service_call" WHERE "created_at" < ${days("RETENTION_SERVICE_CALL_DAYS")} LIMIT ${BATCH})`;
             case "audit_entry":
                 return Prisma.sql`DELETE FROM "operations"."audit_log" WHERE "id" IN (SELECT "id" FROM "operations"."audit_log" WHERE "created_at" < ${days("RETENTION_AUDIT_DAYS")} LIMIT ${BATCH})`;
             case "message":

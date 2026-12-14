@@ -123,7 +123,7 @@ Reduzca `MEDIA_GRANT_SECONDS` para acortar la vida de una dirección; el servici
 | Los trabajos, con sus detalles; un trabajo de inicio que recibió un permiso contiene su dirección | `RETENTION_FINISHED_JOB_DAYS` (7) o `RETENTION_FAILED_JOB_DAYS` (30) |
 | Los mensajes enviados y recibidos, tal como se escribieron o llegaron | `RETENTION_MESSAGE_DAYS` (7) |
 | El registro de auditoría: quién pidió o canceló cada subtitulado, y cada llamada rechazada | `RETENTION_AUDIT_DAYS` (365 días) |
-| El registro de las llamadas a otros servicios: nombre, ruta sin identificadores, resultado y duración | `RETENTION_OUTBOUND_CALL_DAYS` (30 días) |
+| El registro de las llamadas a otros servicios: nombre, ruta sin identificadores, resultado y duración | `RETENTION_SERVICE_CALL_DAYS` (30 días) |
 
 ## Red
 

@@ -41,6 +41,6 @@ Analysis: [README](../../../analysis/use-cases/operateService/README.md)
 | Table or entity | Operation |
 | --- | --- |
 | `operations.process_queue` | read, insert `RETENTION_CLEANUP`, delete |
-| `operations.webservice_log`, `audit_log`, `deleted_record` | read, delete |
+| `operations.service_call`, `audit_log`, `deleted_record` | read, delete |
 | `captioning.captioning` | delete ended ones past retention |
 | `resilientmq.*` | delete past retention |

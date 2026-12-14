@@ -72,7 +72,7 @@ La misma imagen se ejecuta con Docker Compose (`etc/compose/docker-compose.yaml`
 | `captioning` | `track` | Cada pista, una por idioma: tipo, estado, el contenido WebVTT mientras espera a guardarse, huella, modelo, clave y fallo. | Con su subtitulado; su contenido se vacía cuando termina |
 | `captioning` | `result_part` | Cada parte de un resultado recibido de otro servicio, con su índice y su número total. | Hasta que se unen las partes o termina el subtitulado |
 | `operations` | `process_queue` | Los trabajos anteriores con su estado, intentos, prioridad, disponibilidad y reserva; un `dedupe_key` único impide una segunda copia de un trabajo sin terminar. | `RETENTION_FINISHED_JOB_DAYS` o `RETENTION_FAILED_JOB_DAYS` |
-| `operations` | `webservice_log` | Cada llamada a la API de otro servicio: nombre, estado, ruta sin identificadores, resultado y `durationMs`. | `RETENTION_OUTBOUND_CALL_DAYS` |
+| `operations` | `service_call` | Cada llamada a la API de otro servicio: nombre, estado, ruta sin identificadores, resultado y `durationMs`. | `RETENTION_SERVICE_CALL_DAYS` |
 | `operations` | `audit_log` | Quién pidió o canceló qué subtitulado por la API, y cada llamada rechazada. | `RETENTION_AUDIT_DAYS` |
 | `operations` | `deleted_record` | Marcas de registros borrados, para que un mensaje tardío no los resucite. | `RETENTION_DELETED_RECORD_DAYS` |
 | `resilientmq` | `inbox_events`, `outbox_events`, `metric_events` | Mensajes recibidos, eventos y órdenes por enviar y métricas de la librería de mensajería. | `RETENTION_MESSAGE_DAYS`, `RETENTION_METRIC_DAYS` |

@@ -46,5 +46,5 @@ Analysis: [README](../../../analysis/use-cases/captionFile/README.md)
 | `captioning.track` | insert and update |
 | `captioning.result_part` | insert, delete once joined |
 | `operations.process_queue` | insert and update jobs |
-| `operations.webservice_log` | insert one row per call |
+| `operations.service_call` | insert one row per call |
 | `resilientmq.outbox_events` | insert orders and events |

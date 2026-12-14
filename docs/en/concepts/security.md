@@ -123,7 +123,7 @@ Lower `MEDIA_GRANT_SECONDS` to shorten the life of an address; the service renew
 | Jobs, with their details; a start job that received a grant holds its address | `RETENTION_FINISHED_JOB_DAYS` (7) or `RETENTION_FAILED_JOB_DAYS` (30) |
 | Messages sent and received, as they were written or arrived | `RETENTION_MESSAGE_DAYS` (7) |
 | The audit log: who asked for or canceled which captioning, and every refused call | `RETENTION_AUDIT_DAYS` (365 days) |
-| The log of the calls to other services: name, path without identifiers, result and duration | `RETENTION_OUTBOUND_CALL_DAYS` (30 days) |
+| The log of the calls to other services: name, path without identifiers, result and duration | `RETENTION_SERVICE_CALL_DAYS` (30 days) |
 
 ## Network
 

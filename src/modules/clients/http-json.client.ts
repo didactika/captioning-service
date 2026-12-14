@@ -1,5 +1,5 @@
 import { Logger } from "@nestjs/common";
-import { JobWebServiceStatus, type Prisma } from "@prisma/client";
+import { ServiceCallStatus, type Prisma } from "@prisma/client";
 import { readFileSync } from "node:fs";
 import { PrismaService } from "../../database/prisma.service";
 import { ServiceError } from "./service.error";
@@ -8,7 +8,7 @@ import type { HttpAnswer, ServiceEndpoint } from "../../types/clients/http-json.
 
 /**
  * Calls the HTTP API of another service with its key, writes every call to
- * `operations.webservice_log` with its duration and result, and turns every
+ * `operations.service_call` with its duration and result, and turns every
  * answer that is not a success into a {@link ServiceError}.
  */
 export abstract class HttpJsonClient {
@@ -60,7 +60,7 @@ export abstract class HttpJsonClient {
                 signal: AbortSignal.timeout(this.endpoint.timeoutMs),
             });
         } catch (error) {
-            this.log(operation, path, JobWebServiceStatus.failed, started, { kind: "unavailable" });
+            this.log(operation, path, ServiceCallStatus.failed, started, { kind: "unavailable" });
 
             throw new ServiceError(this.endpoint.name, "unavailable", 0, "unreachable", error instanceof Error ? error.message : String(error));
         }
@@ -69,7 +69,7 @@ export abstract class HttpJsonClient {
         const body = HttpJsonClient.parse(text);
 
         if (response.ok || options.accept?.includes(response.status)) {
-            this.log(operation, path, JobWebServiceStatus.completed, started, { status: response.status });
+            this.log(operation, path, ServiceCallStatus.completed, started, { status: response.status });
 
             return { status: response.status, body: body as T, headers: response.headers };
         }
@@ -77,7 +77,7 @@ export abstract class HttpJsonClient {
         const code = (body as { code?: string } | null)?.code ?? `http_${response.status}`;
         const kind = HttpJsonClient.kindOf(response.status);
 
-        this.log(operation, path, JobWebServiceStatus.failed, started, { status: response.status, code });
+        this.log(operation, path, ServiceCallStatus.failed, started, { status: response.status, code });
 
         throw new ServiceError(this.endpoint.name, kind, response.status, code, (body as { detail?: string } | null)?.detail ?? `${this.endpoint.name} answered ${response.status}`);
     }
@@ -101,10 +101,11 @@ export abstract class HttpJsonClient {
         }
     }
 
-    private log(operation: string, path: string, status: JobWebServiceStatus, started: number, result: Prisma.InputJsonObject): void {
-        this.prisma.webserviceLog.create({
+    private log(operation: string, path: string, status: ServiceCallStatus, started: number, result: Prisma.InputJsonObject): void {
+        this.prisma.serviceCall.create({
             data: {
-                webserviceName: `${this.endpoint.name}.${operation}`,
+                service: this.endpoint.name,
+                operation,
                 status,
                 details: { request: { path: path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ":uuid").replace(/\?.*$/, "") }, result, durationMs: Date.now() - started },
             },

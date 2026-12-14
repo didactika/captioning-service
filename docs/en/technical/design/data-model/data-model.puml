@@ -67,7 +67,7 @@ package "operations" {
     locked_at : timestamptz
     last_error : text
   }
-  entity webservice_log
+  entity service_call
   entity audit_log
   entity deleted_record
 }
