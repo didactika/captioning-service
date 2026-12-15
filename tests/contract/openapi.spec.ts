@@ -55,6 +55,9 @@ describe("the OpenAPI contract", () => {
         await call("POST", list, list, admin, body);
         await call("POST", list, list, stranger, body);
         await call("GET", `${list}?limit=10&status=waiting&reference=course-2026%2Funit-01&file_uuid=${body.file.uuid}`, list, admin);
+        await call("GET", `${list}?page=1&limit=1`, list, admin);
+        await call("GET", `${list}?cursor=eyJjcmVhdGVkX2F0IjoiMjA5OS0wMS0wMVQwMDowMDowMC4wMDBaIiwidXVpZCI6ImZmZmZmZmZmLWZmZmYtNGZmZi04ZmZmLWZmZmZmZmZmZmZmZiJ9&limit=1`, list, admin);
+        await call("GET", `${list}?page=1&cursor=x`, list, admin);
         await call("GET", `/v1/captionings/${uuid}`, one, reader);
         await call("GET", "/v1/captionings/00000000-0000-4000-8000-000000000000", one, admin);
         await call("DELETE", `/v1/captionings/${uuid}`, one, admin);

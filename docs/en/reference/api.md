@@ -78,13 +78,14 @@ List captionings, newest first.
 
 | Query parameter | Meaning |
 |---|---|
+| `page` | The page, from 1, 1 by default; not with `cursor` |
 | `limit` | Size of the page, 1 to 200, 50 by default |
-| `cursor` | The `next_cursor` of the previous page |
+| `cursor` | The `pagination.nextCursor` of the previous page; not with `page` |
 | `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` or `canceled` |
 | `reference` | Exactly this reference, up to 200 characters |
 | `file_uuid` | Only the captionings of this file |
 
-The answer is `200` with `items`, a list of captionings, and `next_cursor`, `null` on the last page. An invalid cursor or parameter answers `400 invalid_request`.
+The answer is `200` in HAL, as @didactika/prisma-autoread writes it: `data`, the captionings; `pagination`, with `page`, `limit`, `total`, `totalPages`, `hasNext`, `hasPrev` and, by cursor, `nextCursor`; and `_links`, with `self`, `first`, `last`, `prev` and `next` by page, or `self` and `next` by cursor. An invalid cursor or parameter, or `page` with `cursor`, answers `400 invalid_request`.
 
 ### `GET /v1/captionings/{uuid}`
 

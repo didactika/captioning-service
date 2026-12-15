@@ -2,12 +2,14 @@ import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ResilientEventPublisher } from "@resilientmq/core";
 import { EventStores } from "./event-stores";
+import { OutboxSettlement } from "./outbox-settlement";
 import ResilientMqLoggingAdapter from "./resilient-mq-logging.adapter";
 
 /**
  * Sends the facts of the outbox to the broker, in batches, with the delivery
  * guarantees of the messaging library: claim with a lease, retries with backoff
  * and a fencing token so that two replicas never publish the same row twice.
+ * A fact nobody listens to is settled as published; see {@link OutboxSettlement}.
  */
 @Injectable()
 export class EventPublisherService implements OnApplicationShutdown {
@@ -42,6 +44,10 @@ export class EventPublisherService implements OnApplicationShutdown {
             },
             exchange: { name: this.config.getOrThrow<string>("EVENT_EXCHANGE"), type: "topic" },
             ...stores.publisherOptions,
+            store: OutboxSettlement.over(stores.publisherOptions.store, {
+                namespace: this.config.getOrThrow<string>("EVENT_NAMESPACE"),
+                orderRetryMs: this.config.getOrThrow<number>("OUTBOX_ORDER_RETRY_MS"),
+            }),
             instantPublish: false,
             pendingEventsCheckIntervalMs: this.config.getOrThrow<number>("PUBLISH_INTERVAL_MS"),
             pendingEventsBatchSize: this.config.getOrThrow<number>("PUBLISH_BATCH_SIZE"),

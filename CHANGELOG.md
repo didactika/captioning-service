@@ -14,6 +14,10 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Changed
 
+- **Breaking:** `GET /v1/captionings` answers HAL as @didactika/prisma-autoread writes it, `{ data,
+  pagination, _links }`, instead of `{ items, next_cursor }`. A page is asked by number with
+  `page` and `limit`, or by `cursor` with the `pagination.nextCursor` of the previous page;
+  `pagination` adds `total` and `totalPages`, and the links are absolute under `PUBLIC_BASE_URL`.
 - The log of the calls to the other services is the table `operations.service_call` (it was
   `operations.webservice_log`), with the columns `service` and `operation` (they were one
   column, `webservice_name`, `<service>.<operation>`) and the status type `ServiceCallStatus`.
@@ -22,6 +26,14 @@ Every change that matters to whoever deploys or calls the service. The format fo
 - `GET /v1/operations/metrics` gives `service_calls`, one entry per `service`, instead of
   `outbound_calls` by `target`; the Prometheus lines are `service_calls_last_hour`,
   `service_calls_failed_last_hour` and `service_call_average_ms`, labelled by `service`.
+
+### Fixed
+
+- A fact nobody listens to no longer holds the outbox back. The broker returns such a message
+  and the publisher tried it again every five seconds, for ever and ahead of the messages never
+  sent, so with enough of them nothing else left the service. It now counts as published. An
+  order whose receiver has no queue yet still waits in the outbox and is sent again every
+  `OUTBOX_ORDER_RETRY_MS` (one minute).
 
 ## [1.0.0] - 2026-12-12
 

@@ -134,6 +134,7 @@ El `worker` comprueba estas variables al arrancar, junto con los transportes y `
 | `EVENT_EXCHANGE` | `events` | `subscriber`, `publisher` | Letras minúsculas, dígitos, `.`, `-`, `_` | El exchange de tipo topic compartido con los otros servicios |
 | `PUBLISH_INTERVAL_MS` | `2000` | `publisher` | Número entero, al menos 100 | Con qué frecuencia lee el `publisher` la bandeja de salida. Un valor más bajo hace que los eventos y las órdenes salgan antes |
 | `PUBLISH_BATCH_SIZE` | `100` | `publisher` | De 1 a 10000 | Mensajes enviados como máximo en cada lectura |
+| `OUTBOX_ORDER_RETRY_MS` | `60000` | `publisher` | 1000 o más | Espera antes de volver a enviar una orden cuyo receptor aún no tiene cola. Un hecho del servicio que nadie escucha no se vuelve a enviar: cuenta como publicado |
 | `RESILIENTMQ_METRICS_ENABLED` | `true` | `subscriber`, `publisher` | `true`, `false` | Registrar las métricas de mensajería que muestra `GET /v1/operations/metrics` |
 | `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | La cola de la que el `subscriber` lee sus órdenes y los eventos de los otros servicios |
 | `ORDER_RETRY_QUEUE` | `<ORDER_QUEUE>.retry` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | Cola en la que espera `ORDER_RETRY_DELAY_MS` un mensaje que no se pudo guardar antes de volver a intentarse |

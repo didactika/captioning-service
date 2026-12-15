@@ -76,14 +76,15 @@ curl -H "$AUTH" "$CP/v1/captionings?file_uuid=0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d
 | `status` | Only captionings in this status |
 | `reference` | Only those with exactly this reference |
 | `file_uuid` | Only those of this file |
+| `page` | The page, from 1; 1 by default |
 | `limit` | Size of the page, 1 to 200; 50 by default |
-| `cursor` | The `next_cursor` of the previous page |
+| `cursor` | The `pagination.nextCursor` of the previous page, to read by cursor instead of by page |
 
 The list is ordered from the newest to the oldest. A key without `captionings:read_all` lists only its own captionings.
 
 ```json
 {
-  "items": [
+  "data": [
     {
       "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
       "reference": null,
@@ -107,13 +108,20 @@ The list is ordered from the newest to the oldest. A key without `captionings:re
       "finished_at": null
     }
   ],
-  "next_cursor": null
+  "pagination": { "page": 1, "limit": 50, "total": 1, "totalPages": 1, "hasNext": false, "hasPrev": false },
+  "_links": {
+    "self": { "href": "https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=50" },
+    "first": { "href": "https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=50" },
+    "last": { "href": "https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=50" }
+  }
 }
 ```
 
 ### Page through
 
-When `next_cursor` is not `null`, there are more: send it back as `cursor` with the same filters. A cursor not written by the service answers `400 invalid_request` with `cursor is not valid.`. The cursor is a position, not a page number: captionings created while you page do not shift the pages.
+The answer is HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` (`page`, `limit`, `total`, `totalPages`, `hasNext`, `hasPrev`) and `_links`. Follow `_links.next` until it is gone, or ask for any page with `page`; the links keep the filters.
+
+To read a list that keeps growing without skipping or repeating captionings, read it by cursor: send `cursor` instead of `page`, and the answer carries `pagination.nextCursor` and a `next` link until the last page. A cursor is a position, not a page number: captionings created while you page do not shift the pages. A cursor not written by the service answers `400 invalid_request` with `cursor is not valid.`, and `page` with `cursor` answers `400` too.
 
 ## Cancel
 
