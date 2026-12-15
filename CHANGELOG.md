@@ -6,6 +6,14 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ## [Unreleased]
 
+### Fixed
+
+- A captioning whose transcript arrived whole no longer holds a transcription slot while it
+  waits for a translation slot (`TRANSLATION_MAX_IN_FLIGHT`). When translation was the slower
+  side, transcribed captionings filled `TRANSCRIPTION_MAX_IN_FLIGHT` and nothing new was sent
+  to transcription, leaving the speech engine idle. A migration adds `transcribed_at` and fills
+  it for the captionings already transcribed.
+
 ### Added
 
 - `EXISTING_MANUAL_CAPTIONS` (`use` by default, or `ignore`). With `use`, when a file has a

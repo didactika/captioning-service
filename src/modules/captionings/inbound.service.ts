@@ -296,6 +296,8 @@ export class InboundService {
             const received = await activeClient().resultPart.count({ where: { captioningUuid: captioning.uuid, origin } });
 
             if (received >= part.count) {
+                if (origin === "transcription") await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { transcribedAt: new Date() } });
+
                 await this.queue.enqueue(next as typeof ProcessType.TRANSCRIPT_READY, details as { captioningUuid: string }, { priority: QUEUE_PRIORITY[captioning.priority] });
             }
         });
