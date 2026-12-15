@@ -118,7 +118,7 @@ El `worker` comprueba estas variables al arrancar, junto con los transportes y `
 | `POLL_INTERVAL_MS` | `15000` | `worker` | Número entero, al menos 100 | Con `api` y `both`: con qué frecuencia se lee una transcripción o una traducción, más hasta la mitad de ese valor al azar. Un valor más bajo da resultados antes y más llamadas |
 | `POLL_FALLBACK_MS` | `600000` | `worker` | Número entero, al menos 1000 | Con `both`: cuánto tiempo tienen los eventos antes de que se consulte la API. Fíjela por encima de lo que tardan la mayoría de las transcripciones, para que la consulta solo recupere mensajes perdidos |
 | `MEDIA_GRANT_SECONDS` | `21600` | `worker` | De 60 a 604800 | Vida de un permiso de lectura del audio, seis horas por defecto. Debe cubrir el tiempo que una transcripción puede esperar en la cola del servicio de transcripción antes de leer el audio. Redúzcala para acortar la vida de la dirección |
-| `TRANSCRIPTION_MAX_IN_FLIGHT` | `8` | `worker` | De 1 a 10000 | Subtitulados enviados a la vez al servicio de transcripción: los que están en `transcribing`. Súbala a medida que crezca el servicio de transcripción |
+| `TRANSCRIPTION_MAX_IN_FLIGHT` | `8` | `worker` | De 1 a 10000 | Subtitulados enviados a la vez al servicio de transcripción: los que están en `transcribing` y aún no tienen la transcripción completa (uno que espera hueco de traducción ya no cuenta). Súbala a medida que crezca el servicio de transcripción |
 | `TRANSLATION_MAX_IN_FLIGHT` | `8` | `worker` | De 1 a 10000 | Subtitulados enviados a la vez al servicio de traducción: los que están en `translating`. Súbala a medida que crezca el servicio de traducción |
 
 ## Eventos

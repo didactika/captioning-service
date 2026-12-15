@@ -18,7 +18,8 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
 
 /**
  * `CAPTIONING_START`: when fewer than `TRANSCRIPTION_MAX_IN_FLIGHT` captionings
- * are being transcribed, gets a read grant of `MEDIA_GRANT_SECONDS` for the
+ * are being transcribed (one whose transcript arrived whole no longer counts,
+ * even while it waits for a translation slot), gets a read grant of `MEDIA_GRANT_SECONDS` for the
  * lightest rendition of the file with audio and sends `transcribe_media`.
  * Through the API of the file manager (`FILE_MANAGER_TRANSPORT=api`) it does
  * both at once. By the bus it first sends `issue_read_grant` and ends; the
@@ -83,7 +84,7 @@ export class StartRunner implements ProcessRunner {
             }
         }
 
-        if (await this.prisma.captioning.count({ where: { status: CaptioningStatus.TRANSCRIBING } }) >= this.maxInFlight) {
+        if (await this.prisma.captioning.count({ where: { status: CaptioningStatus.TRANSCRIBING, transcribedAt: null } }) >= this.maxInFlight) {
             return { id: process.id, result: "notYet", reason: "TRANSCRIPTION_MAX_IN_FLIGHT reached", retryAfterMs: 5000 };
         }
 
