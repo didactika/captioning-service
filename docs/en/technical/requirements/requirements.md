@@ -16,7 +16,7 @@ sourceOfTruth: code
 | RF-003 | Another service can ask for a captioning and cancel it with the orders `caption_file` and `cancel_captioning` on the message bus. | Must | `OrderSubscriberService` | UC-003, UC-006 |
 | RF-004 | The service gets a read grant of the audio, has it transcribed, writes the original track, has it translated and stores every track in the file manager as WebVTT. | Must | `StartRunner`, `TranscriptReadyRunner`, `TranslationReadyRunner`, `TrackPublicationRunner` | UC-004 |
 | RF-005 | The service never replaces a caption written by a person, and keeps the automatic captions it stored unless asked with `force`, as `EXISTING_AUTO_CAPTIONS` says. | Must | `TrackPublicationRunner`, `CaptioningsService.keeps` | UC-001, UC-004 |
-| RF-006 | The service limits the captionings it sends at once to transcription and to translation. | Must | `TRANSCRIPTION_MAX_IN_FLIGHT`, `TRANSLATION_MAX_IN_FLIGHT` | UC-004 |
+| RF-006 | The service sends every captioning at once and follows its stage (`transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`); the queues are those of the transcription and translation services. | Must | `TRANSCRIPTION_MEDIA_ON_DEMAND` | UC-004 |
 | RF-007 | A requester can read a captioning with its tracks, history and requests sent, and list its captionings by status, `reference` or file, page by page. | Must | `CaptioningsService.get`, `list` | UC-005 |
 | RF-008 | A captioning can be canceled over HTTP, by order or by deleting its file; the work asked of the other services is canceled too. | Must | `CaptioningLedger.cancel`, `RemoteCancellationRunner` | UC-006 |
 | RF-009 | The service publishes `captioning_started`, `caption_published`, `captioning_completed`, `captioning_failed`, `captioning_canceled` and `notification_generated`. | Must | `EventOutbox`, `EventPublisherService` | UC-003, UC-007 |
@@ -31,7 +31,7 @@ sourceOfTruth: code
 | --- | --- | --- | --- | --- |
 | RNF-001 | Safety of people's work | No path of the service replaces a caption whose origin is `manual`. | Every track is written with a condition; tested by the API and by the bus | Must |
 | RNF-002 | Reliability | Every step is a job in a PostgreSQL queue, tried again with growing waits; messages are applied once, in any order. | Jobs claimed with `FOR UPDATE SKIP LOCKED` under a lease; tested with the events of the translation in every order | Must |
-| RNF-003 | Restraint | The service never floods the engines of the other services. | At most `TRANSCRIPTION_MAX_IN_FLIGHT` and `TRANSLATION_MAX_IN_FLIGHT` captionings sent at once; the rest wait here | Must |
+| RNF-003 | Restraint | Only a few read grants are ever open. | By the bus the medium is given only when the transcription service asks for it, with a grant of `MEDIA_GRANT_SECONDS` (one hour); that service asks for as many at once as its engine has slots. |
 | RNF-004 | Least exposure of media | The service never reads the media. | It hands the transcription service a short read grant of one rendition, which can travel sealed | Must |
 | RNF-005 | Flexibility of deployment | The other services can be reached by the bus, their APIs, or both. | `SERVICES_TRANSPORT`, `FILE_MANAGER_TRANSPORT`; tested without a single message on the bus | Should |
 | RNF-006 | Security | Every route but health needs a service key or a token with its scope; messages can be signed, checked and have fields sealed. | `AuthGuard`, `@RequireScope`, `EVENT_SIGNATURE_CHECK`, `EVENT_ENCRYPTION_CHECK` | Must |

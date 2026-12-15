@@ -48,10 +48,10 @@ Una vez guardado el subtitulado, el `worker` une los otros tres servicios: consi
 
 | Paso | Actor | Sistema |
 | --- | --- | --- |
-| 1 |  | Espera a que haya sitio por debajo de `TRANSCRIPTION_MAX_IN_FLIGHT`, consigue un permiso de lectura de la versión durante `MEDIA_GRANT_SECONDS` y pide la transcripción; el subtitulado pasa a `transcribing`. |
+| 1 |  | Pide la transcripción enseguida (por el bus sin la dirección del medio, que se da con `provide_media` cuando el servicio de transcripción la pide con `media_requested`, con un permiso de lectura de `MEDIA_GRANT_SECONDS`); el subtitulado pasa a `transcription_requested` y después a `transcribing` con `transcription_started`. |
 | 2 |  | Guarda una sola vez cada parte de la transcripción según llega, por evento o por consulta; la última parte encola `TRANSCRIPT_READY`. |
 | 3 |  | Une las partes, comprueba su huella y escribe la pista original en WebVTT con su `TRACK_PUBLICATION`. |
-| 4 |  | Espera a que haya sitio por debajo de `TRANSLATION_MAX_IN_FLIGHT` y pide la traducción de los demás idiomas; el subtitulado pasa a `translating` con una pista `pending` por idioma. |
+| 4 |  | Pide enseguida la traducción de los demás idiomas; el subtitulado pasa a `translation_requested` y después a `translating` con `translation_started`, con una pista `pending` por idioma. |
 | 5 |  | Guarda las partes de cada idioma; la última encola `TRANSLATION_READY`, que escribe la pista y su `TRACK_PUBLICATION`. |
 | 6 |  | Guarda cada pista con una condición: si en su clave hay un subtítulo de una persona, lo conserva; marca la pista `stored` o `kept` y publica `caption_published`. |
 | 7 |  | Con su última pista, bloquea el subtitulado y lo cierra. |
@@ -71,7 +71,7 @@ Una vez guardado el subtitulado, el `worker` une los otros tres servicios: consi
 | ID | Regla |
 | --- | --- |
 | RN-006 | El permiso de lectura se crea justo antes de la transcripción, durante `MEDIA_GRANT_SECONDS`, y se renueva hasta `MEDIA_GRANT_RENEWALS` veces. |
-| RN-007 | Como mucho `TRANSCRIPTION_MAX_IN_FLIGHT` subtitulados transcriben y `TRANSLATION_MAX_IN_FLIGHT` traducen; los demás esperan sin gastar intentos. |
+| RN-007 | Cada subtitulado se envía enseguida; los servicios de transcripción y de traducción llevan las colas. |
 | RN-008 | Un resultado que llega en partes se une en orden y se comprueba con su huella antes de usarse. |
 | RN-009 | El idioma del habla recibe la pista original; cada otro idioma de destino, una pista traducida; un medio sin habla se completa sin pistas. |
 | RN-010 | Cada pista se guarda en su propio trabajo, con el nombre de `CAPTION_KEY_TEMPLATE` y `CAPTION_LABEL_TEMPLATE`, en WebVTT; un idioma que no se puede traducir hace fallar solo su pista. |

@@ -103,7 +103,7 @@ A caption a person wrote in the language of the speech has been reviewed, so it 
 
 - the service looks, among the captions of the file with the origin `manual`, for one in the language of the speech: the same code first (`es`), then the same main language (`es-mx` for `es`);
 - when it finds one, the target languages are translated from its text, with its times, instead of from the transcription;
-- no automatic track is written in that language: the original track ends `kept` under the key of the person's caption and `caption_published` is published with `status: kept`; the history shows the step `translating` with the reason `manual_caption`;
+- no automatic track is written in that language: the original track ends `kept` under the key of the person's caption and `caption_published` is published with `status: kept`; the history shows the step `translation_requested` with the reason `manual_caption`;
 - when the captioning gives `source_language`, the caption is looked for before anything else and, when found, nothing is transcribed at all; otherwise the audio is transcribed first, to know the language, and the caption is looked for then.
 
 How the caption is read depends on `FILE_MANAGER_TRANSPORT`. With `api`, it is listed and read through the API of the file manager. With `bus`, the order `read_attachment` is sent and the answer `attachment_read` or `attachment_read_refused` is waited for, up to `MANUAL_CAPTION_WAIT_SECONDS`; an answer that does not arrive in time is not waited for, and the captioning goes on from the transcription. When the event `file_available` lists the attachments of the file and none is a caption of a person, nothing is asked.

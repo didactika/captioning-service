@@ -11,7 +11,7 @@ state "captionFile" as captionFile {
   state " " as Closed
 
   [*] --> Waiting
-  Waiting --> Waiting : System waits for room under TRANSCRIPTION_MAX_IN_FLIGHT
+  Waiting --> Waiting : System waits for a worker
   Waiting --> Transcribing : System gets a read grant of the audio and asks for the transcription
   Transcribing --> Waiting : System asks for a new grant when the address stopped working
   Transcribing --> Closed : System completes a medium without speech, or fails a transcription that failed

@@ -116,7 +116,7 @@ describe("captionings, with orders and events on the bus", () => {
 
         expect(view).toMatchObject({ status: "completed", language: "es", source_language: null, file: { uuid: FILE, library: { provider: "local", external_id: "media" } }, transcription: { uuid: transcribe!.payload.request.uuid }, translation: { uuid: translationUuid } });
         expect(view.tracks.map((track: Json) => [track.language, track.kind, track.status, track.key])).toEqual([["es", "original", "stored", "es-auto"], ["en", "translated", "stored", "en-auto"], ["fr", "translated", "stored", "fr-auto"]]);
-        expect(view.history.map((step: Json) => step.status)).toEqual(["waiting", "transcribing", "translating", "completed"]);
+        expect(view.history.map((step: Json) => step.status)).toEqual(["waiting", "transcription_requested", "transcribed", "translation_requested", "completed"]);
         expect(services.attachments.get(FakeServices.attachmentKey(FILE, "fr-auto"))).toMatchObject({ label: "Français (auto)" });
         expect((await outboxEvents(app)).map((event) => event.name).filter((name) => name.startsWith("caption"))).toEqual(["captioning_started", "caption_published", "caption_published", "caption_published", "captioning_completed"]);
         expect(await app.get(PrismaService).track.count({ where: { content: { not: null } } })).toBe(0);
@@ -158,7 +158,7 @@ describe("captionings, with orders and events on the bus", () => {
         await deliver("translation.translation_request_completed", { request: { uuid: translationUuid }, status: "completed", targets: [{ language: "en", status: "done" }, { language: "fr", status: "failed", reason_code: "pair_unsupported" }] });
         await drainQueue(app);
 
-        expect((await app.get(PrismaService).captioning.findFirstOrThrow()).status).toBe("TRANSLATING");
+        expect((await app.get(PrismaService).captioning.findFirstOrThrow()).status).toBe("TRANSLATION_REQUESTED");
 
         await translationDone(translationUuid, "en");
         await translationDone(translationUuid, "en");
@@ -238,11 +238,11 @@ describe("captionings, with orders and events on the bus", () => {
 
         const rows = await app.get(PrismaService).captioning.findMany({ orderBy: { createdAt: "asc" } });
 
-        expect(rows.find((row) => row.uuid === first)).toMatchObject({ status: "TRANSCRIBING", source: "order", targets: ["pt"], rendition: "audio", libraryProvider: "local", libraryExternalId: "media" });
+        expect(rows.find((row) => row.uuid === first)).toMatchObject({ status: "TRANSCRIPTION_REQUESTED", source: "order", targets: ["pt"], rendition: "audio", libraryProvider: "local", libraryExternalId: "media" });
         expect(rows.find((row) => row.uuid === second)).toMatchObject({ status: "CANCELED" });
     });
 
-    it("waits while TRANSCRIPTION_MAX_IN_FLIGHT captionings are being transcribed", async () => {
+    it("sends a captioning to transcription at once, however many the transcription service already has", async () => {
         const other = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091";
 
         services.files.set(other, { uuid: other, media_type: "video/mp4", renditions: [{ key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1000 }] });
@@ -251,8 +251,8 @@ describe("captionings, with orders and events on the bus", () => {
 
         const outcomes = await drainQueue(app);
 
-        expect(outcomes[0]).toMatchObject({ type: ProcessType.CAPTIONING_START, result: "notYet" });
-        expect(await orders("transcribe_media")).toHaveLength(0);
+        expect(outcomes[0]).toMatchObject({ type: ProcessType.CAPTIONING_START, result: "succeeded" });
+        expect(await orders("transcribe_media")).toHaveLength(1);
     });
 
     it("asks for a captioning through the API, lists it and cancels it", async () => {
@@ -265,7 +265,7 @@ describe("captionings, with orders and events on the bus", () => {
         await drainQueue(app, [ProcessType.CAPTIONING_START]);
 
         const [transcribe] = await orders("transcribe_media");
-        const list = await app.inject({ method: "GET", url: `/v1/captionings?file_uuid=${FILE}&status=transcribing`, headers: keys.writer!.header });
+        const list = await app.inject({ method: "GET", url: `/v1/captionings?file_uuid=${FILE}&status=transcription_requested`, headers: keys.writer!.header });
         const canceled = await app.inject({ method: "DELETE", url: `/v1/captionings/${body.uuid}`, headers: keys.writer!.header });
 
         expect(transcribe!.payload.options).toEqual({ languages: ["es"] });

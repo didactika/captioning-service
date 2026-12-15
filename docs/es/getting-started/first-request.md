@@ -69,7 +69,9 @@ Pregunte cada pocos segundos. `status` pasa por:
 
 | Estado | Qué está ocurriendo |
 |---|---|
-| `waiting` | El servicio está obteniendo un permiso de lectura del audio, o espera hasta que se estén transcribiendo menos de `TRANSCRIPTION_MAX_IN_FLIGHT` subtitulados |
+| `waiting` | El servicio está a punto de enviarlo |
+| `transcription_requested`, `transcribing`, `transcribed` | En la cola del servicio de transcripción, transcribiéndose, transcrito |
+| `translation_requested` | En la cola del servicio de traducción |
 | `transcribing` | El servicio de transcripción está escribiendo la voz. `transcription.uuid` es la solicitud que se le envió |
 | `translating` | La pista original está escrita y el servicio de traducción la traduce. `translation.uuid` es la solicitud que se le envió |
 | `completed`, `failed`, `canceled` | Ha terminado |

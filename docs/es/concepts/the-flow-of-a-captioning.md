@@ -34,7 +34,7 @@ Este servicio guarda: el subtitulado, en `waiting`, con el archivo, la variante 
 
 El servicio de subtitulado nunca lee, copia ni reenvía los medios. Entrega al servicio de transcripción una dirección, un *permiso de lectura*, que el gestor de archivos crea para una variante de un archivo y que solo funciona hasta que caduca. El permiso se crea justo antes de pedir la transcripción, nunca cuando se guarda el subtitulado, de modo que no caduca mientras el subtitulado espera en la cola.
 
-Antes de pedirlo, el `worker` espera hasta que haya menos de `TRANSCRIPTION_MAX_IN_FLIGHT` subtitulados en `transcribing`.
+El `worker` lo pide enseguida, tenga el servicio de transcripción los subtitulados que tenga: ese servicio lleva la cola, con las solicitudes de su API por delante de las órdenes. Por el bus el medio se da a demanda (`media_requested` y después `provide_media` con un permiso de lectura de una hora).
 
 ### Con `FILE_MANAGER_TRANSPORT=bus` (el valor predeterminado)
 
@@ -104,7 +104,7 @@ Este servicio guarda: el WebVTT de la pista, su huella y el modelo que indicó e
 
 Los idiomas de destino son los del subtitulado menos el idioma de la voz, que ya tiene su pista original. Cuando no queda ninguno, el subtitulado se queda en `transcribing` hasta que se guarda su pista original.
 
-En otro caso, el `worker` espera hasta que haya menos de `TRANSLATION_MAX_IN_FLIGHT` subtitulados en `translating` y después envía al servicio de traducción una solicitud con un `request.uuid` nuevo, el `uuid` del subtitulado como `reference`, el idioma de la voz como `source_language`, los idiomas de destino y los segmentos de la transcripción como contenido del tipo `segments`:
+En otro caso, el `worker` envía enseguida al servicio de traducción una solicitud con un `request.uuid` nuevo, el `uuid` del subtitulado como `reference`, el idioma de la voz como origen y los demás idiomas de destino; el subtitulado pasa a `translation_requested`, y a `translating` con `translation_started`.
 
 - con `bus`, como la orden `translate_content`;
 - con `api`, como `POST /v1/translations`, con la clave de `TRANSLATION_KEY_FILE`;
@@ -161,7 +161,7 @@ Cuando termina la última pista, el subtitulado se cierra: `completed` cuando al
 | El bus de mensajes | Los eventos y las órdenes de este servicio esperan en su bandeja de salida; lo que envían los demás espera en sus bandejas de salida. No se pierde nada |
 | Este servicio | Todo está en su base de datos y en el broker de mensajes; cuando vuelve, continúa donde estaba |
 
-Mientras la transcripción y la traducción van lentas, se envían a cada una como máximo `TRANSCRIPTION_MAX_IN_FLIGHT` y `TRANSLATION_MAX_IN_FLIGHT` subtitulados; el resto espera aquí, donde cambiar una prioridad o cancelar no cuesta nada.
+Cada subtitulado se envía enseguida: las colas son las de los servicios de transcripción y de traducción, que trabajan tan deprisa como permiten sus motores y ponen primero las solicitudes de su propia API. `history` guarda cada estado por el que pasó el subtitulado, con su hora.
 
 ## Cancelación
 

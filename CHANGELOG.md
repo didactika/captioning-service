@@ -6,6 +6,23 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- Every captioning is sent at once: the queues of the work are those of the transcription and
+  translation services, which put the requests of their own API first. `TRANSCRIPTION_MAX_IN_FLIGHT`
+  and `TRANSLATION_MAX_IN_FLIGHT` are gone.
+- New statuses follow each stage: `transcription_requested` (in the queue of the transcription
+  service), `transcribing` (on `transcription_started`), `transcribed` (transcript whole),
+  `translation_requested` (in the queue of the translation service) and `translating` (on
+  `translation_started`); `history` keeps each one with its time. A migration adds them and the job
+  `MEDIA_PROVISION`.
+- By the bus, with `TRANSCRIPTION_MEDIA_ON_DEMAND` (default), `transcribe_media` goes without the
+  address of the medium; when the transcription service reaches its turn it publishes
+  `media_requested`, and the read grant is made then and given with the new order `provide_media`
+  (sealed like `transcribe_media`). Only as many grants are open at once as the transcription engine
+  has slots. `MEDIA_GRANT_SECONDS` is one hour by default. Needs the transcription service with
+  `provide_media`; set `TRANSCRIPTION_MEDIA_ON_DEMAND=false` until it is deployed.
+
 ### Fixed
 
 - A captioning whose transcript arrived whole no longer holds a transcription slot while it

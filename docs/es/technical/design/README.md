@@ -40,7 +40,8 @@ El código se organiza por funcionalidad en `src/modules`, y cada `interface` y 
 
 | Trabajo | Qué hace |
 | --- | --- |
-| `CAPTIONING_START` | Espera a que haya sitio por debajo de `TRANSCRIPTION_MAX_IN_FLIGHT`, consigue el permiso de lectura (o lo pide por orden) y pide la transcripción. |
+| `CAPTIONING_START` | Pide la transcripción enseguida: sin la dirección del medio por el bus (`TRANSCRIPTION_MEDIA_ON_DEMAND`), o con un permiso de lectura obtenido antes. |
+| `MEDIA_PROVISION` | Con `media_requested`, obtiene un permiso de lectura de `MEDIA_GRANT_SECONDS` (o lo pide por orden) y da su dirección con `provide_media`. |
 | `TRANSCRIPTION_POLL`, `TRANSLATION_POLL` | Leen la transcripción o la traducción por la API y se la pasan a `InboundService`. |
 | `TRANSCRIPT_READY` | Une la transcripción, escribe la pista original y pide la traducción. |
 | `TRANSLATION_READY` | Une un idioma y escribe su pista. |

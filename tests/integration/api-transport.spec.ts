@@ -66,7 +66,7 @@ describe("captionings, with the other services reached through their API", () =>
 
         const captioning = await app.get(PrismaService).captioning.findUniqueOrThrow({ where: { uuid } });
 
-        expect(captioning.status).toBe("TRANSCRIBING");
+        expect(captioning.status).toBe("TRANSCRIPTION_REQUESTED");
 
         await app.get(CaptioningsService).cancelOrder(uuid);
         await drainQueue(app, [ProcessType.REMOTE_CANCELLATION]);

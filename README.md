@@ -16,7 +16,7 @@ service.
 | Languages | `DEFAULT_TARGET_LANGUAGES` for every file, or those asked for; the language of the speech gets the original track |
 | Reaching the others | `SERVICES_TRANSPORT`: orders and events on the bus (`bus`), their API with polling (`api`), or orders with the API as a fallback (`both`); the file manager by orders on the bus or through its API (`FILE_MANAGER_TRANSPORT`) |
 | Tracks | Automatic captions named by templates (`es-auto`, `Español (auto)` by default), stored only if absent or generated and unchanged; a caption put there by a person is never replaced. Captioning a file again replaces its automatic captions, or needs `force` when `EXISTING_AUTO_CAPTIONS=keep`. Captions written by people are uploaded to the file manager as usual |
-| Not falling over | Every step is a job on a PostgreSQL queue; at most `TRANSCRIPTION_MAX_IN_FLIGHT` and `TRANSLATION_MAX_IN_FLIGHT` captionings are sent at once; a read grant that stopped working is renewed |
+| Not falling over | Every step is a job on a PostgreSQL queue; every captioning is sent at once and the transcription and translation services keep the queues; by the bus the medium is given only when the transcription service asks for it, with a grant of one hour; a read grant that stopped working is renewed |
 | Following | `GET /v1/captionings/{uuid}`: status, tracks, history and the `request.uuid` sent to transcription and translation, to follow it there |
 
 Version **1.0.0**. Licence: [Apache-2.0](LICENSE).
@@ -109,7 +109,7 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `MANUAL_CAPTION_WAIT_SECONDS` | `300` | With `FILE_MANAGER_TRANSPORT=bus`, how long the answer of the file manager to `read_attachment` is waited for; after that the captioning goes on from the transcription |
 | `EXISTING_AUTO_CAPTIONS` | `replace` | `replace`: a new captioning replaces the automatic captions a file has. `keep`: a file whose automatic captions this service stored is captioned again only with `force: true` (API and order); without it the API answers `409 auto_captions_exist` and the order ends in `captioning_failed` with that code, and a medium announced again is left alone |
 | `MAX_TARGETS` | `20` | Most target languages in one captioning |
-| `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `21600`, `2` | Life of the read grant, and how many times it is renewed |
+| `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `3600`, `2` | Life of the read grant, and how many times it is renewed |
 | `SERVICES_TRANSPORT` | `bus` | `bus`, `api` or `both` |
 | `FILE_MANAGER_TRANSPORT` | `bus` | `bus`: orders to the file manager on the bus; `api`: its API |
 | `FILE_MANAGER_URL`, `FILE_MANAGER_KEY_FILE` | | The API of the file manager and its key, only for `FILE_MANAGER_TRANSPORT=api` |
@@ -117,7 +117,7 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `FILE_MANAGER_EVENT_NAMESPACE`, `TRANSCRIPTION_EVENT_NAMESPACE`, `TRANSLATION_EVENT_NAMESPACE` | `file-manager`, `transcription`, `translation` | Their namespaces on the bus |
 | `POLL_INTERVAL_MS`, `POLL_FALLBACK_MS` | `15000`, `600000` | Polling with `api`, and the wait before polling with `both` |
 | `SERVICE_TIMEOUT_MS` | `60000` | Longest wait for a call |
-| `TRANSCRIPTION_MAX_IN_FLIGHT`, `TRANSLATION_MAX_IN_FLIGHT` | `8`, `8` | Captionings sent at once to each |
+| `TRANSCRIPTION_MEDIA_ON_DEMAND` | `true` | By the bus, give the medium only when the transcription service asks for it (`media_requested`, `provide_media`) |
 | `EVENTS_ENABLED`, `EVENT_NAMESPACE`, `EVENT_MAX_BYTES` | `true`, `captioning`, 1 MiB | Its events |
 | `RABBITMQ_URL`, `EVENT_EXCHANGE`, `ORDER_QUEUE` | , `events`, `captioning.inbox` | The bus |
 | `ORDER_RETRY_QUEUE`, `ORDER_DEAD_LETTER_QUEUE` | `<ORDER_QUEUE>.retry`, `<ORDER_QUEUE>.dead` | Where a message waits before it is tried again, and where it goes after its last attempt; the second can be shared with other services |

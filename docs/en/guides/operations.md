@@ -43,7 +43,7 @@ It needs `operations:read`.
 
 How to read it:
 
-- Many `CAPTIONING_START` pending with a growing `oldest_pending_seconds`: the in-flight limit of transcription is reached. That is the limit doing its job; raise `TRANSCRIPTION_MAX_IN_FLIGHT` only if the transcription service can take more.
+- Many captionings in `transcription_requested` or `translation_requested`: they are in the queue of the transcription or translation service, which works at the pace of its engine. Their `/v1/operations/queue` and engine capacity tell how fast.
 - Many `TRANSCRIPT_READY` pending: the in-flight limit of translation is reached.
 - Many `TRANSCRIPTION_POLL` or `TRANSLATION_POLL` pending: normal with `api` or `both`; each captioning in flight has one, due at its next interval.
 - `retrying` growing: another service fails or does not answer. The metrics say which.

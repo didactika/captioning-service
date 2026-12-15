@@ -17,6 +17,7 @@ import { OrderSubscriberService } from "../../src/modules/orders/order-subscribe
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
 import { ServiceWorker } from "../../src/modules/worker/service.worker";
 import { FileManagerOrders } from "../../src/modules/work/file-manager-orders";
+import { Dispatcher } from "../../src/modules/work/dispatcher";
 import { runTransaction } from "../../src/database/transaction-context";
 import { FakeServices } from "../support/fake-services";
 import { drainQueue } from "../support/queue-drain";
@@ -71,6 +72,9 @@ describe("the AsyncAPI contract", () => {
             file_available: Schemas.FileAvailableSchema,
             file_deleted: Schemas.FileDeletedSchema,
             language_detected: Schemas.LanguageDetectedSchema,
+            media_requested: Schemas.MediaRequestedSchema,
+            transcription_started: Schemas.WorkStartedSchema,
+            translation_started: Schemas.WorkStartedSchema,
             transcription_completed: Schemas.TranscriptionCompletedSchema,
             transcription_failed: Schemas.TranscriptionFailedSchema,
             translation_completed: Schemas.TranslationCompletedSchema,
@@ -135,6 +139,7 @@ describe("the AsyncAPI contract", () => {
         await runTransaction(async () => {
             await app.get(FileManagerOrders).askGrant(other, file, "audio");
             await app.get(FileManagerOrders).askManualCaption(other, file, "es");
+            await app.get(Dispatcher).provideMedia(randomUUID(), "https://files.example.org/v1/content/grant-token");
             await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" });
         });
 

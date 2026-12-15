@@ -64,7 +64,7 @@ A captioning in `waiting` has not been sent to the transcription service yet. `t
 
 | Cause | How to tell | What to do |
 |---|---|---|
-| The in-flight limit of transcription is reached | `GET /v1/captionings?status=transcribing` lists `TRANSCRIPTION_MAX_IN_FLIGHT` captionings; `CAPTIONING_START` pending in the queue | Wait, or raise the limit if the transcription service can take more |
+| It waits in the queue of the transcription service | `transcription_requested` for a long time | Normal with a long queue; the requests made through the API of that service go first. Look at its queue and engine capacity |
 | No worker runs | `CAPTIONING_START` pending and none processing | Start the worker |
 | No publisher runs, with the file manager on the bus | The outbox grows; the file manager never receives `issue_read_grant` | Start the publisher (in Compose, the profile `events`) |
 | The file manager does not take the order | Nothing arrives there | Check that both use the same exchange, that `FILE_MANAGER_EVENT_NAMESPACE` is its namespace, and that it trusts the signing key of this service if it checks signatures |
@@ -89,7 +89,7 @@ A captioning in `waiting` has not been sent to the transcription service yet. `t
 
 | Cause | How to tell | What to do |
 |---|---|---|
-| The in-flight limit of translation was reached before | It was `transcribing` a long time with `TRANSCRIPT_READY` pending | Normal; raise `TRANSLATION_MAX_IN_FLIGHT` if the translation service can take more |
+| It waits in the queue of the translation service | `translation_requested` for a long time | Normal with a long queue; look at the queue and engine capacity of the translation service |
 | The translation is in progress there | `translation.uuid` shows it in progress in the translation service | Wait |
 | Its events do not reach this service | It shows the translation ended | As for transcription |
 | Tracks stay `ready` | The file manager has not answered `store_attachment`, or `TRACK_PUBLICATION` is retrying through its API | Check the file manager, its events and the queue |

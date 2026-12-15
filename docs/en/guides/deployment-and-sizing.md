@@ -36,8 +36,7 @@ The measured figure comes from a study in which the four services captioned ten 
 
 | Setting | Default | What it limits |
 |---|---|---|
-| `TRANSCRIPTION_MAX_IN_FLIGHT` | 8 | Captionings `transcribing` at once, across every worker |
-| `TRANSLATION_MAX_IN_FLIGHT` | 8 | Captionings `translating` at once, across every worker |
+| `TRANSCRIPTION_MEDIA_ON_DEMAND` | true | By the bus, the medium is given when the transcription service asks for it; turn it off only while the transcription service does not have `provide_media` |
 
 Each limit is checked by counting captionings in the database just before a new one is sent, so it holds across workers; two workers checking at the same moment may let one or two more through. When a limit is reached, the job waits 5 to 7.5 seconds and checks again, without spending an attempt. The rest wait here, in the queue, where changing a priority or canceling costs nothing.
 

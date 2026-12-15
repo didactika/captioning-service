@@ -1,8 +1,8 @@
 import { Injectable } from "@nestjs/common";
-import { CaptioningStatus, Prisma, ProcessType, TrackStatus, type ProcessQueue } from "@prisma/client";
+import { Prisma, ProcessType, TrackStatus, type ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
-import { CaptioningLedger } from "../captionings/captioning-ledger";
+import { CaptioningLedger, TRANSLATION_STATUSES } from "../captionings/captioning-ledger";
 import { QUEUE_PRIORITY } from "../captionings/captionings.service";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import SubtitleFormats from "../tracks/subtitle-formats";
@@ -33,7 +33,7 @@ export class TranslationReadyRunner implements ProcessRunner {
         const { captioningUuid, language } = process.details as unknown as TrackJobDetails;
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
-        if (!captioning || captioning.status !== CaptioningStatus.TRANSLATING) return { id: process.id, result: "skipped", reason: "the captioning is no longer translating" };
+        if (!captioning || !TRANSLATION_STATUSES.includes(captioning.status)) return { id: process.id, result: "skipped", reason: "the captioning is no longer translating" };
 
         const origin = `translation:${language}`;
         const joined = TranscriptReadyRunner.join(await this.prisma.resultPart.findMany({ where: { captioningUuid, origin } }));

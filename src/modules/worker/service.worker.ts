@@ -6,6 +6,7 @@ import { CaptioningLedger } from "../captionings/captioning-ledger";
 import { EventOutbox } from "../events/event-outbox";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { RoutedWorker } from "../queue/routed.worker";
+import { MediaProvisionRunner } from "../work/media-provision.runner";
 import { StartRunner } from "../work/start.runner";
 import { TrackPublicationRunner } from "../work/track-publication.runner";
 import { RemoteCancellationRunner } from "../work/remote-cancellation.runner";
@@ -59,6 +60,7 @@ export class ServiceWorker extends RoutedWorker {
         private readonly outbox: EventOutbox,
         private readonly ledger: CaptioningLedger,
         start: StartRunner,
+        provision: MediaProvisionRunner,
         transcriptionPoll: TranscriptionPollRunner,
         transcriptReady: TranscriptReadyRunner,
         translationPoll: TranslationPollRunner,
@@ -76,6 +78,7 @@ export class ServiceWorker extends RoutedWorker {
         this.maxIntervalMs = config.getOrThrow<number>("WORKER_POLL_MAX_MS");
         this.routes = {
             [ProcessType.CAPTIONING_START]: { runner: start, concurrency: config.getOrThrow<number>("WORKER_PLAN_CONCURRENCY") },
+            [ProcessType.MEDIA_PROVISION]: { runner: provision, concurrency: config.getOrThrow<number>("WORKER_PLAN_CONCURRENCY") },
             [ProcessType.TRANSCRIPTION_POLL]: { runner: transcriptionPoll, concurrency },
             [ProcessType.TRANSCRIPT_READY]: { runner: transcriptReady, concurrency: 2 },
             [ProcessType.TRANSLATION_POLL]: { runner: translationPoll, concurrency },

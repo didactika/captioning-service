@@ -94,7 +94,7 @@ The captioning is stored and its start queued in one transaction, and `captionin
 
 ## What happens next
 
-1. The worker waits for room under `TRANSCRIPTION_MAX_IN_FLIGHT`, gets a read grant of the audio and asks for the transcription: `transcribing`.
+1. The worker asks for the transcription at once: `transcription_requested`; the transcription service gives it a turn and asks for the medium (`media_requested`), which gets a read grant of one hour; then `transcribing`.
 2. The transcript becomes the original track; the other languages are asked of the translation service: `translating`.
 3. Each track is stored in the file manager as it becomes ready.
 4. The captioning ends `completed` when at least one track was stored or kept.

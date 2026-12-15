@@ -41,7 +41,7 @@ Como los modelos no hacían un trabajo real, las cifras son lo que añaden los c
 
 ## Configuración recomendada
 
-Con modelos reales, el tiempo es el de los modelos. Suba `TRANSCRIPTION_MAX_IN_FLIGHT` y `TRANSLATION_MAX_IN_FLIGHT` a medida que crezcan los servicios de transcripción y de traducción, para mantenerlos ocupados sin poner en cola allí trabajo que espera mejor aquí; véase [Despliegue y dimensionamiento](page:guides/deployment-and-sizing). Las cifras de memoria respaldan las peticiones y los límites de la base de Kubernetes tal como están.
+Con modelos reales, el tiempo es el de los modelos: los servicios de transcripción y de traducción llevan las colas y usan sus motores tanto como permiten sus ranuras.
 
 ## Cómo repetirlo
 

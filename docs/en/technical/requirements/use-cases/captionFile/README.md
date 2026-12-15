@@ -48,10 +48,10 @@ Once a captioning is stored, the `worker` joins the other three services: it get
 
 | Step | Actor | System |
 | --- | --- | --- |
-| 1 |  | Waits for room under `TRANSCRIPTION_MAX_IN_FLIGHT`, gets a read grant of the rendition for `MEDIA_GRANT_SECONDS` and asks for the transcription; the captioning moves to `transcribing`. |
+| 1 |  | Asks for the transcription at once (by the bus without the address of the medium, given with `provide_media` when the transcription service asks for it with `media_requested`, with a read grant of `MEDIA_GRANT_SECONDS`); the captioning moves to `transcription_requested`, then `transcribing` with `transcription_started`. |
 | 2 |  | Keeps each part of the transcript once as it arrives, by event or by poll; the last part queues `TRANSCRIPT_READY`. |
 | 3 |  | Joins the parts, checks their fingerprint and writes the original track in WebVTT with its `TRACK_PUBLICATION`. |
-| 4 |  | Waits for room under `TRANSLATION_MAX_IN_FLIGHT` and asks for the translation of the other languages; the captioning moves to `translating` with one `pending` track per language. |
+| 4 |  | Asks for the translation of the other languages at once; the captioning moves to `translation_requested`, then `translating` with `translation_started`, with one `pending` track per language. |
 | 5 |  | Keeps the parts of each language; the last one queues `TRANSLATION_READY`, which writes the track and its `TRACK_PUBLICATION`. |
 | 6 |  | Stores each track with a condition: when a caption of a person is at its key, keeps it; marks the track `stored` or `kept` and publishes `caption_published`. |
 | 7 |  | With its last track, locks the captioning and closes it. |
@@ -71,7 +71,7 @@ Once a captioning is stored, the `worker` joins the other three services: it get
 | ID | Rule |
 | --- | --- |
 | RN-006 | The read grant is made just before the transcription, for `MEDIA_GRANT_SECONDS`, and renewed up to `MEDIA_GRANT_RENEWALS` times. |
-| RN-007 | At most `TRANSCRIPTION_MAX_IN_FLIGHT` captionings transcribe and `TRANSLATION_MAX_IN_FLIGHT` translate; the others wait without spending attempts. |
+| RN-007 | Every captioning is sent at once; the transcription and translation services keep the queues. |
 | RN-008 | A result that arrives in parts is joined in order and checked against its fingerprint before it is used. |
 | RN-009 | The language of the speech gets the original track; every other target language a translated track; a medium without speech completes with no tracks. |
 | RN-010 | Each track is stored by its own job, named by `CAPTION_KEY_TEMPLATE` and `CAPTION_LABEL_TEMPLATE`, as WebVTT; a language that cannot be translated fails only its own track. |

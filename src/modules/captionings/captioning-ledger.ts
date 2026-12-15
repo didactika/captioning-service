@@ -7,7 +7,17 @@ import { ProcessQueueService } from "../queue/process-queue.service";
 import type { CaptioningReferenceBody, FailureBody, ServiceEvent, TrackOutcomeBody } from "../../types/events/event.types";
 
 /** The statuses of a captioning that is still being worked on. */
-export const ACTIVE_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.WAITING, CaptioningStatus.TRANSCRIBING, CaptioningStatus.TRANSLATING];
+/** While the transcription service has the captioning: asked for, then started. */
+export const TRANSCRIPTION_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.TRANSCRIPTION_REQUESTED, CaptioningStatus.TRANSCRIBING];
+
+/** While the translation service has the captioning: asked for, then started. */
+export const TRANSLATION_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.TRANSLATION_REQUESTED, CaptioningStatus.TRANSLATING];
+
+/** Once the transcription was asked for and until the captioning ends: its tracks may be published. */
+export const WORKING_STATUSES: readonly CaptioningStatus[] = [...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED, ...TRANSLATION_STATUSES];
+
+/** Every status of a captioning that has not ended. */
+export const ACTIVE_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.WAITING, ...WORKING_STATUSES];
 
 /** The statuses a track ends in. */
 export const FINAL_TRACK_STATUSES: readonly TrackStatus[] = [TrackStatus.STORED, TrackStatus.KEPT, TrackStatus.FAILED, TrackStatus.CANCELED];
@@ -140,7 +150,7 @@ export class CaptioningLedger {
 
             const captioning = await activeClient().captioning.findUnique({ where: { uuid }, include: { tracks: { orderBy: [{ kind: "asc" }, { language: "asc" }] } } });
 
-            if (!captioning || (captioning.status !== CaptioningStatus.TRANSCRIBING && captioning.status !== CaptioningStatus.TRANSLATING)) return false;
+            if (!captioning || !WORKING_STATUSES.includes(captioning.status)) return false;
             if (captioning.tracks.length === 0 || captioning.tracks.some((track) => !(FINAL_TRACK_STATUSES as TrackStatus[]).includes(track.status))) return false;
 
             const ok = captioning.tracks.some((track) => track.status === TrackStatus.STORED || track.status === TrackStatus.KEPT);
@@ -181,7 +191,7 @@ export class CaptioningLedger {
      */
     public async completeWithoutSpeech(uuid: string): Promise<boolean> {
         return await runTransaction(async () => {
-            const closed = await this.move(uuid, [CaptioningStatus.TRANSCRIBING], CaptioningStatus.COMPLETED, { finishedAt: new Date() }, "no_speech");
+            const closed = await this.move(uuid, [...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED], CaptioningStatus.COMPLETED, { finishedAt: new Date() }, "no_speech");
 
             if (!closed) return false;
 
@@ -204,8 +214,8 @@ export class CaptioningLedger {
     private async cancelThroughApi(captioning: Captioning): Promise<void> {
         if (this.ordersOnBus) return;
 
-        const transcriptionUuid = captioning.status === CaptioningStatus.TRANSCRIBING ? captioning.transcriptionUuid : null;
-        const translationUuid = captioning.status === CaptioningStatus.TRANSLATING && !captioning.translationDone ? captioning.translationUuid : null;
+        const transcriptionUuid = TRANSCRIPTION_STATUSES.includes(captioning.status) ? captioning.transcriptionUuid : null;
+        const translationUuid = TRANSLATION_STATUSES.includes(captioning.status) && !captioning.translationDone ? captioning.translationUuid : null;
 
         if (!transcriptionUuid && !translationUuid) return;
 
@@ -217,11 +227,11 @@ export class CaptioningLedger {
 
         const orders: ServiceEvent[] = [];
 
-        if (captioning.status === CaptioningStatus.TRANSCRIBING && captioning.transcriptionUuid) {
+        if (TRANSCRIPTION_STATUSES.includes(captioning.status) && captioning.transcriptionUuid) {
             orders.push({ name: "cancel_transcription", namespace: this.transcriptionNamespace, body: { request: { uuid: captioning.transcriptionUuid } } });
         }
 
-        if (captioning.status === CaptioningStatus.TRANSLATING && captioning.translationUuid && !captioning.translationDone) {
+        if (TRANSLATION_STATUSES.includes(captioning.status) && captioning.translationUuid && !captioning.translationDone) {
             orders.push({ name: "cancel_translation", namespace: this.translationNamespace, body: { request: { uuid: captioning.translationUuid } } });
         }
 

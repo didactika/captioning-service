@@ -39,7 +39,7 @@ Los tres están documentados en este portal como productos independientes: el se
 ## Qué le ocurre a un subtitulado
 
 1. El servicio guarda el subtitulado en el estado `waiting` y pone en cola su inicio.
-2. Cuando se están transcribiendo menos de `TRANSCRIPTION_MAX_IN_FLIGHT` subtitulados, obtiene un permiso de lectura de la variante más ligera del archivo que tiene audio y pide al servicio de transcripción que la transcriba. El subtitulado está en `transcribing`.
+2. Pide enseguida al servicio de transcripción que transcriba la variante más ligera del archivo que tiene audio; por el bus el permiso de lectura se obtiene solo cuando el servicio de transcripción pide el medio, así que es corto. El subtitulado queda en `transcription_requested` y después en `transcribing`.
 3. Cuando llega la transcripción, el servicio escribe la pista original y pide al servicio de traducción los demás idiomas. El subtitulado está en `translating`.
 4. Cada pista se guarda en el gestor de archivos mediante su propio trabajo en cuanto está lista.
 5. Cuando han terminado todas las pistas, el subtitulado termina en `completed`, o en `failed` cuando no se pudo guardar ninguna pista.

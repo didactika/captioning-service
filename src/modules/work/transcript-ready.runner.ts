@@ -1,10 +1,9 @@
 import { Injectable } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import { CaptioningStatus, ProcessType, TrackStatus, type ProcessQueue } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
-import { CaptioningLedger } from "../captionings/captioning-ledger";
+import { CaptioningLedger, TRANSCRIPTION_STATUSES } from "../captionings/captioning-ledger";
 import { QUEUE_PRIORITY } from "../captionings/captionings.service";
 import { ManualCaptionAnswers } from "../captionings/manual-caption-answers";
 import { TrackLedger } from "../captionings/track-ledger";
@@ -22,9 +21,9 @@ import type { KeptPart, SpeechText } from "../../types/work/transcript-ready.typ
 /**
  * `TRANSCRIPT_READY`: once every part of the transcription arrived, joins them
  * and checks their fingerprint, writes the original track as WebVTT in the
- * language of the speech, and, when fewer than `TRANSLATION_MAX_IN_FLIGHT`
- * captionings are being translated, sends `translate_content` for the target
- * languages other than that one. A medium without speech completes the
+ * language of the speech, and sends `translate_content` at once for the target
+ * languages other than that one: the queue of the work is the translation
+ * service's. The captioning moves to `translation_requested`. A medium without speech completes the
  * captioning with no tracks.
  *
  * With `EXISTING_MANUAL_CAPTIONS=use`, when the file has a caption a person
@@ -34,21 +33,19 @@ import type { KeptPart, SpeechText } from "../../types/work/transcript-ready.typ
  * once the transcription told the language, or was found by `CAPTIONING_START`
  * when the request told it, in which case nothing was transcribed.
  */
+/** The statuses of a captioning whose transcript may be read: still with the transcription service, or transcribed. */
+const TRANSCRIBED_STATUSES: readonly CaptioningStatus[] = [...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED];
+
 @Injectable()
 export class TranscriptReadyRunner implements ProcessRunner {
-    private readonly maxInFlight: number;
-
     public constructor(
-        config: ConfigService,
         private readonly prisma: PrismaService,
         private readonly ledger: CaptioningLedger,
         private readonly queue: ProcessQueueService,
         private readonly dispatcher: Dispatcher,
         private readonly manual: ManualCaptions,
         private readonly tracks: TrackLedger,
-    ) {
-        this.maxInFlight = config.getOrThrow<number>("TRANSLATION_MAX_IN_FLIGHT");
-    }
+    ) {}
 
     /**
      * Joins the parts of a result, in order, and checks the fingerprint.
@@ -80,7 +77,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
         const found = captioning?.status === CaptioningStatus.WAITING && captioning.sourceLanguage ? await this.manual.known(captioningUuid) : null;
         const untranscribed = captioning?.sourceLanguage && ManualCaptionAnswers.isIn(found, captioning.sourceLanguage) ? found : null;
 
-        if (!captioning || (captioning.status !== CaptioningStatus.TRANSCRIBING && !untranscribed)) return { id: process.id, result: "skipped", reason: "the captioning is no longer transcribing" };
+        if (!captioning || (!TRANSCRIBED_STATUSES.includes(captioning.status) && !untranscribed)) return { id: process.id, result: "skipped", reason: "the captioning is no longer transcribing" };
 
         let text: SpeechText;
 
@@ -126,10 +123,6 @@ export class TranscriptReadyRunner implements ProcessRunner {
         const { language } = text;
         const targets = (captioning.targets as unknown as string[]).filter((target) => target !== language);
 
-        if (targets.length > 0 && await this.prisma.captioning.count({ where: { status: CaptioningStatus.TRANSLATING } }) >= this.maxInFlight) {
-            return { id: process.id, result: "notYet", reason: "TRANSLATION_MAX_IN_FLIGHT reached", retryAfterMs: 5000 };
-        }
-
         const translationUuid = randomUUID();
         const order = {
             name: "translate_content" as const,
@@ -157,7 +150,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
 
         const done = await runTransaction(async () => {
             const moved = targets.length > 0 || untranscribed
-                ? await this.ledger.move(captioningUuid, [captioning.status], CaptioningStatus.TRANSLATING, {
+                ? await this.ledger.move(captioningUuid, [captioning.status], targets.length > 0 ? CaptioningStatus.TRANSLATION_REQUESTED : CaptioningStatus.TRANSCRIBED, {
                     language,
                     ...(targets.length > 0 ? { translationUuid } : {}),
                     ...(untranscribed ? { startedAt: captioning.startedAt ?? new Date() } : {}),

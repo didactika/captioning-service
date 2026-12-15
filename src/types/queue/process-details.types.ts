@@ -52,6 +52,7 @@ export interface RetentionCleanupDetails extends ProcessDetailsBase {
 /** The payload of each job type. */
 export interface ProcessDetailsByType {
     [ProcessType.CAPTIONING_START]: CaptioningJobDetails;
+    [ProcessType.MEDIA_PROVISION]: CaptioningJobDetails;
     [ProcessType.TRANSCRIPTION_POLL]: CaptioningJobDetails;
     [ProcessType.TRANSCRIPT_READY]: CaptioningJobDetails;
     [ProcessType.TRANSLATION_POLL]: CaptioningJobDetails;

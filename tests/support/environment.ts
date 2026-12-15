@@ -17,6 +17,7 @@ Object.assign(process.env, {
     WORKER_POLL_MIN_MS: "50",
     WORKER_POLL_MAX_MS: "200",
     FILE_MANAGER_TRANSPORT: "api",
+    TRANSCRIPTION_MEDIA_ON_DEMAND: "false",
     FILE_MANAGER_URL: "http://127.0.0.1:58590/fm",
     FILE_MANAGER_KEY: "svk_captioning.test-key-of-the-captioning-service",
     TRANSCRIPTION_URL: "http://127.0.0.1:58590/tr",

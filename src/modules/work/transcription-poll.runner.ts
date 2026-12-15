@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { CaptioningStatus, type ProcessQueue } from "@prisma/client";
+import type { ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
-import { CaptioningLedger } from "../captionings/captioning-ledger";
+import { CaptioningLedger, TRANSCRIPTION_STATUSES } from "../captionings/captioning-ledger";
 import { InboundService } from "../captionings/inbound.service";
 import { TranscriptionClient } from "../clients/transcription.client";
 import SegmentFingerprint from "../tracks/segment-fingerprint";
@@ -36,7 +36,7 @@ export class TranscriptionPollRunner implements ProcessRunner {
         const { captioningUuid } = process.details as unknown as CaptioningJobDetails;
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
-        if (!captioning || captioning.status !== CaptioningStatus.TRANSCRIBING || !captioning.transcriptionUuid) return { id: process.id, result: "skipped", reason: "the captioning is no longer transcribing" };
+        if (!captioning || !TRANSCRIPTION_STATUSES.includes(captioning.status) || !captioning.transcriptionUuid) return { id: process.id, result: "skipped", reason: "the captioning is no longer transcribing" };
         if (await this.prisma.resultPart.count({ where: { captioningUuid, origin: "transcription" } }) > 0) return { id: process.id, result: "succeeded", reason: "the result already arrived" };
 
         try {

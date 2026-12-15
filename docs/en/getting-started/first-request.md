@@ -69,7 +69,9 @@ Ask every few seconds. `status` moves through:
 
 | Status | What is happening |
 |---|---|
-| `waiting` | The service is getting a read grant of the audio, or waits until fewer than `TRANSCRIPTION_MAX_IN_FLIGHT` captionings are being transcribed |
+| `waiting` | The service is about to send it |
+| `transcription_requested`, `transcribing`, `transcribed` | In the queue of the transcription service, being transcribed, transcribed |
+| `translation_requested` | In the queue of the translation service |
 | `transcribing` | The transcription service is writing down the speech. `transcription.uuid` is the request sent to it |
 | `translating` | The original track is written and the translation service translates it. `translation.uuid` is the request sent to it |
 | `completed`, `failed`, `canceled` | It has ended |

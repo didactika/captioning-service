@@ -40,7 +40,8 @@ The code is organised by feature under `src/modules`, and every `interface` and 
 
 | Job | What it does |
 | --- | --- |
-| `CAPTIONING_START` | Waits for room under `TRANSCRIPTION_MAX_IN_FLIGHT`, gets the read grant (or asks for it by order) and asks for the transcription. |
+| `CAPTIONING_START` | Asks for the transcription at once: without the address of the medium by the bus (`TRANSCRIPTION_MEDIA_ON_DEMAND`), or with a read grant got first. |
+| `MEDIA_PROVISION` | On `media_requested`, gets a read grant of `MEDIA_GRANT_SECONDS` (or asks for it by order) and gives its address with `provide_media`. |
 | `TRANSCRIPTION_POLL`, `TRANSLATION_POLL` | Read the transcription or the translation through the API and hand it to `InboundService`. |
 | `TRANSCRIPT_READY` | Joins the transcript, writes the original track and asks for the translation. |
 | `TRANSLATION_READY` | Joins one language and writes its track. |
