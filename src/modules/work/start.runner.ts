@@ -66,7 +66,7 @@ export class StartRunner implements ProcessRunner {
         }
 
         let rendition = grant?.rendition ?? captioning.rendition;
-        let library = captioning.library;
+        let library = { libraryProvider: captioning.libraryProvider, libraryExternalId: captioning.libraryExternalId };
         let fileName = captioning.fileName;
         const transcriptionUuid = randomUUID();
         let url: string;
@@ -79,7 +79,7 @@ export class StartRunner implements ProcessRunner {
                     const file = await this.files.file(captioning.fileUuid);
                     const chosen = StartRunner.lightestWithAudio(file.renditions ?? []);
 
-                    library = file.library.key;
+                    library = { libraryProvider: file.library.provider, libraryExternalId: file.library.external_id };
                     fileName = file.name;
 
                     if (!chosen) {
@@ -116,7 +116,7 @@ export class StartRunner implements ProcessRunner {
             const moved = await this.ledger.move(captioning.uuid, [CaptioningStatus.WAITING], CaptioningStatus.TRANSCRIBING, {
                 transcriptionUuid,
                 rendition,
-                library,
+                ...library,
                 fileName,
                 startedAt: captioning.startedAt ?? new Date(),
             });

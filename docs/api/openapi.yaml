@@ -152,7 +152,7 @@ paths:
                         priority: normal
                         source: event
                         status: transcribing
-                        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: media, name: Lesson 01 }
+                        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 01 }
                         source_language: null
                         language: null
                         target_languages: [en, fr]
@@ -473,7 +473,7 @@ components:
         priority: high
         source: api
         status: completed
-        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: media, name: Lesson 01 }
+        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 01 }
         source_language: es
         language: es
         target_languages: [en, pt]
@@ -499,7 +499,7 @@ components:
         priority: normal
         source: api
         status: canceled
-        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: media, name: Lesson 02 }
+        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 02 }
         source_language: null
         language: null
         target_languages: [en]
@@ -737,7 +737,16 @@ components:
         file:
           type: object
           required: [uuid, library, name]
-          properties: { uuid: {type: string, format: uuid}, library: {type: [string, 'null']}, name: {type: [string, 'null']} }
+          properties:
+            uuid: { type: string, format: uuid }
+            library:
+              description: 'The library of the file, as the file manager names it: by its provider and by what identifies it there. Null until the captioning has been told it.'
+              oneOf:
+                - type: object
+                  required: [provider, external_id]
+                  properties: { provider: {type: string}, external_id: {type: string} }
+                - { type: 'null' }
+            name: { type: [string, 'null'] }
         source_language: { type: [string, 'null'], description: The language of the speech as it was asked for. }
         language: { type: [string, 'null'], description: The language of the speech as the transcription found it. }
         target_languages: { type: array, items: {type: string} }

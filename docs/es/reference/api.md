@@ -109,7 +109,7 @@ Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se canc
 | `source` | `api`, `order`, `event` | Cómo empezó; `event` es un archivo nuevo del gestor de archivos |
 | `status` | véase más abajo | Dónde está |
 | `file.uuid` | uuid | El archivo |
-| `file.library`, `file.name` | texto o `null` | La clave de la biblioteca y el nombre del archivo, cuando el servicio los conoció por `file_available` o por la API del gestor de archivos |
+| `file.library`, `file.name` | `{ provider, external_id }` o `null`, texto o `null` | La biblioteca, como la nombra el gestor de archivos, y el nombre del archivo, cuando el servicio los conoció por `file_available` o por la API del gestor de archivos |
 | `source_language` | texto o `null` | El idioma de la voz tal como se pidió |
 | `language` | texto o `null` | El idioma de la voz tal como lo encontró la transcripción |
 | `target_languages` | lista | Los idiomas de destino pedidos |

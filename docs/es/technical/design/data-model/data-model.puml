@@ -12,7 +12,8 @@ package "captioning" {
     source : api | order | event
     owner : varchar
     file_uuid : uuid
-    library : varchar
+    library_provider : varchar
+    library_external_id : varchar
     file_name : varchar
     rendition : varchar
     source_language : varchar

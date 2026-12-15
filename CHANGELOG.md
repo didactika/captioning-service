@@ -18,10 +18,13 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Changed
 
-- **Breaking:** follows the file manager, which now knows a library by its `key` and keeps
-  no languages of a file. `file_available` and `GET /v1/files/{uuid}` are read with
-  `library: {key, provider}`, and `file.library` of a captioning is that key (it was
-  `<provider>:<external_id>`). A captioning started by `file_available` no longer takes the
+- **Breaking:** follows the file manager, which now names a library by its provider and by
+  what identifies it there, as two pieces, and keeps no languages of a file. `file_available`
+  and `GET /v1/files/{uuid}` are read with `library: {provider, external_id}`, and
+  `file.library` of a captioning is that same object (it was the text
+  `<provider>:<external_id>`). A migration replaces the column `library` with
+  `library_provider` and `library_external_id`; the captionings already kept lose their
+  library, which nothing but their own sheet read. A captioning started by `file_available` no longer takes the
   language of the speech from the file: it is detected, as when no `source_language` is asked
   for. Needs the file manager with the same change.
 - **Breaking:** `GET /v1/captionings` answers HAL as @didactika/prisma-autoread writes it, `{ data,

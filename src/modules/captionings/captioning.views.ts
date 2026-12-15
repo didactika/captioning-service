@@ -2,6 +2,7 @@ import type { Captioning, Track } from "@prisma/client";
 import type { HistoryEntry } from "../../types/captionings/captioning-ledger.types";
 import type { FailureBody } from "../../types/events/event.types";
 import type { CaptioningView } from "../../types/captionings/captionings.types";
+import type { LibraryReference } from "../../types/clients/file-manager.types";
 
 /** Turns rows into what the API answers. */
 export default class CaptioningViews {
@@ -20,7 +21,7 @@ export default class CaptioningViews {
             priority: captioning.priority,
             source: captioning.source,
             status: captioning.status.toLowerCase(),
-            file: { uuid: captioning.fileUuid, library: captioning.library, name: captioning.fileName },
+            file: { uuid: captioning.fileUuid, library: CaptioningViews.library(captioning), name: captioning.fileName },
             source_language: captioning.sourceLanguage,
             language: captioning.language,
             target_languages: captioning.targets as unknown as string[],
@@ -42,5 +43,18 @@ export default class CaptioningViews {
             started_at: captioning.startedAt?.toISOString() ?? null,
             finished_at: captioning.finishedAt?.toISOString() ?? null,
         };
+    }
+
+    /**
+     * The library of the file of a captioning, as the file manager names it;
+     * null while the captioning has not been told it.
+     *
+     * @param captioning - The row.
+     * @returns The library, or null.
+     */
+    private static library(captioning: Pick<Captioning, "libraryProvider" | "libraryExternalId">): LibraryReference | null {
+        return captioning.libraryProvider !== null && captioning.libraryExternalId !== null
+            ? { provider: captioning.libraryProvider, external_id: captioning.libraryExternalId }
+            : null;
     }
 }
