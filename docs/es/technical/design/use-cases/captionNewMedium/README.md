@@ -31,7 +31,7 @@ Análisis: [README](../../../analysis/use-cases/captionNewMedium/README.md)
 
 | Operación | Entrada | Salida | Errores |
 | --- | --- | --- | --- |
-| `<namespace del gestor de archivos>.file_available` | `file` (`uuid`, `library`, `name`, `media_type`, `languages`), `renditions` (`key`, `kind`, `has_audio`, `has_video`) | `captioning_started` | confirmado sin efecto: fuera de esquema, repetido, no cumple las condiciones |
+| `<namespace del gestor de archivos>.file_available` | `file` (`uuid`, `library`, `name`, `media_type`), `renditions` (`key`, `kind`, `has_audio`, `has_video`) | `captioning_started` | confirmado sin efecto: fuera de esquema, repetido, no cumple las condiciones |
 
 ## Datos que toca
 

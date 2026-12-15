@@ -33,7 +33,7 @@ La posición vertical de una entidad expresa su importancia para el objetivo del
 | Entidad | Nivel | Definición | Atributos clave | Atributos omitidos y por qué |
 | --- | --- | --- | --- | --- |
 | Captioning | 1 | El trabajo de crear las pistas de subtítulos de un archivo, por la API, por una orden o por un anuncio del gestor de archivos. | `uuid`, `reference`, `priority`, `source`, `status`, `history`, `targets`, `failure` | Las peticiones enviadas y los contadores están en el [modelo de datos](../design/data-model/data-model.svg). |
-| File | 2 | Un audio o vídeo del gestor de archivos. El servicio solo lo nombra; nunca lo lee. | `uuid`, `media_type`, `languages`, biblioteca, nombre | Lo guarda el gestor de archivos; el subtitulado copia solo lo que necesita. |
+| File | 2 | Un audio o vídeo del gestor de archivos. El servicio solo lo nombra; nunca lo lee. | `uuid`, `media_type`, biblioteca, nombre | Lo guarda el gestor de archivos; el subtitulado copia solo lo que necesita. |
 | Track | 2 | Los subtítulos de un idioma: `original` para el idioma del habla, `translated` para los demás. | `language`, `kind`, `status`, `key`, `sha256`, `model` | Su contenido WebVTT se vacía cuando la pista termina. |
 | Remote request | 2 | La transcripción o traducción que pidió el subtitulado, identificada por el `request.uuid` que envió. | servicio, `request.uuid` | Se guarda como dos columnas del subtitulado. |
 | Rendition | 3 | Una versión del archivo; se transcribe la más ligera con audio. | `key`, `has_audio`, tamaño | |

@@ -74,7 +74,7 @@ The captioning is created with:
 | `file.library` | The key of the library in the file manager, here `media` |
 | `file.name` | The name of the file |
 | Rendition | The lightest rendition with audio: an audio-only rendition first, then the smallest. Here `audio` |
-| `source_language` | The language of the file when `languages` lists exactly one; otherwise none, and the transcription service detects it |
+| `source_language` | None: a file of the file manager has no language, so the transcription service detects that of the speech |
 | `target_languages` | The first `MAX_TARGETS` languages of `DEFAULT_TARGET_LANGUAGES` |
 
 `captioning_started` is published, and the captioning goes on as any other; see [The flow of a captioning](page:concepts/the-flow-of-a-captioning).

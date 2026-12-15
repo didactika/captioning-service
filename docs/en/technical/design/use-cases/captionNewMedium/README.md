@@ -31,7 +31,7 @@ Analysis: [README](../../../analysis/use-cases/captionNewMedium/README.md)
 
 | Operation | Input | Output | Errors |
 | --- | --- | --- | --- |
-| `<file manager namespace>.file_available` | `file` (`uuid`, `library`, `name`, `media_type`, `languages`), `renditions` (`key`, `kind`, `has_audio`, `has_video`) | `captioning_started` | acknowledged without effect: off schema, repeated, not qualifying |
+| `<file manager namespace>.file_available` | `file` (`uuid`, `library`, `name`, `media_type`), `renditions` (`key`, `kind`, `has_audio`, `has_video`) | `captioning_started` | acknowledged without effect: off schema, repeated, not qualifying |
 
 ## Data touched
 
