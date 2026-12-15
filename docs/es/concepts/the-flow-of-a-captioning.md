@@ -24,7 +24,7 @@ Los tres servicios están documentados en este portal: el servicio gestor de arc
 
 El gestor de archivos publica `file_available` cuando se ha subido un archivo y sus variantes están listas. El evento lleva el archivo (su `uuid`, su biblioteca, su nombre, su tipo de medio y los idiomas que se conocen de él) y sus variantes, cada una con `has_audio`, `has_video` y su tamaño.
 
-Con `AUTO_CAPTION=true`, el `subscriber` inicia un subtitulado cuando el tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES` (`video/` y `audio/` por defecto), al menos una variante tiene audio y el archivo no tiene ningún subtitulado en curso. Ya en este punto elige la variante: la más ligera con audio. Cuando el archivo indica exactamente un idioma, ese idioma se toma como idioma de la voz. El subtitulado recibe los idiomas de `DEFAULT_TARGET_LANGUAGES`, como máximo los primeros `MAX_TARGETS`.
+Con `AUTO_CAPTION=true`, el `subscriber` inicia un subtitulado cuando el tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES` (`video/` y `audio/` por defecto), al menos una variante tiene audio y el archivo no tiene ningún subtitulado en curso. Ya en este punto elige la variante: la más ligera con audio. No se pide ningún idioma: el servicio de transcripción detecta el idioma de la voz. El subtitulado recibe los idiomas de `DEFAULT_TARGET_LANGUAGES`, como máximo los primeros `MAX_TARGETS`.
 
 Un subtitulado pedido a través de `POST /v1/captionings` o de la orden `caption_file` indica solo el `uuid` del archivo; la variante se elige en el paso siguiente. Todavía no se pide nada al gestor de archivos, pero se rechaza un archivo que ya tiene un subtitulado en curso: la API responde `409 captioning_in_progress`, y una orden termina en `captioning_failed` con el mismo código.
 

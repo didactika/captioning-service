@@ -89,11 +89,11 @@ describe("the messages from the bus", () => {
         const requestUuid = randomUUID();
 
         send("captioning.caption_file", { request: { uuid: requestUuid, reference: "course-2026/unit-01", priority: "high" }, file: { uuid: FILE }, target_languages: ["en"] });
-        send("file-manager.file_available", { file: { uuid: "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091", library: { provider: "local", external_id: "media" }, name: "Lesson 02", media_type: "audio/mpeg", languages: ["es"] }, renditions: [{ key: "original", kind: "original", has_audio: true, has_video: false, size_bytes: 100 }], attachments: [] });
+        send("file-manager.file_available", { file: { uuid: "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091", library: { key: "media", provider: "local" }, name: "Lesson 02", media_type: "audio/mpeg" }, renditions: [{ key: "original", kind: "original", has_audio: true, has_video: false, size_bytes: 100 }], attachments: [] });
         await until(async () => (await prisma.resilientMqInboxEvent.count({ where: { status: "DONE" } })) === 2);
 
         expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: requestUuid } })).toMatchObject({ source: "order", priority: "high", targets: ["en"] });
-        expect(await prisma.captioning.findFirstOrThrow({ where: { source: "event" } })).toMatchObject({ sourceLanguage: "es", rendition: "original", targets: ["en", "fr"] });
+        expect(await prisma.captioning.findFirstOrThrow({ where: { source: "event" } })).toMatchObject({ sourceLanguage: null, library: "media", rendition: "original", targets: ["en", "fr"] });
         expect(await prisma.processQueue.count({ where: { type: "CAPTIONING_START" } })).toBe(2);
     });
 

@@ -42,7 +42,7 @@ The language of the speech is the language of the original track and the languag
 3. the language asked for: `source_language` of the request, or, for automatic captioning, the only language the file manager lists for the file;
 4. `und`, the code for an undetermined language, when none of these is known.
 
-When the language is asked for, it is passed to the transcription service in `options.languages`, which then transcribes in that language instead of detecting it. When it is not, the list is empty and the transcription service detects it. For automatic captioning, a file whose sheet in the file manager lists exactly one language is transcribed in that language; a file with none or several is detected.
+When the language is asked for, it is passed to the transcription service in `options.languages`, which then transcribes in that language instead of detecting it. When it is not, the list is empty and the transcription service detects it. Automatic captioning never asks for a language: a file says nothing of the language it is spoken in, so it is always detected.
 
 A segment the transcription service marks in another language than the main one is written in the track inside a WebVTT language span, `<lang en>…</lang>`.
 

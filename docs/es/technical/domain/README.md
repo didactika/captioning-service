@@ -47,7 +47,7 @@ La posición vertical de una entidad expresa su importancia para el objetivo del
 
 | ID | Regla | Entidades | Origen |
 | --- | --- | --- | --- |
-| RN-001 | Un medio nuevo solo se subtitula si `AUTO_CAPTION` está activo, su tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES`, una de sus versiones tiene audio y no tiene un subtitulado en curso; se usa la versión más ligera con audio, y un archivo con un solo idioma lo toma como idioma del habla. | Captioning, File, Rendition | `CaptioningsService.fromFileAvailable` |
+| RN-001 | Un medio nuevo solo se subtitula si `AUTO_CAPTION` está activo, su tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES`, una de sus versiones tiene audio y no tiene un subtitulado en curso; se usa la versión más ligera con audio, y el idioma del habla se detecta. | Captioning, File, Rendition | `CaptioningsService.fromFileAvailable` |
 | RN-002 | Un `request.uuid` repetido no crea trabajo nuevo; uno usado por otro solicitante se rechaza, salvo que quien llama vea todos los subtitulados. | Captioning | `CaptioningsService.create`, `repeated` |
 | RN-003 | Un archivo nunca tiene dos subtitulados en curso: la API rechaza con `409 captioning_in_progress`, una orden falla con `captioning_in_progress` y un anuncio nuevo se deja como está. | Captioning, File | `CaptioningsService.inProgress` |
 | RN-004 | Los idiomas de destino son los pedidos, o `DEFAULT_TARGET_LANGUAGES`, contados una vez cada uno y como mucho `MAX_TARGETS`: la API rechaza más, una orden falla con `too_many_languages` y el subtitulado automático toma los primeros `MAX_TARGETS`. | Captioning | `CaptioningsService.submit`, `refusalOf` |

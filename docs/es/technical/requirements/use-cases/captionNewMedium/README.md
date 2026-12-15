@@ -50,7 +50,7 @@ Un equipo de contenidos quiere subtítulos para toda su biblioteca. El gestor de
 | --- | --- | --- |
 | 1 | Anuncia `file_available` con el archivo y sus versiones. | Anota el evento en la bandeja de entrada, para que una entrega repetida no haga nada. |
 | 2 |  | Comprueba que el tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES`, que una versión tiene audio y que el archivo no tiene un subtitulado en curso. |
-| 3 |  | Elige la versión más ligera con audio; un archivo con un solo idioma lo toma como idioma del habla. |
+| 3 |  | Elige la versión más ligera con audio; el idioma del habla queda por detectar. |
 | 4 |  | Guarda el subtitulado, su `CAPTIONING_START` y `captioning_started` en una sola transacción, y sigue con [Subtitular un archivo](../captionFile/README.md). |
 
 ## Flujos alternativos

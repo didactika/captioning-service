@@ -107,7 +107,7 @@ Cancel a captioning in progress, the same as the order `cancel_captioning`. Its 
 | `source` | `api`, `order`, `event` | How it started; `event` is a new file of the file manager |
 | `status` | see below | Where it is |
 | `file.uuid` | uuid | The file |
-| `file.library`, `file.name` | text or `null` | The library (`<provider>:<external_id>`) and name of the file, when the service learnt them from `file_available` or the API of the file manager |
+| `file.library`, `file.name` | text or `null` | The key of the library and the name of the file, when the service learnt them from `file_available` or the API of the file manager |
 | `source_language` | text or `null` | The language of the speech as asked for |
 | `language` | text or `null` | The language of the speech as the transcription found it |
 | `target_languages` | list | The target languages asked for |

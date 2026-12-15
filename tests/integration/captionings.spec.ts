@@ -38,7 +38,7 @@ describe("captionings, with orders and events on the bus", () => {
     };
 
     const fileAvailable = async (file = FILE, mediaType = "video/mp4", renditions: Json[] = [{ key: "original", kind: "original", has_audio: true, has_video: true, size_bytes: 9000 }, { key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1000 }]) => {
-        await deliver("file-manager.file_available", { file: { uuid: file, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: mediaType, languages: [] }, renditions, attachments: [] });
+        await deliver("file-manager.file_available", { file: { uuid: file, library: { key: "media", provider: "local" }, name: "Lesson 01", media_type: mediaType }, renditions, attachments: [] });
     };
 
     const orders = async (name: string): Promise<Json[]> => (await app.get(PrismaService).resilientMqOutboxEvent.findMany({ where: { type: { endsWith: `.${name}` } }, orderBy: { createdAt: "asc" } })).map((row) => ({ type: row.type, payload: row.payloadJson as Json }));
@@ -114,7 +114,7 @@ describe("captionings, with orders and events on the bus", () => {
         const read = await app.inject({ method: "GET", url: `/v1/captionings/${captioning.uuid}`, headers: keys.auditor!.header });
         const view = JSON.parse(read.body) as Json;
 
-        expect(view).toMatchObject({ status: "completed", language: "es", file: { uuid: FILE, library: "local:media" }, transcription: { uuid: transcribe!.payload.request.uuid }, translation: { uuid: translationUuid } });
+        expect(view).toMatchObject({ status: "completed", language: "es", source_language: null, file: { uuid: FILE, library: "media" }, transcription: { uuid: transcribe!.payload.request.uuid }, translation: { uuid: translationUuid } });
         expect(view.tracks.map((track: Json) => [track.language, track.kind, track.status, track.key])).toEqual([["es", "original", "stored", "es-auto"], ["en", "translated", "stored", "en-auto"], ["fr", "translated", "stored", "fr-auto"]]);
         expect(view.history.map((step: Json) => step.status)).toEqual(["waiting", "transcribing", "translating", "completed"]);
         expect(services.attachments.get(FakeServices.attachmentKey(FILE, "fr-auto"))).toMatchObject({ label: "Français (auto)" });
@@ -238,7 +238,7 @@ describe("captionings, with orders and events on the bus", () => {
 
         const rows = await app.get(PrismaService).captioning.findMany({ orderBy: { createdAt: "asc" } });
 
-        expect(rows.find((row) => row.uuid === first)).toMatchObject({ status: "TRANSCRIBING", source: "order", targets: ["pt"], rendition: "audio", library: "local:media" });
+        expect(rows.find((row) => row.uuid === first)).toMatchObject({ status: "TRANSCRIBING", source: "order", targets: ["pt"], rendition: "audio", library: "media" });
         expect(rows.find((row) => row.uuid === second)).toMatchObject({ status: "CANCELED" });
     });
 

@@ -105,7 +105,7 @@ export class FakeServices {
             const known = file ? this.files.get(file[1]!) : undefined;
 
             if (!file || !known) return send(404, { code: "not_found", detail: "File not found." });
-            if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: known.media_type, status: "available", renditions: known.renditions });
+            if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { key: "media", provider: "local" }, name: "Lesson 01", media_type: known.media_type, status: "available", renditions: known.renditions });
             if (method === "POST" && file[2] === "/grants") return send(201, { url: `https://files.example.org/v1/content/${known.uuid}-${String(body?.rendition)}` });
 
             const attachment = /^\/attachments\/caption\/(.+)$/.exec(file[2] ?? "");

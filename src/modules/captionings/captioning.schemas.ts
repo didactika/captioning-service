@@ -67,10 +67,9 @@ export const AttachmentRefusedSchema = FileManagerReplySchema.extend({
 export const FileAvailableSchema = EnvelopeSchema.extend({
     file: z.object({
         uuid: z.uuid(),
-        library: z.object({ provider: z.string(), external_id: z.string() }),
+        library: z.object({ key: z.string(), provider: z.string() }),
         name: z.string(),
         media_type: z.string(),
-        languages: z.array(z.string()).default([]),
     }),
     renditions: z.array(z.object({ key: z.string(), kind: z.string(), has_audio: z.boolean(), has_video: z.boolean(), size_bytes: z.number().nullable().optional() })).default([]),
 });
