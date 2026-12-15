@@ -23,7 +23,6 @@ package "Level 2 - Structural" <<level2>> {
   class File {
     uuid
     media_type
-    languages
   }
   class Track {
     language

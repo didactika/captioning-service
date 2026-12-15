@@ -33,7 +33,7 @@ The vertical position of an entity expresses its importance to the project objec
 | Entity | Level | Definition | Key attributes | Omitted attributes and why |
 | --- | --- | --- | --- | --- |
 | Captioning | 1 | The work of making the caption tracks of one file, from the API, an order or an announcement of the file manager. | `uuid`, `reference`, `priority`, `source`, `status`, `history`, `targets`, `failure` | The requests sent and the counters are in the [data model](../design/data-model/data-model.svg). |
-| File | 2 | An audio or video of the file manager. The service only names it; it never reads it. | `uuid`, `media_type`, `languages`, library, name | Kept by the file manager; the captioning copies only what it needs. |
+| File | 2 | An audio or video of the file manager. The service only names it; it never reads it. | `uuid`, `media_type`, library, name | Kept by the file manager; the captioning copies only what it needs. |
 | Track | 2 | The captions of one language: `original` for the language of the speech, `translated` for the others. | `language`, `kind`, `status`, `key`, `sha256`, `model` | Its WebVTT content is emptied once the track ends. |
 | Remote request | 2 | The transcription or translation the captioning asked for, named by the `request.uuid` it sent. | service, `request.uuid` | Kept as two columns of the captioning. |
 | Rendition | 3 | One version of the file; the lightest one with audio is transcribed. | `key`, `has_audio`, size | |

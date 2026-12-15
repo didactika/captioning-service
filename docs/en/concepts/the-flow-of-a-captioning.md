@@ -22,7 +22,7 @@ The three services are documented on this portal: the file manager service, the 
 
 ## 1. A medium is available
 
-The file manager publishes `file_available` when a file has been uploaded and its renditions are ready. The event carries the file (its `uuid`, its library, its name, its media type and the languages known for it) and its renditions, each with `has_audio`, `has_video` and its size.
+The file manager publishes `file_available` when a file has been uploaded and its renditions are ready. The event carries the file (its `uuid`, its library, its name and its media type) and its renditions, each with `has_audio`, `has_video` and its size.
 
 With `AUTO_CAPTION=true`, the `subscriber` starts a captioning when the media type begins with one of `CAPTION_MEDIA_TYPES` (`video/` and `audio/` by default), at least one rendition has audio, and the file has no captioning in progress. It already chooses the rendition here: the lightest one with audio. No language is asked for: the transcription service detects the language of the speech. The captioning gets the languages of `DEFAULT_TARGET_LANGUAGES`, at most the first `MAX_TARGETS` of them.
 

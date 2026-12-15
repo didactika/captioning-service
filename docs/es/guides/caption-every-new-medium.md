@@ -74,7 +74,7 @@ El subtitulado se crea con:
 | `file.library` | La clave de la biblioteca en el gestor de archivos, aquí `media` |
 | `file.name` | El nombre del archivo |
 | Variante | La variante más ligera con audio: primero una variante solo de audio y, si no la hay, la más pequeña. Aquí, `audio` |
-| `source_language` | El idioma del archivo cuando `languages` indica exactamente uno; en otro caso, ninguno, y el servicio de transcripción lo detecta |
+| `source_language` | Ninguno: un archivo del gestor de archivos no tiene idioma, así que el servicio de transcripción detecta el de la voz |
 | `target_languages` | Los primeros `MAX_TARGETS` idiomas de `DEFAULT_TARGET_LANGUAGES` |
 
 Se publica `captioning_started` y el subtitulado continúa como cualquier otro; véase [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning).
