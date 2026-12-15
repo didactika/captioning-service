@@ -52,7 +52,7 @@ No address or key of the file manager is needed.
 
 ### With `FILE_MANAGER_TRANSPORT=api`
 
-1. When the rendition is not known yet, the worker reads the file with `GET /v1/files/{uuid}?include=renditions` and chooses the lightest rendition with audio: an audio-only rendition first, then the smallest. A file with none fails the captioning with `no_audio`.
+1. When the rendition is not known yet, the worker reads the file with `GET /v1/files/{uuid}?include=renditions` and chooses the lightest rendition with audio: an audio-only rendition first, then the renditions derived from the original (the smallest known size, then the lowest resolution, such as `play_240p` of Bunny Stream), and the original last. A file with none fails the captioning with `no_audio`.
 2. It asks for the grant with `POST /v1/files/{uuid}/grants`, giving the rendition and `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), and takes the `url` of the answer.
 
 Both calls use the key of `FILE_MANAGER_KEY_FILE`, which needs the scopes `files:read` and `grants:create` of the file manager.

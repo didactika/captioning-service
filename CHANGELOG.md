@@ -6,6 +6,13 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ## [Unreleased]
 
+### Fixed
+
+- The lightest rendition with audio was the original of a Bunny Stream video, its heaviest one: the
+  MP4 fallbacks have no known size and went after it. Renditions derived from the original now come
+  before it, the lowest resolution first (`play_240p`), so the transcription service downloads a
+  fraction of the bytes and prepares each medium much sooner.
+
 ### Changed
 
 - Every captioning is sent at once: the queues of the work are those of the transcription and
