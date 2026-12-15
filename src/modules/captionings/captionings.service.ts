@@ -180,7 +180,7 @@ export class CaptioningsService {
             priority: "normal",
             fileUuid: event.file.uuid,
             targets: this.defaultTargets.slice(0, this.maxTargets),
-            library: event.file.library.key,
+            library: event.file.library,
             fileName: event.file.name,
             rendition: rendition.key,
         });
@@ -339,7 +339,8 @@ export class CaptioningsService {
                         source: requester.source,
                         owner: requester.subject,
                         fileUuid: data.fileUuid,
-                        library: data.library ?? null,
+                        libraryProvider: data.library?.provider ?? null,
+                        libraryExternalId: data.library?.external_id ?? null,
                         fileName: data.fileName ?? null,
                         rendition: data.rendition ?? null,
                         sourceLanguage: data.sourceLanguage ?? null,

@@ -77,7 +77,7 @@ describe("a file whose automatic captions are kept", () => {
     it("leaves alone a medium announced again, and captions one never captioned", async () => {
         await captioned();
 
-        const available = (file: string) => ({ file: { uuid: file, library: { key: "media", provider: "local" }, name: "Lesson 01", media_type: "video/mp4" }, renditions: [{ key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1000 }], attachments: [] });
+        const available = (file: string) => ({ file: { uuid: file, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: "video/mp4" }, renditions: [{ key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1000 }], attachments: [] });
 
         await deliver("file-manager.file_available", available(FILE));
         await deliver("file-manager.file_available", available("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"));

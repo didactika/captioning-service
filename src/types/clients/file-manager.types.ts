@@ -7,11 +7,17 @@ export interface Rendition {
     readonly size_bytes: number | null;
 }
 
+/** A library, as the file manager names it: by its provider and by what identifies it there. */
+export interface LibraryReference {
+    readonly provider: string;
+    readonly external_id: string;
+}
+
 /** A file, with its renditions and the references of its attachments. */
 export interface ManagedFile {
     readonly uuid: string;
-    /** The library that holds it, by its key. */
-    readonly library: { key: string; provider: string };
+    /** The library that holds it. */
+    readonly library: LibraryReference;
     readonly name: string;
     readonly media_type: string;
     readonly status: string;

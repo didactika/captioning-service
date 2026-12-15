@@ -1,6 +1,7 @@
 import type { Captioning, CaptioningSource } from "@prisma/client";
 import type { z } from "zod";
 import type { CaptionFileOrderSchema, CaptioningBodySchema, CaptioningListQuerySchema, FileAvailableSchema, TranscriptionCompletedSchema, TranslationCompletedSchema } from "../../modules/captionings/captioning.schemas";
+import type { LibraryReference } from "../clients/file-manager.types";
 import type { FailureBody } from "../events/event.types";
 import type { HistoryEntry } from "./captioning-ledger.types";
 
@@ -41,7 +42,7 @@ export interface CaptioningView {
     priority: string;
     source: string;
     status: string;
-    file: { uuid: string; library: string | null; name: string | null };
+    file: { uuid: string; library: LibraryReference | null; name: string | null };
     source_language: string | null;
     language: string | null;
     target_languages: string[];
@@ -77,7 +78,7 @@ export interface NewCaptioning {
     readonly fileUuid: string;
     readonly sourceLanguage?: string;
     readonly targets: readonly string[];
-    readonly library?: string;
+    readonly library?: LibraryReference;
     readonly fileName?: string;
     readonly rendition?: string;
 }

@@ -43,7 +43,7 @@ Upload an audio or a video to the file manager as usual. When its renditions are
   "fired_at": "2026-12-11T09:00:00.000Z",
   "file": {
     "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
-    "library": { "key": "media", "provider": "local" },
+    "library": { "provider": "local", "external_id": "media" },
     "name": "Lesson 01",
     "media_type": "video/mp4"
   },
@@ -71,7 +71,7 @@ The captioning is created with:
 | `source` | `event` |
 | Owner | `file-manager` |
 | `priority` | `normal` |
-| `file.library` | The key of the library in the file manager, here `media` |
+| `file.library` | The library in the file manager: its `provider` and its `external_id`, what identifies it at the provider, here `local` and `media` |
 | `file.name` | The name of the file |
 | Rendition | The lightest rendition with audio: an audio-only rendition first, then the smallest. Here `audio` |
 | `source_language` | None: a file of the file manager has no language, so the transcription service detects that of the speech |

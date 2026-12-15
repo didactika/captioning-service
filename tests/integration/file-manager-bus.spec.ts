@@ -34,7 +34,7 @@ describe("captionings with the file manager on the bus", () => {
     const orders = async (name: string): Promise<Json[]> => (await app.get(PrismaService).resilientMqOutboxEvent.findMany({ where: { type: { endsWith: `.${name}` } }, orderBy: { createdAt: "asc" } })).map((row) => ({ type: row.type, payload: row.payloadJson as Json }));
 
     const started = async (): Promise<string> => {
-        await deliver("file-manager.file_available", { file: { uuid: FILE, library: { key: "media", provider: "local" }, name: "Lesson 01", media_type: "video/mp4" }, renditions: [{ key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1000 }], attachments: [] });
+        await deliver("file-manager.file_available", { file: { uuid: FILE, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: "video/mp4" }, renditions: [{ key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1000 }], attachments: [] });
         await drainQueue(app);
 
         return (await app.get(PrismaService).captioning.findFirstOrThrow()).uuid;
