@@ -52,7 +52,7 @@ No hace falta ninguna dirección ni ninguna clave del gestor de archivos.
 
 ### Con `FILE_MANAGER_TRANSPORT=api`
 
-1. Cuando todavía no se conoce la variante, el `worker` lee el archivo con `GET /v1/files/{uuid}?include=renditions` y elige la variante más ligera con audio: primero una variante solo de audio y, si no la hay, la más pequeña. Un archivo sin ninguna hace fallar el subtitulado con `no_audio`.
+1. Cuando todavía no se conoce la variante, el `worker` lee el archivo con `GET /v1/files/{uuid}?include=renditions` y elige la variante más ligera con audio: primero una variante solo de audio, después las derivadas del original (el menor tamaño conocido y luego la menor resolución, como `play_240p` de Bunny Stream) y el original en último lugar. Un archivo sin ninguna hace fallar el subtitulado con `no_audio`.
 2. Pide el permiso con `POST /v1/files/{uuid}/grants`, indicando la variante y `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), y toma la `url` de la respuesta.
 
 Ambas llamadas usan la clave de `FILE_MANAGER_KEY_FILE`, que necesita los ámbitos `files:read` y `grants:create` del gestor de archivos.

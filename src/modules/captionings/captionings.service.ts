@@ -11,6 +11,7 @@ import { ProcessQueueService } from "../queue/process-queue.service";
 import CaptionChoice from "../tracks/caption-choice";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
+import RenditionChoice from "../work/rendition-choice";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
 import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 import type { PageSlice } from "../../types/http/hal.types";
@@ -172,7 +173,7 @@ export class CaptioningsService {
     public async fromFileAvailable(event: FileAvailable): Promise<Captioning | null> {
         if (!this.autoCaption || !this.mediaTypes.some((prefix) => event.file.media_type.startsWith(prefix))) return null;
 
-        const rendition = [...event.renditions].filter((one) => one.has_audio).sort((one, other) => CaptioningsService.weight(one) - CaptioningsService.weight(other))[0];
+        const rendition = RenditionChoice.lightestWithAudio(event.renditions);
 
         if (!rendition) return null;
 
@@ -327,10 +328,6 @@ export class CaptioningsService {
      */
     public static step(status: string, reason?: string): Record<string, string> {
         return { status, at: new Date().toISOString(), ...(reason ? { reason } : {}) };
-    }
-
-    private static weight(rendition: FileAvailable["renditions"][number]): number {
-        return (rendition.kind === "audio" ? 0 : 1) * 1e15 + (rendition.size_bytes ?? 1e14);
     }
 
     private async create(requester: Requester, data: NewCaptioning): Promise<Submission> {

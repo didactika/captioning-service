@@ -5,9 +5,9 @@ import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
 import { CaptioningLedger, TRANSCRIPTION_STATUSES } from "../captionings/captioning-ledger";
 import { FileManagerClient } from "../clients/file-manager.client";
-import type { Rendition } from "../../types/clients/file-manager.types";
 import { Dispatcher } from "./dispatcher";
 import { FileManagerOrders } from "./file-manager-orders";
+import RenditionChoice from "./rendition-choice";
 import ServiceOutcomes from "./service-outcomes";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
@@ -80,7 +80,7 @@ export class MediaProvisionRunner implements ProcessRunner {
 
             if (!rendition) {
                 const file = await this.files.file(captioning.fileUuid);
-                const chosen = MediaProvisionRunner.lightestWithAudio(file.renditions ?? []);
+                const chosen = RenditionChoice.lightestWithAudio(file.renditions ?? []);
 
                 if (!chosen) {
                     await this.ledger.fail(captioning.uuid, { reason_code: "no_audio", message: "No rendition of the file has audio.", retryable: false });
@@ -109,11 +109,5 @@ export class MediaProvisionRunner implements ProcessRunner {
 
             return { id: process.id, result: "skipped", reason: `the captioning failed: ${verdict.code}` };
         }
-    }
-
-    private static lightestWithAudio(renditions: readonly Rendition[]): Rendition | undefined {
-        const weight = (one: Rendition): number => (one.kind === "audio" ? 0 : 1) * 1e15 + (one.size_bytes ?? 1e14);
-
-        return renditions.filter((one) => one.has_audio).sort((one, other) => weight(one) - weight(other))[0];
     }
 }
