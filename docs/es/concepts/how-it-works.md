@@ -43,7 +43,7 @@ Una orden se guarda antes de fallar porque quien la envió espera un evento. Ade
 
 ### 2. Inicio
 
-Un `worker` toma `CAPTIONING_START`. Si ya hay `TRANSCRIPTION_MAX_IN_FLIGHT` subtitulados (8 por defecto) en `transcribing`, el trabajo espera y vuelve en 5 a 7.5 segundos, sin gastar un intento. Si no, obtiene un permiso de lectura de la variante más ligera del archivo que tiene audio, válido durante `MEDIA_GRANT_SECONDS`, y pide al servicio de transcripción que transcriba el medio en esa dirección.
+Un `worker` toma `CAPTIONING_START` y envía el subtitulado al servicio de transcripción enseguida: la cola del trabajo es la de ese servicio, nunca la de este. Por el bus, con `TRANSCRIPTION_MEDIA_ON_DEMAND` (por defecto), la orden `transcribe_media` va sin la dirección del medio y el subtitulado pasa a `transcription_requested`; cuando le llega el turno, el servicio de transcripción publica `media_requested`, y `MEDIA_PROVISION` obtiene un permiso de lectura de `MEDIA_GRANT_SECONDS` (una hora) y da su dirección con `provide_media`. Si no, el permiso se obtiene antes y se envía con la orden. `transcription_started` lo pasa a `transcribing`.
 
 - Con `FILE_MANAGER_TRANSPORT=api`, el `worker` pide el permiso al gestor de archivos a través de su API en el mismo trabajo.
 - Con `FILE_MANAGER_TRANSPORT=bus`, el trabajo envía la orden `issue_read_grant` y termina. La respuesta `read_grant_issued` vuelve a poner en cola `CAPTIONING_START`, ahora con el permiso, y esa ejecución envía la transcripción.
@@ -57,7 +57,7 @@ La transcripción llega como el evento `transcription_completed`, a veces en var
 1. une las partes en orden y comprueba su huella; si no coincide, el subtitulado falla con `result_mismatch`;
 2. completa el subtitulado sin pistas cuando la transcripción no tiene segmentos, porque el medio no contiene voz;
 3. si los tiene, toma el idioma de la voz, escribe la pista original como WebVTT en el estado `ready` y pone en cola su `TRACK_PUBLICATION`;
-4. si hay idiomas de destino distintos del de la voz, espera hasta que haya menos de `TRANSLATION_MAX_IN_FLIGHT` subtitulados en `translating`, los pide al servicio de traducción, crea una pista `pending` por idioma y pasa el subtitulado a `translating`.
+4. si hay idiomas de destino distintos del de la voz, los pide al servicio de traducción enseguida (`translation_requested`, y `translating` cuando publica `translation_started`), crea una pista `pending` por idioma,
 
 Un subtitulado sin ningún otro idioma al que traducir se queda en `transcribing` hasta que se guarda su pista original, y después se completa.
 
@@ -87,7 +87,10 @@ Un subtitulado termina exactamente con uno de estos tres eventos.
 
 | Subtitulado | Significado |
 |---|---|
-| `waiting` | Guardado; su inicio espera a un worker, a un permiso de lectura o a que haya hueco bajo `TRANSCRIPTION_MAX_IN_FLIGHT`. También vuelve aquí cuando un permiso de lectura deja de funcionar y se renueva |
+| `waiting` | Guardado; su inicio espera a un worker, o a un permiso de lectura cuando el medio no se da a demanda. También vuelve aquí cuando un permiso de lectura deja de funcionar y se renueva |
+| `transcription_requested` | Enviado al servicio de transcripción, en su cola |
+| `transcribed` | La transcripción llegó completa; se está pidiendo la traducción |
+| `translation_requested` | Enviado al servicio de traducción, en su cola |
 | `transcribing` | El servicio de transcripción tiene el medio, o se está guardando la pista original |
 | `translating` | El servicio de traducción tiene los segmentos, o se están guardando las pistas |
 | `completed` | Terminado con al menos una pista guardada o conservada, o sin voz |

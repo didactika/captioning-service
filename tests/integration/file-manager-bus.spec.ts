@@ -73,7 +73,7 @@ describe("captionings with the file manager on the bus", () => {
         const captioningUuid = await started();
         const [grant] = await orders("issue_read_grant");
 
-        expect(grant).toMatchObject({ type: "file-manager.issue_read_grant", payload: { request: { reference: captioningUuid }, requester: "captioning", file: { uuid: FILE }, rendition: "audio", expires_in_seconds: 21_600 } });
+        expect(grant).toMatchObject({ type: "file-manager.issue_read_grant", payload: { request: { reference: captioningUuid }, requester: "captioning", file: { uuid: FILE }, rendition: "audio", expires_in_seconds: 3_600 } });
         expect(await orders("transcribe_media")).toHaveLength(0);
 
         await granted(captioningUuid);
@@ -82,7 +82,7 @@ describe("captionings with the file manager on the bus", () => {
 
         expect(transcribe!.payload.media.url).toMatch(/^sealed:v1:/);
         expect(JSON.stringify(transcribe)).not.toContain("grant-token");
-        expect((await app.get(PrismaService).captioning.findFirstOrThrow()).status).toBe("TRANSCRIBING");
+        expect((await app.get(PrismaService).captioning.findFirstOrThrow()).status).toBe("TRANSCRIPTION_REQUESTED");
         expect(services.calls).toHaveLength(0);
     });
 

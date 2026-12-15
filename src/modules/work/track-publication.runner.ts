@@ -1,9 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningStatus, TrackStatus, type ProcessQueue } from "@prisma/client";
+import { TrackStatus, type ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { runTransaction } from "../../database/transaction-context";
-import { CaptioningLedger } from "../captionings/captioning-ledger";
+import { CaptioningLedger, WORKING_STATUSES } from "../captionings/captioning-ledger";
 import { FileManagerClient } from "../clients/file-manager.client";
 import { ServiceError } from "../clients/service.error";
 import { TrackLedger } from "../captionings/track-ledger";
@@ -57,7 +57,7 @@ export class TrackPublicationRunner implements ProcessRunner {
             this.prisma.track.findUnique({ where: { captioningUuid_language: { captioningUuid, language } } }),
         ]);
 
-        if (!captioning || (captioning.status !== CaptioningStatus.TRANSCRIBING && captioning.status !== CaptioningStatus.TRANSLATING)) return { id: process.id, result: "skipped", reason: "the captioning is no longer in progress" };
+        if (!captioning || !WORKING_STATUSES.includes(captioning.status)) return { id: process.id, result: "skipped", reason: "the captioning is no longer in progress" };
         if (!track || track.status !== TrackStatus.READY || !track.content) return { id: process.id, result: "succeeded", reason: "nothing to store" };
 
         const key = TrackNaming.key(language, this.keyTemplate);

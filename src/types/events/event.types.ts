@@ -43,7 +43,8 @@ export type ServiceEvent =
     | { name: "captioning_failed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; failure: FailureBody } }
     | { name: "captioning_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody } }
     | { name: "notification_generated"; body: { notification: { kind: string; severity: "warning" | "error"; details_version: number; details: Record<string, unknown> } } }
-    | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url: string; content_type?: string }; options: { languages: string[] } } }
+    | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url?: string; content_type?: string }; options: { languages: string[] } } }
+    | { name: "provide_media"; namespace: string; body: { request: { uuid: string }; media: { url: string } } }
     | { name: "cancel_transcription"; namespace: string; body: { request: { uuid: string } } }
     | { name: "translate_content"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; source_language: string; target_languages: string[]; content: { type: "segments"; items: SegmentBody[] } } }
     | { name: "cancel_translation"; namespace: string; body: { request: { uuid: string } } }

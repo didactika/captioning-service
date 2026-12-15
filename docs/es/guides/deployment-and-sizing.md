@@ -36,8 +36,7 @@ La cifra medida procede de un estudio en el que los cuatro servicios subtitularo
 
 | Ajuste | Valor predeterminado | Qué limita |
 |---|---|---|
-| `TRANSCRIPTION_MAX_IN_FLIGHT` | 8 | Subtitulados en `transcribing` a la vez, sumando todos los workers |
-| `TRANSLATION_MAX_IN_FLIGHT` | 8 | Subtitulados en `translating` a la vez, sumando todos los workers |
+| `TRANSCRIPTION_MEDIA_ON_DEMAND` | true | Por el bus, el medio se da cuando el servicio de transcripción lo pide; desactívela solo mientras ese servicio no tenga `provide_media` |
 
 Cada límite se comprueba contando los subtitulados en la base de datos justo antes de enviar uno nuevo, de modo que se cumple entre workers; dos workers que comprueban en el mismo instante pueden dejar pasar uno o dos más. Cuando se alcanza un límite, el trabajo espera de 5 a 7.5 segundos y vuelve a comprobar, sin gastar un intento. El resto espera aquí, en la cola, donde cambiar una prioridad o cancelar no cuesta nada.
 

@@ -42,7 +42,7 @@ Design: [README](../../../design/use-cases/captionFile/README.md)
 | reaches the same end whatever the order of the events of the translation | RN-015 | `tests/integration/captionings.spec.ts:149` |
 | asks for a new read grant when the address stopped working, a limited number of times | RN-006 | `tests/integration/captionings.spec.ts:175` |
 | completes a medium without speech with no tracks | RN-009 | `tests/integration/captionings.spec.ts:194` |
-| waits while TRANSCRIPTION_MAX_IN_FLIGHT captionings are being transcribed | RN-007 | `tests/integration/captionings.spec.ts:245` |
+| sends a captioning to transcription at once, however many the transcription service already has | RN-007 | `tests/integration/captionings.spec.ts:245`, `tests/integration/media-on-demand.spec.ts` |
 | fails a captioning whose file no longer exists | RN-019 | `tests/integration/captionings.spec.ts:277` |
 | waits while the file manager is busy | RN-019 | `tests/integration/captionings.spec.ts:284` |
 | asks, polls and stores every track without a single message on the bus | RF-010 | `tests/integration/api-transport.spec.ts:37` |

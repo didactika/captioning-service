@@ -117,9 +117,8 @@ The worker checks these when it starts, together with the transports and `EVENTS
 | `SERVICE_TIMEOUT_MS` | `60000` | `worker` | Whole number, at least 1000 | Longest wait for one call to another service. A call that takes longer counts as failed and is tried again |
 | `POLL_INTERVAL_MS` | `15000` | `worker` | Whole number, at least 100 | With `api` and `both`: how often a transcription or translation is read, plus up to half of it at random. Lower gives results sooner and more calls |
 | `POLL_FALLBACK_MS` | `600000` | `worker` | Whole number, at least 1000 | With `both`: how long the events have before the API is polled. Set it above the time most transcriptions take, so that the poll only recovers lost messages |
-| `MEDIA_GRANT_SECONDS` | `21600` | `worker` | 60 to 604800 | Life of a read grant of the audio, six hours by default. It must cover the time a transcription may wait in the queue of the transcription service before it reads the audio. Lower it to shorten the life of the address |
-| `TRANSCRIPTION_MAX_IN_FLIGHT` | `8` | `worker` | 1 to 10000 | Captionings sent to the transcription service at once: those `transcribing` whose transcript has not arrived whole yet (one that waits for a translation slot no longer counts). Raise it as the transcription service grows |
-| `TRANSLATION_MAX_IN_FLIGHT` | `8` | `worker` | 1 to 10000 | Captionings sent to the translation service at once: those `translating`. Raise it as the translation service grows |
+| `MEDIA_GRANT_SECONDS` | `3600` | `worker` | 60 to 604800 | Life of a read grant of the audio, six hours by default. It must cover the time a transcription may wait in the queue of the transcription service before it reads the audio. Lower it to shorten the life of the address |
+| `TRANSCRIPTION_MEDIA_ON_DEMAND` | `true` | `worker` | `true`, `false` | By the bus, `transcribe_media` goes without the address of the medium; the transcription service asks for it with `media_requested` when its turn comes, and a read grant of `MEDIA_GRANT_SECONDS` is made then and given with `provide_media`. Only a few grants are ever open. `false`: the grant is made first and sent with the order (for a transcription service without `provide_media`) |
 
 ## Events
 

@@ -160,7 +160,7 @@ paths:
                         translation: { uuid: null }
                         tracks: []
                         failure: null
-                        history: [{status: waiting, at: '2026-12-11T09:00:00.100Z'}, {status: transcribing, at: '2026-12-11T09:00:00.900Z'}]
+                        history: [{status: waiting, at: '2026-12-11T09:00:00.100Z'}, {status: transcription_requested, at: '2026-12-11T09:00:00.400Z'}, {status: transcribing, at: '2026-12-11T09:00:00.900Z'}]
                         created_at: '2026-12-11T09:00:00.100Z'
                         started_at: '2026-12-11T09:00:00.900Z'
                         finished_at: null
@@ -675,11 +675,15 @@ components:
       pattern: '^[a-z]{2,3}(-[a-z0-9]{2,8})?$'
     Status:
       type: string
-      enum: [waiting, transcribing, translating, completed, failed, canceled]
+      enum: [waiting, transcription_requested, transcribing, transcribed, translation_requested, translating, completed, failed, canceled]
       description: >-
-        `waiting` until it may be sent to the transcription service; `transcribing` until the
-        original track is ready; `translating` until every translated track has ended; then
-        `completed` (at least one track stored or kept), `failed` or `canceled`.
+        `waiting` until it is sent; `transcription_requested` while it waits in the queue of the
+        transcription service, `transcribing` once that service started it, `transcribed` when the
+        transcript arrived whole; `translation_requested` while it waits in the queue of the
+        translation service, `translating` once that service started it; then `completed` (at least
+        one track stored or kept), `failed` or `canceled`. The queues are those of the transcription
+        and translation services: this service sends every captioning at once. `history` keeps
+        every status with its time.
     CaptioningCreate:
       type: object
       required: [file]

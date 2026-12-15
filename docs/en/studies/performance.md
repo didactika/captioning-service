@@ -41,7 +41,7 @@ Because the models did no real work, the figures are what the four services add 
 
 ## Recommended configuration
 
-With real models, the time is that of the models. Raise `TRANSCRIPTION_MAX_IN_FLIGHT` and `TRANSLATION_MAX_IN_FLIGHT` as the transcription and translation services grow, so that they are kept busy without queueing work that waits better here; see [Deployment and sizing](page:guides/deployment-and-sizing). The memory figures support the requests and limits of the Kubernetes base as they are.
+With real models, the time is that of the models: the transcription and translation services keep the queues and use their engines as fully as their slots allow.
 
 ## How to repeat it
 

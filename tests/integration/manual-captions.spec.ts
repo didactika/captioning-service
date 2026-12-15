@@ -96,7 +96,7 @@ describe("a file with a caption a person wrote in the language of the speech, wi
         expect(translate!.payload).toMatchObject({ request: { reference: request }, source_language: "es", target_languages: ["en"], content: { type: "segments", items: WRITTEN_SEGMENTS } });
         expect([await orders("issue_read_grant"), await orders("transcribe_media"), await orders("store_attachment")]).toEqual([[], [], []]);
         expect(await tracks()).toEqual([["en", "translated", "PENDING", null], ["es", "original", "KEPT", "es"]]);
-        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "TRANSLATING", language: "es", transcriptionUuid: null });
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "TRANSLATION_REQUESTED", language: "es", transcriptionUuid: null });
         expect((await outboxEvents(app)).filter((event) => event.name === "caption_published").map((event) => event.payload.track)).toEqual([{ language: "es", kind: "original", key: "es", status: "kept" }]);
 
         const translated = [{ start_ms: 1000, end_ms: 4000, text: "Welcome to the first session." }, { start_ms: 4500, end_ms: 8000, text: "Today we will see the material." }];
@@ -111,7 +111,7 @@ describe("a file with a caption a person wrote in the language of the speech, wi
         await deliver("file-manager.attachment_stored", { request: { uuid: stores[0]!.payload.request.uuid, reference: `${request}:en` }, requester: "captioning", file: { uuid: FILE }, attachment: { kind: "caption", key: "en-auto", origin: "generated", sha256: null } });
 
         expect(await tracks()).toEqual([["en", "translated", "STORED", "en-auto"], ["es", "original", "KEPT", "es"]]);
-        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "COMPLETED", history: [{ status: "waiting" }, { status: "translating", reason: "manual_caption" }, { status: "completed" }] });
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "COMPLETED", history: [{ status: "waiting" }, { status: "translation_requested", reason: "manual_caption" }, { status: "completed" }] });
     });
 
     it("completes at once when that caption is the only language asked for", async () => {

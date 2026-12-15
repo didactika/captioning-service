@@ -2,6 +2,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { ProcessStatus, ProcessType } from "@prisma/client";
 import { PrismaService } from "../../src/database/prisma.service";
 import { ProcessQueueService } from "../../src/modules/queue/process-queue.service";
+import { MediaProvisionRunner } from "../../src/modules/work/media-provision.runner";
 import { StartRunner } from "../../src/modules/work/start.runner";
 import { TrackPublicationRunner } from "../../src/modules/work/track-publication.runner";
 import { RemoteCancellationRunner } from "../../src/modules/work/remote-cancellation.runner";
@@ -27,6 +28,7 @@ export async function drainQueue(app: NestFastifyApplication, types?: readonly P
     const prisma = app.get(PrismaService);
     const runners: Record<ProcessType, ProcessRunner> = {
         [ProcessType.CAPTIONING_START]: app.get(StartRunner),
+        [ProcessType.MEDIA_PROVISION]: app.get(MediaProvisionRunner),
         [ProcessType.TRANSCRIPTION_POLL]: app.get(TranscriptionPollRunner),
         [ProcessType.TRANSCRIPT_READY]: app.get(TranscriptReadyRunner),
         [ProcessType.TRANSLATION_POLL]: app.get(TranslationPollRunner),

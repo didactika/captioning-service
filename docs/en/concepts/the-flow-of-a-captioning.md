@@ -34,7 +34,7 @@ This service stores: the captioning, in `waiting`, with the file, the rendition 
 
 The captioning service never reads, copies or passes on the media. It hands the transcription service one address, a *read grant*, which the file manager makes for one rendition of one file and which works only until it expires. The grant is made just before the transcription is asked for, never when the captioning is stored, so it does not expire while the captioning waits in the queue.
 
-Before asking, the `worker` waits until fewer than `TRANSCRIPTION_MAX_IN_FLIGHT` captionings are `transcribing`.
+The `worker` asks at once, whatever how many captionings the transcription service already has: that service keeps the queue, with the API requests ahead of the orders. By the bus the medium is given on demand (`media_requested`, then `provide_media` with a read grant of one hour).
 
 ### With `FILE_MANAGER_TRANSPORT=bus` (the default)
 
@@ -104,7 +104,7 @@ This service stores: the WebVTT of the track, its fingerprint and the model the 
 
 The target languages are those of the captioning minus the language of the speech, which already has its original track. When there are none, the captioning stays `transcribing` until its original track is stored.
 
-Otherwise, the worker waits until fewer than `TRANSLATION_MAX_IN_FLIGHT` captionings are `translating`, then sends the translation service a request with a new `request.uuid`, the `uuid` of the captioning as `reference`, the language of the speech as `source_language`, the target languages and the segments of the transcript as content of the type `segments`:
+Otherwise, the worker sends the translation service a request at once, with a new `request.uuid`, the `uuid` of the captioning as `reference`, the language of the speech as source and the other target languages; the captioning moves to `translation_requested`, and to `translating` with `translation_started`.
 
 - with `bus`, as the order `translate_content`;
 - with `api`, as `POST /v1/translations`, with the key of `TRANSLATION_KEY_FILE`;
@@ -161,7 +161,7 @@ When the last track ends, the captioning closes: `completed` when at least one t
 | The message bus | Events and orders of this service wait in its outbox; what the others send waits in their outboxes. Nothing is lost |
 | This service | Everything is in its database and the broker; when it comes back, it goes on where it was |
 
-While transcription and translation are slow, at most `TRANSCRIPTION_MAX_IN_FLIGHT` and `TRANSLATION_MAX_IN_FLIGHT` captionings are sent to each; the rest wait here, where changing a priority or canceling costs nothing.
+Every captioning is sent at once: the queues are those of the transcription and translation services, which work as fast as their engines allow and put the requests made through their own API first. `history` keeps every status the captioning went through, with its time.
 
 ## Cancellation
 

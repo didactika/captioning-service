@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningStatus, ProcessType, type ProcessQueue } from "@prisma/client";
+import { CaptioningStatus, ProcessType, type Captioning, type ProcessQueue } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { runTransaction } from "../../database/transaction-context";
@@ -17,15 +17,19 @@ import type { CaptioningJobDetails } from "../../types/queue/process-details.typ
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
 
 /**
- * `CAPTIONING_START`: when fewer than `TRANSCRIPTION_MAX_IN_FLIGHT` captionings
- * are being transcribed (one whose transcript arrived whole no longer counts,
- * even while it waits for a translation slot), gets a read grant of `MEDIA_GRANT_SECONDS` for the
- * lightest rendition of the file with audio and sends `transcribe_media`.
- * Through the API of the file manager (`FILE_MANAGER_TRANSPORT=api`) it does
- * both at once. By the bus it first sends `issue_read_grant` and ends; the
- * answer `read_grant_issued` queues this job again with the grant, which then
- * sends `transcribe_media`. A file without audio, or that no longer exists,
- * fails the captioning.
+ * `CAPTIONING_START`: sends the captioning to the transcription service at
+ * once; the queue of the work is the transcription service's, never this
+ * one's. The captioning moves to `transcription_requested`.
+ *
+ * By the bus, with `TRANSCRIPTION_MEDIA_ON_DEMAND` (the default), the order
+ * goes without the address of the medium: the transcription service asks for
+ * it with `media_requested` when its turn comes, and `MEDIA_PROVISION` gives
+ * it then, with a read grant of `MEDIA_GRANT_SECONDS`. Otherwise it first gets
+ * a read grant for the lightest rendition of the file with audio and sends it
+ * with the order: through the API of the file manager
+ * (`FILE_MANAGER_TRANSPORT=api`) at once, by the bus with `issue_read_grant`,
+ * whose answer `read_grant_issued` queues this job again with the grant. A
+ * file without audio, or that no longer exists, fails the captioning.
  *
  * Before any of that, when the request tells the language of the speech and
  * `EXISTING_MANUAL_CAPTIONS=use`, the caption a person wrote in that language
@@ -34,8 +38,6 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
  */
 @Injectable()
 export class StartRunner implements ProcessRunner {
-    private readonly maxInFlight: number;
-
     private readonly grantSeconds: number;
 
     private readonly fileManagerByBus: boolean;
@@ -50,7 +52,6 @@ export class StartRunner implements ProcessRunner {
         private readonly manual: ManualCaptions,
         private readonly queue: ProcessQueueService,
     ) {
-        this.maxInFlight = config.getOrThrow<number>("TRANSCRIPTION_MAX_IN_FLIGHT");
         this.grantSeconds = config.getOrThrow<number>("MEDIA_GRANT_SECONDS");
         this.fileManagerByBus = config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus";
     }
@@ -84,9 +85,7 @@ export class StartRunner implements ProcessRunner {
             }
         }
 
-        if (await this.prisma.captioning.count({ where: { status: CaptioningStatus.TRANSCRIBING, transcribedAt: null } }) >= this.maxInFlight) {
-            return { id: process.id, result: "notYet", reason: "TRANSCRIPTION_MAX_IN_FLIGHT reached", retryAfterMs: 5000 };
-        }
+        if (this.dispatcher.mediaOnDemand && !grant) return await this.send(process, captioning, {});
 
         if (this.fileManagerByBus && !grant) {
             await runTransaction(async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid, captioning.rendition ?? "audio"));
@@ -97,7 +96,6 @@ export class StartRunner implements ProcessRunner {
         let rendition = grant?.rendition ?? captioning.rendition;
         let library = { libraryProvider: captioning.libraryProvider, libraryExternalId: captioning.libraryExternalId };
         let fileName = captioning.fileName;
-        const transcriptionUuid = randomUUID();
         let url: string;
 
         try {
@@ -126,11 +124,25 @@ export class StartRunner implements ProcessRunner {
             return await this.handle(process, captioning.uuid, error);
         }
 
+        return await this.send(process, captioning, { url, rendition, ...library, fileName });
+    }
+
+    /**
+     * Sends `transcribe_media`, with the address of the medium or without it,
+     * and moves the captioning to `transcription_requested`.
+     *
+     * @param process - The job.
+     * @param captioning - The captioning, waiting.
+     * @param media - The address of the medium and what is known of the file, or nothing when it is given on demand.
+     * @returns How it went.
+     */
+    private async send(process: ProcessQueue, captioning: Captioning, media: { url?: string; rendition?: string | null; libraryProvider?: string | null; libraryExternalId?: string | null; fileName?: string | null }): Promise<ProcessOutcome> {
+        const transcriptionUuid = randomUUID();
         const order = {
             name: "transcribe_media" as const,
             body: {
                 request: { uuid: transcriptionUuid, reference: captioning.uuid, priority: captioning.priority },
-                media: { url },
+                media: media.url ? { url: media.url } : {},
                 options: { languages: captioning.sourceLanguage ? [captioning.sourceLanguage] : [] },
             },
         };
@@ -142,11 +154,11 @@ export class StartRunner implements ProcessRunner {
         }
 
         const sent = await runTransaction(async () => {
-            const moved = await this.ledger.move(captioning.uuid, [CaptioningStatus.WAITING], CaptioningStatus.TRANSCRIBING, {
+            const moved = await this.ledger.move(captioning.uuid, [CaptioningStatus.WAITING], CaptioningStatus.TRANSCRIPTION_REQUESTED, {
                 transcriptionUuid,
-                rendition,
-                ...library,
-                fileName,
+                ...(media.rendition !== undefined ? { rendition: media.rendition } : {}),
+                ...(media.libraryProvider !== undefined ? { libraryProvider: media.libraryProvider, libraryExternalId: media.libraryExternalId } : {}),
+                ...(media.fileName !== undefined ? { fileName: media.fileName } : {}),
                 startedAt: captioning.startedAt ?? new Date(),
             });
 

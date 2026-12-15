@@ -64,7 +64,7 @@ Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripci
 
 | Causa | Cómo saberlo | Qué hacer |
 |---|---|---|
-| Se ha alcanzado el límite de trabajos en curso de la transcripción | `GET /v1/captionings?status=transcribing` lista `TRANSCRIPTION_MAX_IN_FLIGHT` subtitulados; hay `CAPTIONING_START` pendientes en la cola | Espere, o suba el límite si el servicio de transcripción puede asumir más |
+| Espera en la cola del servicio de transcripción | `transcription_requested` durante mucho tiempo | Es normal con una cola larga; las solicitudes de la API de ese servicio van primero. Mire su cola y la capacidad de su motor |
 | No hay ningún `worker` en marcha | `CAPTIONING_START` pendientes y ninguno en proceso | Arranque el `worker` |
 | No hay ningún `publisher` en marcha, con el gestor de archivos en el bus | La bandeja de salida crece; el gestor de archivos nunca recibe `issue_read_grant` | Arranque el `publisher` (en Compose, el perfil `events`) |
 | El gestor de archivos no acepta la orden | No le llega nada | Compruebe que ambos usan el mismo exchange, que `FILE_MANAGER_EVENT_NAMESPACE` es su espacio de nombres y que confía en la clave de firma de este servicio si comprueba firmas |
@@ -89,7 +89,7 @@ Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripci
 
 | Causa | Cómo saberlo | Qué hacer |
 |---|---|---|
-| Antes se alcanzó el límite de trabajos en curso de la traducción | Estuvo mucho tiempo en `transcribing` con `TRANSCRIPT_READY` pendiente | Es normal; suba `TRANSLATION_MAX_IN_FLIGHT` si el servicio de traducción puede asumir más |
+| Espera en la cola del servicio de traducción | `translation_requested` durante mucho tiempo | Es normal con una cola larga; mire la cola y la capacidad del motor del servicio de traducción |
 | La traducción está en curso allí | `translation.uuid` la muestra en curso en el servicio de traducción | Espere |
 | Sus eventos no llegan a este servicio | Muestra la traducción terminada | Como en la transcripción |
 | Las pistas se quedan en `ready` | El gestor de archivos no ha respondido a `store_attachment`, o `TRACK_PUBLICATION` se está reintentando a través de su API | Compruebe el gestor de archivos, sus eventos y la cola |

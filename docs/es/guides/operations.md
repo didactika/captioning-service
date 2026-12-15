@@ -43,7 +43,7 @@ Necesita `operations:read`.
 
 Cómo leerla:
 
-- Muchos `CAPTIONING_START` pendientes con un `oldest_pending_seconds` creciente: se ha alcanzado el límite de trabajos en curso de la transcripción. Es el límite haciendo su trabajo; suba `TRANSCRIPTION_MAX_IN_FLIGHT` solo si el servicio de transcripción puede asumir más.
+- Muchos subtitulados en `transcription_requested` o `translation_requested`: están en la cola del servicio de transcripción o de traducción, que trabaja al ritmo de su motor. Su `/v1/operations/queue` y la capacidad de su motor dicen a qué velocidad.
 - Muchos `TRANSCRIPT_READY` pendientes: se ha alcanzado el límite de trabajos en curso de la traducción.
 - Muchos `TRANSCRIPTION_POLL` o `TRANSLATION_POLL` pendientes: es normal con `api` o `both`; cada subtitulado en curso tiene uno, que vence en su siguiente intervalo.
 - `retrying` creciente: otro servicio falla o no responde. Las métricas indican cuál.

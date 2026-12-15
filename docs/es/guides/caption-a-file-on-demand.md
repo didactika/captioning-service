@@ -94,7 +94,7 @@ El subtitulado se guarda y su inicio se pone en cola en una sola transacción, y
 
 ## Qué ocurre después
 
-1. El `worker` espera a que haya hueco bajo `TRANSCRIPTION_MAX_IN_FLIGHT`, obtiene un permiso de lectura del audio y pide la transcripción: `transcribing`.
+1. El `worker` pide la transcripción enseguida: `transcription_requested`; el servicio de transcripción le da turno y pide el medio (`media_requested`), que obtiene un permiso de lectura de una hora; después `transcribing`.
 2. La transcripción pasa a ser la pista original; los demás idiomas se piden al servicio de traducción: `translating`.
 3. Cada pista se guarda en el gestor de archivos a medida que está lista.
 4. El subtitulado termina en `completed` cuando al menos una pista se guardó o se conservó.

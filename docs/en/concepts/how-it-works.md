@@ -43,7 +43,7 @@ An order is stored before it fails because whoever sent it is waiting for an eve
 
 ### 2. Start
 
-A `worker` takes `CAPTIONING_START`. If `TRANSCRIPTION_MAX_IN_FLIGHT` captionings (8 by default) are already `transcribing`, the job waits and comes back in 5 to 7.5 seconds, without spending an attempt. Otherwise it gets a read grant of the lightest rendition of the file that has audio, valid for `MEDIA_GRANT_SECONDS`, and asks the transcription service to transcribe the medium at that address.
+A `worker` takes `CAPTIONING_START` and sends the captioning to the transcription service at once: the queue of the work is that service's, never this one's. By the bus, with `TRANSCRIPTION_MEDIA_ON_DEMAND` (the default), the order `transcribe_media` goes without the address of the medium and the captioning moves to `transcription_requested`; when its turn comes the transcription service publishes `media_requested`, and `MEDIA_PROVISION` gets a read grant of `MEDIA_GRANT_SECONDS` (one hour) and gives its address with `provide_media`. Otherwise the grant is made first and sent with the order. `transcription_started` moves it to `transcribing`.
 
 - With `FILE_MANAGER_TRANSPORT=api`, the worker asks the file manager for the grant through its API in the same job.
 - With `FILE_MANAGER_TRANSPORT=bus`, the job sends the order `issue_read_grant` and ends. The answer `read_grant_issued` queues `CAPTIONING_START` again, now with the grant, and that run sends the transcription.
@@ -57,7 +57,7 @@ The transcript arrives as the event `transcription_completed`, perhaps in severa
 1. joins the parts in order and checks their fingerprint; a mismatch fails the captioning with `result_mismatch`;
 2. completes the captioning with no tracks when the transcript has no segments, because the medium holds no speech;
 3. otherwise takes the language of the speech, writes the original track as WebVTT in the status `ready` and queues its `TRACK_PUBLICATION`;
-4. if there are target languages other than that of the speech, waits until fewer than `TRANSLATION_MAX_IN_FLIGHT` captionings are `translating`, asks the translation service for them, creates one `pending` track per language and moves the captioning to `translating`.
+4. if there are target languages other than that of the speech, asks the translation service for them at once (`translation_requested`, then `translating` when it publishes `translation_started`), creates one `pending` track per language,
 
 A captioning with no other language to translate into stays `transcribing` until its original track is stored, and then completes.
 
@@ -87,7 +87,10 @@ A captioning ends with exactly one of these three events.
 
 | Captioning | Meaning |
 |---|---|
-| `waiting` | Stored; its start waits for a worker, for a read grant, or for room under `TRANSCRIPTION_MAX_IN_FLIGHT`. It also comes back here when a read grant stopped working and is renewed |
+| `waiting` | Stored; its start waits for a worker, or for a read grant when the medium is not given on demand. It also comes back here when a read grant stopped working and is renewed |
+| `transcription_requested` | Sent to the transcription service, in its queue |
+| `transcribed` | The transcript arrived whole; the translation is being asked for |
+| `translation_requested` | Sent to the translation service, in its queue |
 | `transcribing` | The transcription service has the medium, or the original track is being stored |
 | `translating` | The translation service has the segments, or the tracks are being stored |
 | `completed` | Ended with at least one track stored or kept, or with no speech |

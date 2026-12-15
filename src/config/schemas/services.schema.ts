@@ -41,9 +41,8 @@ export const DependenciesEnvironmentSchema: EnvironmentSection = {
         SERVICE_TIMEOUT_MS: EnvironmentValues.integer(60_000, 1000),
         POLL_INTERVAL_MS: EnvironmentValues.integer(15_000, 100),
         POLL_FALLBACK_MS: EnvironmentValues.integer(600_000, 1000),
-        MEDIA_GRANT_SECONDS: EnvironmentValues.integer(21_600, 60, 7 * 86_400),
-        TRANSCRIPTION_MAX_IN_FLIGHT: EnvironmentValues.integer(8, 1, 10_000),
-        TRANSLATION_MAX_IN_FLIGHT: EnvironmentValues.integer(8, 1, 10_000),
+        MEDIA_GRANT_SECONDS: EnvironmentValues.integer(3_600, 60, 7 * 86_400),
+        TRANSCRIPTION_MEDIA_ON_DEMAND: EnvironmentValues.flag(true),
     },
     check: (values) => {
         const problems: string[] = [];

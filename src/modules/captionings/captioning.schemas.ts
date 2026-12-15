@@ -110,6 +110,12 @@ export const TranscriptionFailedSchema = EnvelopeSchema.extend({
     failure: z.object({ reason_code: z.string(), message: z.string(), retryable: z.boolean() }),
 });
 
+/** `transcription_started` or `translation_started`: only the request is read. */
+export const WorkStartedSchema = EnvelopeSchema.extend({ request: RequestReferenceSchema });
+
+/** `media_requested`: the transcription service reached the turn of a request ordered without the address of its medium. */
+export const MediaRequestedSchema = EnvelopeSchema.extend({ request: RequestReferenceSchema, attempt: z.number().int().min(1) });
+
 /** `language_detected`. */
 export const LanguageDetectedSchema = EnvelopeSchema.extend({ request: RequestReferenceSchema, language: z.string() });
 
@@ -141,7 +147,7 @@ export const TranslationRequestCompletedSchema = EnvelopeSchema.extend({
 
 /** The filters of `GET /v1/captionings`. */
 export const CaptioningListQuerySchema = PageQuerySchema.extend({
-    status: z.enum(["waiting", "transcribing", "translating", "completed", "failed", "canceled"]).optional(),
+    status: z.enum(["waiting", "transcription_requested", "transcribing", "transcribed", "translation_requested", "translating", "completed", "failed", "canceled"]).optional(),
     reference: z.string().max(200).optional(),
     file_uuid: z.uuid().optional(),
 }).strict();

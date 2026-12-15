@@ -17,7 +17,7 @@ participant "translation" as TL
 database "PostgreSQL" as D
 
 W -> SR : CAPTIONING_START
-SR -> D : room under TRANSCRIPTION_MAX_IN_FLIGHT?
+SR -> D : captioning waiting?
 SR -> FM : read grant of the lightest rendition with audio
 SR -> DI : transcribe(grant)
 DI -> TS : transcribe_media, POST /v1/transcriptions, or both
@@ -29,7 +29,7 @@ alt no speech
   TR -> L : completeWithoutSpeech(uuid)
 end
 TR -> D : join the parts, check the fingerprint,\noriginal track READY, TRACK_PUBLICATION
-TR -> DI : translate the other languages (room under TRANSLATION_MAX_IN_FLIGHT)
+TR -> DI : translate the other languages (at once)
 DI -> TL : translate_content, POST /v1/translations, or both
 TR -> D : TRANSCRIBING to TRANSLATING, one PENDING track per language
 loop each language, in any order

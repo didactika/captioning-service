@@ -39,7 +39,7 @@ The three are documented on this portal as separate products: the file manager s
 ## What happens to a captioning
 
 1. The service stores the captioning in the status `waiting` and queues its start.
-2. When fewer than `TRANSCRIPTION_MAX_IN_FLIGHT` captionings are being transcribed, it gets a read grant of the lightest rendition of the file that has audio and asks the transcription service to transcribe it. The captioning is `transcribing`.
+2. It asks the transcription service to transcribe the lightest rendition of the file that has audio, at once; by the bus the read grant is made only when the transcription service asks for the medium, so it is short. The captioning is `transcription_requested`, then `transcribing`.
 3. When the transcript arrives, the service writes the original track and asks the translation service for the other languages. The captioning is `translating`.
 4. Each track is stored in the file manager by its own job as soon as it is ready.
 5. When every track has ended, the captioning ends `completed`, or `failed` when no track could be stored.

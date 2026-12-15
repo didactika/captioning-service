@@ -26,6 +26,8 @@ export class Dispatcher {
 
     private readonly fallbackMs: number;
 
+    private readonly onDemand: boolean;
+
     public constructor(
         config: ConfigService,
         private readonly outbox: EventOutbox,
@@ -38,6 +40,7 @@ export class Dispatcher {
         this.namespaces = { transcription: config.getOrThrow<string>("TRANSCRIPTION_EVENT_NAMESPACE"), translation: config.getOrThrow<string>("TRANSLATION_EVENT_NAMESPACE") };
         this.pollMs = config.getOrThrow<number>("POLL_INTERVAL_MS");
         this.fallbackMs = config.getOrThrow<number>("POLL_FALLBACK_MS");
+        this.onDemand = this.transport !== "api" && config.getOrThrow<boolean>("TRANSCRIPTION_MEDIA_ON_DEMAND");
     }
 
     /**
@@ -64,7 +67,7 @@ export class Dispatcher {
     public async record(order: Omit<Order, "namespace">, captioningUuid: string, priority: string): Promise<void> {
         if (this.transport !== "api") {
             const namespace = order.name === "transcribe_media" ? this.namespaces.transcription : this.namespaces.translation;
-            const sealed = "media" in order.body
+            const sealed = "media" in order.body && order.body.media.url
                 ? { ...order, body: { ...order.body, media: { ...order.body.media, url: this.sealer.seal(order.body.media.url, namespace, `${namespace}.transcribe_media`, "media.url") } } }
                 : order;
 
@@ -76,6 +79,31 @@ export class Dispatcher {
         const poll = order.name === "transcribe_media" ? ProcessType.TRANSCRIPTION_POLL : ProcessType.TRANSLATION_POLL;
 
         await this.queue.enqueue(poll, { captioningUuid }, { priority: QUEUE_PRIORITY[priority], availableAt: new Date(Date.now() + (this.transport === "api" ? this.pollMs : this.fallbackMs)) });
+    }
+
+    /**
+     * Whether the transcription is ordered without the address of the medium,
+     * which the transcription service asks for with `media_requested` when its
+     * turn comes: only by the bus, and only with `TRANSCRIPTION_MEDIA_ON_DEMAND`.
+     *
+     * @returns Whether the medium is given on demand.
+     */
+    public get mediaOnDemand(): boolean {
+        return this.onDemand;
+    }
+
+    /**
+     * Gives the transcription service the address of the medium it asked for,
+     * with `provide_media`, sealed for it when its key is known. Runs in the
+     * transaction of the caller.
+     *
+     * @param transcriptionUuid - The `request.uuid` of the transcription.
+     * @param url - The address of the read grant.
+     */
+    public async provideMedia(transcriptionUuid: string, url: string): Promise<void> {
+        const namespace = this.namespaces.transcription;
+
+        await this.outbox.record([{ name: "provide_media", namespace, body: { request: { uuid: transcriptionUuid }, media: { url: this.sealer.seal(url, namespace, `${namespace}.provide_media`, "media.url") } } }]);
     }
 
     /**
