@@ -13,6 +13,8 @@ export interface FakeAttachment {
     content: string;
     label: string;
     etag: string;
+    /** The language of the caption, when the test tells it. */
+    language?: string;
 }
 
 /** One call received, with the service it went to. */

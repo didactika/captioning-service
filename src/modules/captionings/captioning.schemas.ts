@@ -49,6 +49,15 @@ export const ReadGrantIssuedSchema = FileManagerReplySchema.extend({
 /** `read_grant_refused` of the file manager, in answer to `issue_read_grant`. */
 export const ReadGrantRefusedSchema = FileManagerReplySchema.extend({ failure: FileManagerFailureSchema });
 
+/** `attachment_read` of the file manager, in answer to `read_attachment`. */
+export const AttachmentReadSchema = FileManagerReplySchema.extend({
+    attachment: z.object({ kind: z.string(), key: z.string(), language: z.string().nullable().optional() }),
+    content: z.string(),
+});
+
+/** `attachment_read_refused` of the file manager, in answer to `read_attachment`. */
+export const AttachmentReadRefusedSchema = FileManagerReplySchema.extend({ failure: FileManagerFailureSchema });
+
 /** `attachment_stored` of the file manager, read only when it answers a `store_attachment` of this service. */
 export const AttachmentStoredSchema = EnvelopeSchema.extend({
     request: z.object({ uuid: z.uuid(), reference: z.string().nullable().optional() }).optional(),
@@ -72,6 +81,7 @@ export const FileAvailableSchema = EnvelopeSchema.extend({
         media_type: z.string(),
     }),
     renditions: z.array(z.object({ key: z.string(), kind: z.string(), has_audio: z.boolean(), has_video: z.boolean(), size_bytes: z.number().nullable().optional() })).default([]),
+    attachments: z.array(z.object({ kind: z.string(), key: z.string(), language: z.string().nullable().optional(), origin: z.string() })).optional(),
 });
 
 /** `file_deleted` of the file manager. */

@@ -97,6 +97,19 @@ Este servicio nunca los sustituye. Cada pista se escribe con una condición: sol
 
 Con la plantilla de clave predeterminada, las pistas automáticas terminan en `-auto`, así que un subtítulo de una persona con otra clave, como `es`, nunca coincide con ellas; ambos se quedan en el archivo.
 
+## Traducir desde un subtítulo escrito por una persona
+
+Un subtítulo que una persona escribió en el idioma de la voz está revisado, así que es mejor origen para los demás idiomas que una transcripción nueva. Con `EXISTING_MANUAL_CAPTIONS=use`, el valor predeterminado:
+
+- el servicio busca, entre los subtítulos del archivo con el origen `manual`, uno en el idioma de la voz: primero el mismo código (`es`) y después el mismo idioma principal (`es-mx` para `es`);
+- si lo encuentra, los idiomas de destino se traducen desde su texto, con sus tiempos, en lugar de desde la transcripción;
+- no se escribe ninguna pista automática en ese idioma: la pista original termina en `kept` con la clave del subtítulo de la persona y se publica `caption_published` con `status: kept`; el historial muestra el paso `translating` con el motivo `manual_caption`;
+- si el subtitulado indica `source_language`, el subtítulo se busca antes que nada y, si se encuentra, no se transcribe nada; si no, primero se transcribe el audio para conocer el idioma y entonces se busca el subtítulo.
+
+Cómo se lee el subtítulo depende de `FILE_MANAGER_TRANSPORT`. Con `api`, se lista y se lee a través de la API del gestor de archivos. Con `bus`, se envía la orden `read_attachment` y se espera la respuesta `attachment_read` o `attachment_read_refused`, como mucho `MANUAL_CAPTION_WAIT_SECONDS`; si la respuesta no llega a tiempo no se espera más y el subtitulado sigue desde la transcripción. Cuando el evento `file_available` lista los adjuntos del archivo y ninguno es un subtítulo de una persona, no se pregunta nada.
+
+Con `EXISTING_MANUAL_CAPTIONS=ignore`, el audio se transcribe siempre y la pista automática del idioma de la voz se escribe junto al subtítulo de la persona, como antes.
+
 ## Subtitular de nuevo un archivo
 
 Un archivo puede subtitularse más de una vez, por ejemplo después de añadir idiomas nuevos. Lo que ocurre con los subtítulos automáticos que ya tiene depende de `EXISTING_AUTO_CAPTIONS`:

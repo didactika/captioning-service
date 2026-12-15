@@ -5,6 +5,8 @@ import { EventStores } from "../events/event-stores";
 import { MessageGuard } from "../events/security/message-guard";
 import ResilientMqLoggingAdapter from "../events/resilient-mq-logging.adapter";
 import {
+    AttachmentReadRefusedSchema,
+    AttachmentReadSchema,
     AttachmentRefusedSchema,
     AttachmentStoredSchema,
     CancelCaptioningOrderSchema,
@@ -134,6 +136,8 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             ? [
                 on(`${files}.read_grant_issued`, ReadGrantIssuedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.grantIssued(event.request.reference, { url: event.grant.url, rendition: event.grant.rendition })),
                 on(`${files}.read_grant_refused`, ReadGrantRefusedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.grantRefused(event.request.reference, event.failure)),
+                on(`${files}.attachment_read`, AttachmentReadSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.manualCaptionAnswered(event.request.reference, { key: event.attachment.key, language: event.attachment.language ?? "", content: event.content })),
+                on(`${files}.attachment_read_refused`, AttachmentReadRefusedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.manualCaptionAnswered(event.request.reference, null, event.failure.reason_code)),
                 on(`${files}.attachment_stored`, AttachmentStoredSchema, async (event) => await this.inbound.captionStored(event.requester, event.request?.reference, event.attachment.key, false)),
                 on(`${files}.attachment_refused`, AttachmentRefusedSchema, async (event) => event.failure.reason_code === "manual_exists"
                     ? await this.inbound.captionStored(event.requester, event.request.reference, event.attachment.key, true)

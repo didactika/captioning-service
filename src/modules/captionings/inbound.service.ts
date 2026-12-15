@@ -5,9 +5,11 @@ import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { CaptioningLedger } from "./captioning-ledger";
+import { ManualCaptionAnswers } from "./manual-caption-answers";
 import { QUEUE_PRIORITY } from "./captionings.service";
 import { TrackLedger } from "./track-ledger";
 import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbound.types";
+import type { CaptionContent } from "../../types/captionings/manual-caption.types";
 
 /**
  * Takes what the file manager, transcription and translation tell about the
@@ -31,6 +33,7 @@ export class InboundService {
         private readonly ledger: CaptioningLedger,
         private readonly queue: ProcessQueueService,
         private readonly tracks: TrackLedger,
+        private readonly manualCaptions: ManualCaptionAnswers,
     ) {
         this.grantRenewals = config.getOrThrow<number>("MEDIA_GRANT_RENEWALS");
         this.namespace = config.getOrThrow<string>("EVENT_NAMESPACE");
@@ -79,6 +82,30 @@ export class InboundService {
         const code = failure.reason_code === "no_audio" ? "no_audio" : `file_manager_${failure.reason_code}`.slice(0, 60);
 
         await this.ledger.fail(captioningUuid, { reason_code: code, message: failure.message, retryable: failure.retryable });
+    }
+
+    /**
+     * The file manager answered the order for the caption a person wrote in
+     * the language of the speech: with its content, or refusing because the
+     * file has none or it could not be read. The answer is kept; the job that
+     * waits for it goes on by itself. A refusal never fails the captioning: it
+     * goes on from the transcription.
+     *
+     * @param captioningUuid - The captioning, from `request.reference`.
+     * @param caption - The caption read, or `null` when it was refused.
+     * @param reason - Why it was refused.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async manualCaptionAnswered(captioningUuid: string, caption: CaptionContent | null, reason?: string): Promise<boolean> {
+        const captioning = await this.prisma.captioning.findFirst({
+            where: { uuid: captioningUuid, status: { in: [CaptioningStatus.WAITING, CaptioningStatus.TRANSCRIBING] }, manualCaptionAskedAt: { not: null } },
+        });
+
+        if (!captioning) return false;
+
+        await this.manualCaptions.keep(captioningUuid, caption ? ManualCaptionAnswers.from(caption) : { found: false, reason: reason ?? "none" });
+
+        return true;
     }
 
     /**

@@ -2,6 +2,8 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { HttpJsonClient } from "./http-json.client";
+import CaptionChoice from "../tracks/caption-choice";
+import type { CaptionContent, ListedCaption } from "../../types/captionings/manual-caption.types";
 import type { AttachmentRecord, AttachmentWrite, ManagedFile } from "../../types/clients/file-manager.types";
 
 /**
@@ -56,6 +58,25 @@ export class FileManagerClient extends HttpJsonClient {
         if (answer.status === 404 || !answer.body) return null;
 
         return { origin: answer.body.origin, etag: answer.headers.get("etag") };
+    }
+
+    /**
+     * Reads the caption a person wrote in a language: the one in exactly that
+     * language, otherwise the first in a regional variant of it.
+     *
+     * @param uuid - The file.
+     * @param language - The language.
+     * @returns Its key, its language and its content, or `null` when the file has none.
+     */
+    public async manualCaption(uuid: string, language: string): Promise<CaptionContent | null> {
+        const listed = await this.call<{ data?: ListedCaption[] } | null>("attachments", "GET", `/v1/files/${uuid}/attachments?kind=caption&limit=200`, { accept: [404] });
+        const chosen = listed.status === 404 ? null : CaptionChoice.manualIn(listed.body?.data ?? [], language);
+
+        if (!chosen) return null;
+
+        const content = await this.call<unknown>("attachment_content", "GET", `/v1/files/${uuid}/attachments/caption/${encodeURIComponent(chosen.key)}`, { headers: { accept: "text/vtt, text/plain;q=0.9, */*;q=0.1" }, accept: [404] });
+
+        return content.status === 404 || typeof content.body !== "string" ? null : { key: chosen.key, language: chosen.language ?? language, content: content.body };
     }
 
     /**

@@ -6,15 +6,18 @@ import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
 import { CaptioningLedger } from "../captionings/captioning-ledger";
 import { QUEUE_PRIORITY } from "../captionings/captionings.service";
+import { ManualCaptionAnswers } from "../captionings/manual-caption-answers";
+import { TrackLedger } from "../captionings/track-ledger";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import SegmentFingerprint from "../tracks/segment-fingerprint";
 import SubtitleFormats from "../tracks/subtitle-formats";
 import { Dispatcher } from "./dispatcher";
+import { ManualCaptions } from "./manual-captions";
 import ServiceOutcomes from "./service-outcomes";
 import type { SegmentBody } from "../../types/events/event.types";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
-import type { KeptPart } from "../../types/work/transcript-ready.types";
+import type { KeptPart, SpeechText } from "../../types/work/transcript-ready.types";
 
 /**
  * `TRANSCRIPT_READY`: once every part of the transcription arrived, joins them
@@ -23,6 +26,13 @@ import type { KeptPart } from "../../types/work/transcript-ready.types";
  * captionings are being translated, sends `translate_content` for the target
  * languages other than that one. A medium without speech completes the
  * captioning with no tracks.
+ *
+ * With `EXISTING_MANUAL_CAPTIONS=use`, when the file has a caption a person
+ * wrote in the language of the speech, that caption is the text translated
+ * from: the original track ends `kept` under the key of that caption, and no
+ * automatic track is written in that language. The caption is looked for here
+ * once the transcription told the language, or was found by `CAPTIONING_START`
+ * when the request told it, in which case nothing was transcribed.
  */
 @Injectable()
 export class TranscriptReadyRunner implements ProcessRunner {
@@ -34,6 +44,8 @@ export class TranscriptReadyRunner implements ProcessRunner {
         private readonly ledger: CaptioningLedger,
         private readonly queue: ProcessQueueService,
         private readonly dispatcher: Dispatcher,
+        private readonly manual: ManualCaptions,
+        private readonly tracks: TrackLedger,
     ) {
         this.maxInFlight = config.getOrThrow<number>("TRANSLATION_MAX_IN_FLIGHT");
     }
@@ -65,23 +77,53 @@ export class TranscriptReadyRunner implements ProcessRunner {
         const { captioningUuid } = process.details as unknown as CaptioningJobDetails;
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
-        if (!captioning || captioning.status !== CaptioningStatus.TRANSCRIBING) return { id: process.id, result: "skipped", reason: "the captioning is no longer transcribing" };
+        const found = captioning?.status === CaptioningStatus.WAITING && captioning.sourceLanguage ? await this.manual.known(captioningUuid) : null;
+        const untranscribed = captioning?.sourceLanguage && ManualCaptionAnswers.isIn(found, captioning.sourceLanguage) ? found : null;
 
-        const joined = TranscriptReadyRunner.join(await this.prisma.resultPart.findMany({ where: { captioningUuid, origin: "transcription" } }));
+        if (!captioning || (captioning.status !== CaptioningStatus.TRANSCRIBING && !untranscribed)) return { id: process.id, result: "skipped", reason: "the captioning is no longer transcribing" };
 
-        if (!joined) {
-            await this.ledger.fail(captioningUuid, { reason_code: "result_mismatch", message: "The parts of the transcription do not match its fingerprint.", retryable: true });
+        let text: SpeechText;
 
-            return { id: process.id, result: "skipped", reason: "result_mismatch" };
+        if (untranscribed) {
+            text = { language: captioning.sourceLanguage!, segments: untranscribed.segments, captionKey: untranscribed.key, sha256: null, model: null };
+        } else {
+            const joined = TranscriptReadyRunner.join(await this.prisma.resultPart.findMany({ where: { captioningUuid, origin: "transcription" } }));
+
+            if (!joined) {
+                await this.ledger.fail(captioningUuid, { reason_code: "result_mismatch", message: "The parts of the transcription do not match its fingerprint.", retryable: true });
+
+                return { id: process.id, result: "skipped", reason: "result_mismatch" };
+            }
+
+            if (joined.segments.length === 0) {
+                await this.ledger.completeWithoutSpeech(captioningUuid);
+
+                return { id: process.id, result: "succeeded", reason: "no speech" };
+            }
+
+            const spoken = joined.first.language ?? captioning.language ?? captioning.sourceLanguage ?? "und";
+            let caption: Awaited<ReturnType<ManualCaptions["find"]>>;
+
+            try {
+                caption = await this.manual.find(captioning, spoken);
+            } catch (error) {
+                const verdict = ServiceOutcomes.judge(process, error);
+
+                if (verdict.action !== "fail") return verdict.outcome;
+
+                await this.ledger.fail(captioningUuid, { reason_code: verdict.code, message: verdict.message, retryable: false });
+
+                return { id: process.id, result: "skipped", reason: verdict.code };
+            }
+
+            if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: 2000 };
+
+            text = ManualCaptionAnswers.isIn(caption, spoken)
+                ? { language: spoken, segments: caption.segments, captionKey: caption.key, sha256: null, model: null }
+                : { language: spoken, segments: joined.segments, captionKey: null, sha256: joined.first.sha256, model: joined.first.model };
         }
 
-        if (joined.segments.length === 0) {
-            await this.ledger.completeWithoutSpeech(captioningUuid);
-
-            return { id: process.id, result: "succeeded", reason: "no speech" };
-        }
-
-        const language = joined.first.language ?? captioning.language ?? captioning.sourceLanguage ?? "und";
+        const { language } = text;
         const targets = (captioning.targets as unknown as string[]).filter((target) => target !== language);
 
         if (targets.length > 0 && await this.prisma.captioning.count({ where: { status: CaptioningStatus.TRANSLATING } }) >= this.maxInFlight) {
@@ -95,7 +137,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
                 request: { uuid: translationUuid, reference: captioning.uuid, priority: captioning.priority },
                 source_language: language,
                 target_languages: targets,
-                content: { type: "segments" as const, items: joined.segments },
+                content: { type: "segments" as const, items: text.segments },
             },
         };
 
@@ -114,28 +156,36 @@ export class TranscriptReadyRunner implements ProcessRunner {
         }
 
         const done = await runTransaction(async () => {
-            const moved = targets.length > 0
-                ? await this.ledger.move(captioningUuid, [CaptioningStatus.TRANSCRIBING], CaptioningStatus.TRANSLATING, { language, translationUuid })
+            const moved = targets.length > 0 || untranscribed
+                ? await this.ledger.move(captioningUuid, [captioning.status], CaptioningStatus.TRANSLATING, {
+                    language,
+                    ...(targets.length > 0 ? { translationUuid } : {}),
+                    ...(untranscribed ? { startedAt: captioning.startedAt ?? new Date() } : {}),
+                }, text.captionKey ? "manual_caption" : undefined)
                 : await activeClient().captioning.update({ where: { uuid: captioningUuid }, data: { language } });
 
             if (!moved) return false;
 
             await activeClient().track.createMany({
                 data: [
-                    { captioningUuid, language, kind: "original", status: TrackStatus.READY, content: SubtitleFormats.vtt(joined.segments), sha256: joined.first.sha256, model: joined.first.model },
+                    text.captionKey
+                        ? { captioningUuid, language, kind: "original", status: TrackStatus.READY }
+                        : { captioningUuid, language, kind: "original", status: TrackStatus.READY, content: SubtitleFormats.vtt(text.segments), sha256: text.sha256, model: text.model },
                     ...targets.map((target) => ({ captioningUuid, language: target, kind: "translated" as const, status: TrackStatus.PENDING })),
                 ],
                 skipDuplicates: true,
             });
             await activeClient().resultPart.deleteMany({ where: { captioningUuid, origin: "transcription" } });
-            await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid, language }, { priority: QUEUE_PRIORITY[captioning.priority] });
 
             if (targets.length > 0) await this.dispatcher.record(order, captioningUuid, captioning.priority);
+
+            if (text.captionKey) await this.tracks.published(moved, language, text.captionKey, true);
+            else await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid, language }, { priority: QUEUE_PRIORITY[captioning.priority] });
 
             return true;
         });
 
-        return done ? { id: process.id, result: "succeeded", reason: `${joined.segments.length} segments in ${language}, ${targets.length} languages asked` } : { id: process.id, result: "skipped", reason: "canceled meanwhile" };
+        return done ? { id: process.id, result: "succeeded", reason: `${text.segments.length} segments in ${language}${text.captionKey ? ` from the caption ${text.captionKey} a person wrote` : ""}, ${targets.length} languages asked` } : { id: process.id, result: "skipped", reason: "canceled meanwhile" };
     }
 }
 

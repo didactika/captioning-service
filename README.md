@@ -105,6 +105,8 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `CAPTION_MEDIA_TYPES` | `video/,audio/` | Media types captioned on their own |
 | `DEFAULT_TARGET_LANGUAGES` | none | Languages every file is captioned into, besides that of its speech |
 | `CAPTION_KEY_TEMPLATE`, `CAPTION_LABEL_TEMPLATE` | `{language}-auto`, `{language_name} (auto)` | How automatic tracks are named in the file manager: `{language}` is the language code, `{language_name}` its name in that language (`es-auto`, `Español (auto)`). The key must contain `{language}` and give letters, digits, `_ . : -` |
+| `EXISTING_MANUAL_CAPTIONS` | `use` | `use`: when the file has a caption a person wrote in the language of the speech, the other languages are translated from it instead of from the transcription, and no automatic track is written in that language; when the request tells the language, nothing is transcribed. `ignore`: the audio is always transcribed |
+| `MANUAL_CAPTION_WAIT_SECONDS` | `300` | With `FILE_MANAGER_TRANSPORT=bus`, how long the answer of the file manager to `read_attachment` is waited for; after that the captioning goes on from the transcription |
 | `EXISTING_AUTO_CAPTIONS` | `replace` | `replace`: a new captioning replaces the automatic captions a file has. `keep`: a file whose automatic captions this service stored is captioned again only with `force: true` (API and order); without it the API answers `409 auto_captions_exist` and the order ends in `captioning_failed` with that code, and a medium announced again is left alone |
 | `MAX_TARGETS` | `20` | Most target languages in one captioning |
 | `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `21600`, `2` | Life of the read grant, and how many times it is renewed |

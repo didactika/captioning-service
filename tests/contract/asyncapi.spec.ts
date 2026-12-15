@@ -80,6 +80,8 @@ describe("the AsyncAPI contract", () => {
             read_grant_refused: Schemas.ReadGrantRefusedSchema,
             attachment_stored: Schemas.AttachmentStoredSchema,
             attachment_refused: Schemas.AttachmentRefusedSchema,
+            attachment_read: Schemas.AttachmentReadSchema,
+            attachment_read_refused: Schemas.AttachmentReadRefusedSchema,
         };
 
         expect(namesOf("receive").sort()).toEqual(Object.keys(schemas).sort());
@@ -132,6 +134,7 @@ describe("the AsyncAPI contract", () => {
 
         await runTransaction(async () => {
             await app.get(FileManagerOrders).askGrant(other, file, "audio");
+            await app.get(FileManagerOrders).askManualCaption(other, file, "es");
             await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" });
         });
 
