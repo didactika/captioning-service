@@ -33,6 +33,8 @@ For the messages of the other services, only the fields this service reads are d
 | `file-manager.read_grant_issued` | Event | Taken, with `FILE_MANAGER_TRANSPORT=bus` | Answer to `issue_read_grant` |
 | `file-manager.read_grant_refused` | Event | Taken, with `bus` | Answer to `issue_read_grant` |
 | `file-manager.attachment_stored` | Event | Taken, with `bus` | Answer to `store_attachment` |
+| `file-manager.attachment_read` | Event | Taken, with `bus` | Answer to `read_attachment` |
+| `file-manager.attachment_read_refused` | Event | Taken, with `bus` | Answer to `read_attachment` |
 | `file-manager.attachment_refused` | Event | Taken, with `bus` | Answer to `store_attachment` |
 | `transcription.language_detected` | Event | Taken | The language of the speech was found |
 | `transcription.transcription_completed` | Event | Taken | The transcript, whole or in parts |
@@ -41,6 +43,7 @@ For the messages of the other services, only the fields this service reads are d
 | `translation.translation_failed` | Event | Taken | One target language, or the whole translation, failed |
 | `translation.translation_request_completed` | Event | Taken | Every target language has ended |
 | `file-manager.issue_read_grant` | Order | Sent, with `FILE_MANAGER_TRANSPORT=bus` | A read grant of the audio is needed |
+| `file-manager.read_attachment` | Order | Sent, with `bus` and `EXISTING_MANUAL_CAPTIONS=use` | The caption a person wrote in the language of the speech is needed |
 | `file-manager.store_attachment` | Order | Sent, with `bus` | A track is ready to be stored |
 | `transcription.transcribe_media` | Order | Sent, with `SERVICES_TRANSPORT` `bus` or `both` | A medium is to be transcribed |
 | `transcription.cancel_transcription` | Order | Sent, with `bus` or `both` | A captioning that was transcribing ended or was canceled |
@@ -136,6 +139,28 @@ With `bus`, and only when `requester` is this service's `EVENT_NAMESPACE`. `no_a
 
 ```json
 { "uuid": "8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "failure": { "reason_code": "no_audio", "message": "No rendition of the file has audio.", "retryable": false } }
+```
+
+### `file-manager.attachment_read`
+
+With `bus`, and only when `requester` is this service's `EVENT_NAMESPACE`. The captioning in `request.reference`, if it is still waiting for the answer, translates from `content` instead of from the transcription. The first answer stands; a late one is ignored.
+
+| Field read | Meaning |
+|---|---|
+| `request.reference` | The `uuid` of the captioning |
+| `attachment.key`, `language` | The caption read; its key names the original track |
+| `content` | The caption as WebVTT or SubRip; only the times and the text of its cues are read |
+
+```json
+{ "uuid": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "fired_at": "2026-12-11T09:00:00.900Z", "request": { "uuid": "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "attachment": { "kind": "caption", "key": "es", "language": "es", "origin": "manual", "media_type": "text/vtt" }, "content": "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nBienvenidos a la primera sesión del curso.\n" }
+```
+
+### `file-manager.attachment_read_refused`
+
+With `bus`, and only when `requester` is this service's `EVENT_NAMESPACE`. The captioning goes on from the transcription, whatever the reason.
+
+```json
+{ "uuid": "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a", "fired_at": "2026-12-11T09:00:00.900Z", "request": { "uuid": "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "attachment": { "kind": "caption", "language": "es", "origin": "manual" }, "failure": { "reason_code": "attachment_not_found", "message": "The file has no such attachment.", "retryable": false } }
 ```
 
 ### `file-manager.attachment_stored`
@@ -248,6 +273,14 @@ With `FILE_MANAGER_TRANSPORT=bus`. Asks for a read grant of the audio of a file,
 
 ```json
 { "uuid": "2f1e0d9c-8b7a-4c6d-9e5f-1a2b3c4d5e6f", "fired_at": "2026-12-11T09:00:00.500Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "rendition": "audio", "expires_in_seconds": 21600 }
+```
+
+### `file-manager.read_attachment`
+
+With `bus` and `EXISTING_MANUAL_CAPTIONS=use`, once per captioning: asks for the caption with the origin `manual` in the language of the speech. `request.reference` is the captioning.
+
+```json
+{ "uuid": "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d", "fired_at": "2026-12-11T09:00:00.300Z", "request": { "uuid": "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "attachment": { "kind": "caption", "language": "es", "origin": "manual" } }
 ```
 
 ### `file-manager.store_attachment`

@@ -108,11 +108,24 @@ export class FakeServices {
             if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: known.media_type, status: "available", renditions: known.renditions });
             if (method === "POST" && file[2] === "/grants") return send(201, { url: `https://files.example.org/v1/content/${known.uuid}-${String(body?.rendition)}` });
 
+            if (method === "GET" && file[2] === "/attachments") {
+                const prefix = FakeServices.attachmentKey(known.uuid, "");
+
+                return send(200, { data: [...this.attachments.entries()].filter(([id]) => id.startsWith(prefix)).map(([id, one]) => ({ kind: "caption", key: id.slice(prefix.length), language: one.language ?? null, origin: one.origin })) });
+            }
+
             const attachment = /^\/attachments\/caption\/(.+)$/.exec(file[2] ?? "");
 
             if (attachment) {
                 const id = FakeServices.attachmentKey(known.uuid, decodeURIComponent(attachment[1]!));
                 const existing = this.attachments.get(id);
+
+                if (method === "GET" && existing && !String(headers.accept ?? "").includes("application/json")) {
+                    response.writeHead(200, { "content-type": "text/vtt", "content-length": Buffer.byteLength(existing.content) });
+                    response.end(existing.content);
+
+                    return;
+                }
 
                 if (method === "GET") return existing ? send(200, { kind: "caption", key: attachment[1], origin: existing.origin }, { etag: existing.etag }) : send(404, { code: "not_found" });
 

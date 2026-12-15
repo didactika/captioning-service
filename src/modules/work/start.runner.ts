@@ -1,14 +1,17 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningStatus, type ProcessQueue } from "@prisma/client";
+import { CaptioningStatus, ProcessType, type ProcessQueue } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { runTransaction } from "../../database/transaction-context";
 import { CaptioningLedger } from "../captionings/captioning-ledger";
+import { QUEUE_PRIORITY } from "../captionings/captionings.service";
+import { ProcessQueueService } from "../queue/process-queue.service";
 import { FileManagerClient } from "../clients/file-manager.client";
 import type { Rendition } from "../../types/clients/file-manager.types";
 import { Dispatcher } from "./dispatcher";
 import { FileManagerOrders } from "./file-manager-orders";
+import { ManualCaptions } from "./manual-captions";
 import ServiceOutcomes from "./service-outcomes";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
@@ -22,6 +25,11 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
  * answer `read_grant_issued` queues this job again with the grant, which then
  * sends `transcribe_media`. A file without audio, or that no longer exists,
  * fails the captioning.
+ *
+ * Before any of that, when the request tells the language of the speech and
+ * `EXISTING_MANUAL_CAPTIONS=use`, the caption a person wrote in that language
+ * is looked for: when the file has one, nothing is transcribed and
+ * `TRANSCRIPT_READY` is queued to translate from it.
  */
 @Injectable()
 export class StartRunner implements ProcessRunner {
@@ -38,6 +46,8 @@ export class StartRunner implements ProcessRunner {
         private readonly ledger: CaptioningLedger,
         private readonly dispatcher: Dispatcher,
         private readonly fileManager: FileManagerOrders,
+        private readonly manual: ManualCaptions,
+        private readonly queue: ProcessQueueService,
     ) {
         this.maxInFlight = config.getOrThrow<number>("TRANSCRIPTION_MAX_IN_FLIGHT");
         this.grantSeconds = config.getOrThrow<number>("MEDIA_GRANT_SECONDS");
@@ -55,6 +65,24 @@ export class StartRunner implements ProcessRunner {
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
         if (!captioning || captioning.status !== CaptioningStatus.WAITING) return { id: process.id, result: "skipped", reason: `the captioning is ${captioning?.status.toLowerCase() ?? "gone"}` };
+        if (captioning.sourceLanguage && !grant) {
+            let caption: Awaited<ReturnType<ManualCaptions["find"]>>;
+
+            try {
+                caption = await this.manual.find(captioning, captioning.sourceLanguage);
+            } catch (error) {
+                return await this.handle(process, captioning.uuid, error);
+            }
+
+            if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: 2000 };
+
+            if (caption.found) {
+                await this.queue.enqueue(ProcessType.TRANSCRIPT_READY, { captioningUuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
+
+                return { id: process.id, result: "succeeded", reason: `nothing to transcribe: a person wrote the caption ${caption.key}` };
+            }
+        }
+
         if (await this.prisma.captioning.count({ where: { status: CaptioningStatus.TRANSCRIBING } }) >= this.maxInFlight) {
             return { id: process.id, result: "notYet", reason: "TRANSCRIPTION_MAX_IN_FLIGHT reached", retryAfterMs: 5000 };
         }

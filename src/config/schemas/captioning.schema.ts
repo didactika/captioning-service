@@ -7,8 +7,10 @@ import type { EnvironmentSection } from "../../types/config/environment-section.
  * What is captioned and how: whether a new file is captioned on its own, the
  * languages every file gets, how the tracks are named, what a new captioning
  * does with the automatic captions a file already has (a caption put there by
- * a person is never replaced), and how many times a read grant that stopped
- * working is renewed.
+ * a person is never replaced), whether the caption a person wrote in the
+ * language of the speech is what the other languages are translated from, how
+ * long the file manager is waited for when it is asked for that caption by
+ * the bus, and how many times a read grant that stopped working is renewed.
  */
 export const CaptioningEnvironmentSchema: EnvironmentSection = {
     shape: {
@@ -18,6 +20,8 @@ export const CaptioningEnvironmentSchema: EnvironmentSection = {
         CAPTION_KEY_TEMPLATE: z.string().min(1).max(100).default("{language}-auto"),
         CAPTION_LABEL_TEMPLATE: z.string().min(1).max(120).default("{language_name} (auto)"),
         EXISTING_AUTO_CAPTIONS: z.enum(["replace", "keep"]).default("replace"),
+        EXISTING_MANUAL_CAPTIONS: z.enum(["use", "ignore"]).default("use"),
+        MANUAL_CAPTION_WAIT_SECONDS: EnvironmentValues.integer(300, 1, 86_400),
         MAX_TARGETS: EnvironmentValues.integer(20, 1, 200),
         MEDIA_GRANT_RENEWALS: EnvironmentValues.integer(2, 0, 20),
     },

@@ -67,6 +67,8 @@ model Captioning {
   translationUuid   String?            @map("translation_uuid") @db.Uuid
   translationDone   Boolean            @default(false) @map("translation_done")
   grantRenewals     Int                @default(0) @map("grant_renewals")
+  /// When the file manager was asked, by the bus, for the caption a person wrote in the language of the speech.
+  manualCaptionAskedAt DateTime?       @map("manual_caption_asked_at") @db.Timestamptz(3)
   startedAt         DateTime?          @map("started_at") @db.Timestamptz(3)
   finishedAt        DateTime?          @map("finished_at") @db.Timestamptz(3)
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)

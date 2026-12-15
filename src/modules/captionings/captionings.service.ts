@@ -8,8 +8,10 @@ import { ProblemError } from "../../shared/http/problem.error";
 import CursorUtils from "../../shared/utils/cursor.utils";
 import { EventOutbox } from "../events/event-outbox";
 import { ProcessQueueService } from "../queue/process-queue.service";
+import CaptionChoice from "../tracks/caption-choice";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
+import { ManualCaptionAnswers } from "./manual-caption-answers";
 import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 import type { PageSlice } from "../../types/http/hal.types";
 
@@ -54,6 +56,7 @@ export class CaptioningsService {
         private readonly ledger: CaptioningLedger,
         private readonly outbox: EventOutbox,
         private readonly queue: ProcessQueueService,
+        private readonly manualCaptions: ManualCaptionAnswers,
     ) {
         this.autoCaption = config.getOrThrow<boolean>("AUTO_CAPTION");
         this.mediaTypes = config.getOrThrow<string[]>("CAPTION_MEDIA_TYPES");
@@ -159,7 +162,9 @@ export class CaptioningsService {
     /**
      * Takes `file_available`: starts a captioning when `AUTO_CAPTION` is on, the
      * media type is one of `CAPTION_MEDIA_TYPES`, a rendition has audio and the
-     * file has no captioning in progress. Otherwise does nothing.
+     * file has no captioning in progress. Otherwise does nothing. When the
+     * event lists the attachments of the file and none is a caption written by
+     * a person, that is kept, so that the file manager is not asked later.
      *
      * @param event - The event.
      * @returns The captioning started, or `null`.
@@ -184,6 +189,10 @@ export class CaptioningsService {
             fileName: event.file.name,
             rendition: rendition.key,
         });
+
+        if (submission.created && event.attachments && !CaptionChoice.hasManual(event.attachments)) {
+            await this.manualCaptions.keep(submission.captioning.uuid, { found: false, reason: "none" });
+        }
 
         return submission.captioning;
     }

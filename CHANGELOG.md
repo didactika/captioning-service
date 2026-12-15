@@ -8,6 +8,19 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Added
 
+- `EXISTING_MANUAL_CAPTIONS` (`use` by default, or `ignore`). With `use`, when a file has a
+  caption a person wrote in the language of the speech, the other languages are translated
+  from that caption instead of from the transcription, and no automatic track is written in
+  that language: the original track ends `kept` under the key of the person's caption. When
+  the request tells the language (`source_language`), nothing is transcribed at all;
+  otherwise the caption is looked for once the transcription told the language. Through the
+  API of the file manager the caption is read from its attachments; by the bus the service
+  sends the new order `read_attachment` and takes `attachment_read` and
+  `attachment_read_refused`, which **needs the file manager with that order**. An answer
+  that does not arrive in `MANUAL_CAPTION_WAIT_SECONDS` (300) is not waited for: the
+  captioning goes on from the transcription. A migration adds the column
+  `manual_caption_asked_at` to the captionings. With `ignore` nothing changes.
+
 - `GET /v1/openapi.json`, `/v1/openapi.yaml`, `/v1/asyncapi.json` and `/v1/asyncapi.yaml` serve the
   contracts of the service, the files kept in `docs/api`, to whoever has the scope `captionings:read`.
   The OpenAPI document comes with the address of the deployment as its server. The image now

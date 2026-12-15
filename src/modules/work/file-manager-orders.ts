@@ -5,11 +5,13 @@ import { EventOutbox } from "../events/event-outbox";
 
 /**
  * The orders the captioning sends to the file manager when
- * `FILE_MANAGER_TRANSPORT=bus`: `issue_read_grant` for the audio of a file and
+ * `FILE_MANAGER_TRANSPORT=bus`: `issue_read_grant` for the audio of a file,
+ * `read_attachment` for the caption a person wrote in a language and
  * `store_attachment` for a caption. Each is written to the outbox in the
  * transaction of the caller; the answers arrive as events of the file manager
- * (`read_grant_issued`, `read_grant_refused`, `attachment_stored`,
- * `attachment_refused`) with the captioning in `request.reference`.
+ * (`read_grant_issued`, `read_grant_refused`, `attachment_read`,
+ * `attachment_read_refused`, `attachment_stored`, `attachment_refused`) with
+ * the captioning in `request.reference`.
  */
 @Injectable()
 export class FileManagerOrders {
@@ -51,6 +53,21 @@ export class FileManagerOrders {
             name: "issue_read_grant",
             namespace: this.namespace,
             body: { request: { uuid: randomUUID(), reference: captioningUuid }, requester: this.requester, file: { uuid: fileUuid }, rendition, expires_in_seconds: this.grantSeconds },
+        }]);
+    }
+
+    /**
+     * Asks for the content of the caption a person wrote in a language.
+     *
+     * @param captioningUuid - The captioning, given back in `request.reference`.
+     * @param fileUuid - The file.
+     * @param language - The language of the speech.
+     */
+    public async askManualCaption(captioningUuid: string, fileUuid: string, language: string): Promise<void> {
+        await this.outbox.record([{
+            name: "read_attachment",
+            namespace: this.namespace,
+            body: { request: { uuid: randomUUID(), reference: captioningUuid }, requester: this.requester, file: { uuid: fileUuid }, attachment: { kind: "caption", language, origin: "manual" } },
         }]);
     }
 
