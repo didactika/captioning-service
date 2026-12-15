@@ -8,7 +8,6 @@ import { CaptioningLedger } from "../captionings/captioning-ledger";
 import { QUEUE_PRIORITY } from "../captionings/captionings.service";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { FileManagerClient } from "../clients/file-manager.client";
-import type { Rendition } from "../../types/clients/file-manager.types";
 import { Dispatcher } from "./dispatcher";
 import { FileManagerOrders } from "./file-manager-orders";
 import { ManualCaptions } from "./manual-captions";
@@ -102,23 +101,17 @@ export class StartRunner implements ProcessRunner {
             if (grant) {
                 url = grant.url;
             } else {
-                if (!rendition) {
+                if (!library.libraryProvider) {
                     const file = await this.files.file(captioning.fileUuid);
-                    const chosen = StartRunner.lightestWithAudio(file.renditions ?? []);
 
                     library = { libraryProvider: file.library.provider, libraryExternalId: file.library.external_id };
                     fileName = file.name;
-
-                    if (!chosen) {
-                        await this.ledger.fail(captioning.uuid, { reason_code: "no_audio", message: "No rendition of the file has audio.", retryable: false });
-
-                        return { id: process.id, result: "skipped", reason: "the file has no audio" };
-                    }
-
-                    rendition = chosen.key;
                 }
 
-                url = await this.files.grant(captioning.fileUuid, rendition, this.grantSeconds);
+                const issued = await this.files.grant(captioning.fileUuid, rendition ?? "audio", this.grantSeconds);
+
+                url = issued.url;
+                rendition = issued.rendition;
             }
         } catch (error) {
             return await this.handle(process, captioning.uuid, error);
@@ -168,12 +161,6 @@ export class StartRunner implements ProcessRunner {
         });
 
         return sent ? { id: process.id, result: "succeeded", reason: `transcription ${transcriptionUuid} asked` } : { id: process.id, result: "skipped", reason: "the captioning was canceled meanwhile" };
-    }
-
-    private static lightestWithAudio(renditions: readonly Rendition[]): Rendition | undefined {
-        const weight = (one: Rendition): number => (one.kind === "audio" ? 0 : 1) * 1e15 + (one.size_bytes ?? 1e14);
-
-        return renditions.filter((one) => one.has_audio).sort((one, other) => weight(one) - weight(other))[0];
     }
 
     private async handle(process: ProcessQueue, uuid: string, error: unknown): Promise<ProcessOutcome> {

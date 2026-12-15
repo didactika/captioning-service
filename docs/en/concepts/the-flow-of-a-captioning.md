@@ -24,7 +24,7 @@ The three services are documented on this portal: the file manager service, the 
 
 The file manager publishes `file_available` when a file has been uploaded and its renditions are ready. The event carries the file (its `uuid`, its library, its name and its media type) and its renditions, each with `has_audio`, `has_video` and its size.
 
-With `AUTO_CAPTION=true`, the `subscriber` starts a captioning when the media type begins with one of `CAPTION_MEDIA_TYPES` (`video/` and `audio/` by default), at least one rendition has audio, and the file has no captioning in progress. It already chooses the rendition here: the lightest one with audio. No language is asked for: the transcription service detects the language of the speech. The captioning gets the languages of `DEFAULT_TARGET_LANGUAGES`, at most the first `MAX_TARGETS` of them.
+With `AUTO_CAPTION=true`, the `subscriber` starts a captioning when the media type begins with one of `CAPTION_MEDIA_TYPES` (`video/` and `audio/` by default), at least one rendition has audio, and the file has no captioning in progress. It does not choose a rendition: the file manager picks the lightest one with audio when the grant is asked for, so this service never needs to know the provider. No language is asked for: the transcription service detects the language of the speech. The captioning gets the languages of `DEFAULT_TARGET_LANGUAGES`, at most the first `MAX_TARGETS` of them.
 
 A captioning asked for through `POST /v1/captionings` or the order `caption_file` names only the `uuid` of the file; the rendition is chosen in the next step. Nothing is asked of the file manager yet, but a file that already has a captioning in progress is refused: the API answers `409 captioning_in_progress`, and an order ends in `captioning_failed` with the same code.
 
@@ -38,7 +38,7 @@ The `worker` asks at once, whatever how many captionings the transcription servi
 
 ### With `FILE_MANAGER_TRANSPORT=bus` (the default)
 
-1. The worker sends the order `issue_read_grant` to the file manager, with the file, the rendition and `expires_in_seconds` set to `MEDIA_GRANT_SECONDS` (21600, six hours, by default). The rendition is the key chosen from `file_available`, or `audio` for a captioning asked for through the API or an order, which lets the file manager choose its lightest rendition with audio. The order carries `requester: "captioning"` (the `EVENT_NAMESPACE` of this service) and, in `request.reference`, the `uuid` of the captioning.
+1. The worker sends the order `issue_read_grant` to the file manager, with the file, the rendition and `expires_in_seconds` set to `MEDIA_GRANT_SECONDS` (21600, six hours, by default). The rendition is `audio`, which lets the file manager choose its lightest rendition with audio; once a grant has been given, later grants of the same captioning ask for the rendition it named. The order carries `requester: "captioning"` (the `EVENT_NAMESPACE` of this service) and, in `request.reference`, the `uuid` of the captioning.
 2. The file manager answers with the event `read_grant_issued`, whose `grant.url` is the address and `grant.rendition` the rendition it reads. When the file manager has the public key of this service, `grant.url` travels sealed, so that only this service can read it; every service bound to `read_grant_issued` sees the event.
 3. The `subscriber` takes only answers whose `requester` is its own `EVENT_NAMESPACE`; answers to other services are ignored. It matches the answer to the captioning by `request.reference` and, if the captioning is still `waiting`, queues the start again with the grant. That second run sends the transcription.
 
@@ -52,7 +52,7 @@ No address or key of the file manager is needed.
 
 ### With `FILE_MANAGER_TRANSPORT=api`
 
-1. When the rendition is not known yet, the worker reads the file with `GET /v1/files/{uuid}?include=renditions` and chooses the lightest rendition with audio: an audio-only rendition first, then the renditions derived from the original (the smallest known size, then the lowest resolution, such as `play_240p` of Bunny Stream), and the original last. A file with none fails the captioning with `no_audio`.
+1. The worker asks for the grant with `POST /v1/files/{uuid}/grants` and `rendition: audio`: the file manager chooses the lightest rendition with audio and names it in its answer, which the captioning keeps for its later grants. When the library of the file is not known yet, the worker first reads it with `GET /v1/files/{uuid}`. A file without audio (`422 no_audio`) fails the captioning with `no_audio`.
 2. It asks for the grant with `POST /v1/files/{uuid}/grants`, giving the rendition and `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), and takes the `url` of the answer.
 
 Both calls use the key of `FILE_MANAGER_KEY_FILE`, which needs the scopes `files:read` and `grants:create` of the file manager.

@@ -93,7 +93,7 @@ describe("the messages from the bus", () => {
         await until(async () => (await prisma.resilientMqInboxEvent.count({ where: { status: "DONE" } })) === 2);
 
         expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: requestUuid } })).toMatchObject({ source: "order", priority: "high", targets: ["en"] });
-        expect(await prisma.captioning.findFirstOrThrow({ where: { source: "event" } })).toMatchObject({ sourceLanguage: null, libraryProvider: "local", libraryExternalId: "media", rendition: "original", targets: ["en", "fr"] });
+        expect(await prisma.captioning.findFirstOrThrow({ where: { source: "event" } })).toMatchObject({ sourceLanguage: null, libraryProvider: "local", libraryExternalId: "media", rendition: null, targets: ["en", "fr"] });
         expect(await prisma.processQueue.count({ where: { type: "CAPTIONING_START" } })).toBe(2);
     });
 

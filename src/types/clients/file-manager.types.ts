@@ -39,10 +39,8 @@ export interface AttachmentWrite {
     readonly content: string;
 }
 
-/** What a choice of rendition looks at: from the API of the file manager or from `file_available`. */
-export interface RenditionCandidate {
-    readonly key: string;
-    readonly kind: string;
-    readonly has_audio: boolean;
-    readonly size_bytes?: number | null;
+/** A read grant as the file manager answers it: its address and the rendition it reads. */
+export interface IssuedGrant {
+    readonly url: string;
+    readonly rendition: string;
 }

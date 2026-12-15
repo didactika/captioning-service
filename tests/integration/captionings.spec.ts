@@ -86,7 +86,7 @@ describe("captionings, with orders and events on the bus", () => {
 
         const captioning = await app.get(PrismaService).captioning.findFirstOrThrow();
 
-        expect(captioning).toMatchObject({ status: "WAITING", source: "event", rendition: "audio", targets: ["en", "fr"] });
+        expect(captioning).toMatchObject({ status: "WAITING", source: "event", rendition: null, targets: ["en", "fr"] });
 
         await drainQueue(app);
 

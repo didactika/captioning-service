@@ -99,7 +99,7 @@ With `AUTO_CAPTION=true`, starts the captioning of a new medium with audio and n
 | `file.uuid`, `file.name` | The file |
 | `file.library.provider`, `file.library.external_id` | Kept as `file.library` of the captioning |
 | `file.media_type` | Compared with `CAPTION_MEDIA_TYPES` |
-| `renditions[].key`, `kind`, `has_audio`, `size_bytes` | The lightest rendition with audio is chosen: `kind: audio` first, then the smallest |
+| `renditions[].has_audio` | A captioning starts only when a rendition has audio; which one is read is chosen by the file manager when the grant is asked for |
 
 ```json
 { "uuid": "cfd7bea1-3949-4e02-915b-ff5bfaf0a869", "fired_at": "2026-12-11T09:00:00.000Z", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", "library": { "provider": "local", "external_id": "media" }, "name": "Lesson 01", "media_type": "video/mp4" }, "renditions": [{ "key": "original", "kind": "original", "has_audio": true, "has_video": true, "size_bytes": 734003200 }, { "key": "audio", "kind": "audio", "has_audio": true, "has_video": false, "size_bytes": 43253760 }] }
