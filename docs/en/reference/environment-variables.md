@@ -53,6 +53,7 @@ Each process sets `RUNTIME_NAME` by itself when it starts, to `api`, `worker`, `
 | `TRUST_PROXY` | `false` | `api` | `true`, `false` | Read the address of the client from the headers a reverse proxy adds. Set it to `true` only when the API is behind a proxy you control; otherwise callers could forge their address. The Kubernetes example sets `true` |
 | `CORS_ORIGINS` | Empty | `api` | Origins separated by commas | Web origins whose pages may call the API from a browser. Empty keeps that access off |
 | `EXTENSION_MODULES` | Empty | `api` | Names separated by commas | Extension modules to load from `src/modules/extensions/<name>/`. The service ships none; leave it empty unless you built your own |
+| `CONTRACTS_DIR` | `docs/api` | `api` | A directory | Where `openapi.yaml` and `asyncapi.yaml` are read from to serve them at `/v1/openapi.*` and `/v1/asyncapi.*`. The image carries them at the default place |
 
 ## Access
 

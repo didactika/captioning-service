@@ -37,6 +37,7 @@ info:
 servers: [{url: 'https://captioning.example.org', description: Example deployment}]
 tags:
   - { name: captionings, description: 'Asking for, following and canceling captionings' }
+  - { name: contracts, description: 'The OpenAPI and AsyncAPI documents of the service, served by the service' }
   - { name: operations, description: 'Queue, metrics and health' }
 security: [{bearer: []}]
 paths:
@@ -210,6 +211,118 @@ paths:
               examples:
                 canceled: { $ref: '#/components/examples/CanceledCaptioning' }
         '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/openapi.json:
+    get:
+      tags: [contracts]
+      operationId: getOpenApiJson
+      summary: The contract of this HTTP API, as JSON
+      description: >-
+        The OpenAPI 3.1 document of the service, the one kept in `docs/api/openapi.yaml`, with
+        `servers` set to the address of this deployment.
+      security: [{bearer: ['captionings:read']}]
+      responses:
+        '200':
+          description: The document.
+          content:
+            application/json:
+              schema: { type: object, required: [openapi, info, paths], additionalProperties: true }
+              examples:
+                document:
+                  summary: Shortened
+                  value:
+                    openapi: 3.1.0
+                    info: { title: Captioning service API, version: 1.0.0 }
+                    servers: [{url: 'https://captioning.example.org', description: This deployment}]
+                    paths: {}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/openapi.yaml:
+    get:
+      tags: [contracts]
+      operationId: getOpenApiYaml
+      summary: The contract of this HTTP API, as YAML
+      description: >-
+        The same document as `/v1/openapi.json`, written as YAML.
+      security: [{bearer: ['captionings:read']}]
+      responses:
+        '200':
+          description: The document.
+          content:
+            application/yaml:
+              schema: { type: string }
+              examples:
+                document:
+                  summary: Shortened
+                  value: |
+                    openapi: 3.1.0
+                    info:
+                      title: Captioning service API
+                      version: 1.0.0
+                    servers:
+                      - url: https://captioning.example.org
+                        description: This deployment
+                    paths: {}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/asyncapi.json:
+    get:
+      tags: [contracts]
+      operationId: getAsyncApiJson
+      summary: The contract of the messages of the service, as JSON
+      description: >-
+        The AsyncAPI 3.0 document of the service, the one kept in `docs/api/asyncapi.yaml`: the
+        orders it takes and the events it publishes.
+      security: [{bearer: ['captionings:read']}]
+      responses:
+        '200':
+          description: The document.
+          content:
+            application/json:
+              schema: { type: object, required: [asyncapi, info], additionalProperties: true }
+              examples:
+                document:
+                  summary: Shortened
+                  value:
+                    asyncapi: 3.0.0
+                    info: { title: Captioning service messages, version: 1.0.0 }
+                    channels: {}
+                    operations: {}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/asyncapi.yaml:
+    get:
+      tags: [contracts]
+      operationId: getAsyncApiYaml
+      summary: The contract of the messages of the service, as YAML
+      description: >-
+        The same document as `/v1/asyncapi.json`, written as YAML.
+      security: [{bearer: ['captionings:read']}]
+      responses:
+        '200':
+          description: The document.
+          content:
+            application/yaml:
+              schema: { type: string }
+              examples:
+                document:
+                  summary: Shortened
+                  value: |
+                    asyncapi: 3.0.0
+                    info:
+                      title: Captioning service messages
+                      version: 1.0.0
+                    channels: {}
+                    operations: {}
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
