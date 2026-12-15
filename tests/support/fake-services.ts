@@ -106,7 +106,15 @@ export class FakeServices {
 
             if (!file || !known) return send(404, { code: "not_found", detail: "File not found." });
             if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: known.media_type, status: "available", renditions: known.renditions });
-            if (method === "POST" && file[2] === "/grants") return send(201, { url: `https://files.example.org/v1/content/${known.uuid}-${String(body?.rendition)}` });
+            if (method === "POST" && file[2] === "/grants") {
+                const asked = String(body?.rendition);
+                const withAudio = known.renditions.filter((one) => one.has_audio);
+                const read = asked === "audio" ? (withAudio.find((one) => one.kind === "audio") ?? withAudio[0])?.key : asked;
+
+                if (!read) return send(422, { code: "no_audio", detail: "No rendition of the file has audio." });
+
+                return send(201, { rendition: read, url: `https://files.example.org/v1/content/${known.uuid}-${read}` });
+            }
 
             if (method === "GET" && file[2] === "/attachments") {
                 const prefix = FakeServices.attachmentKey(known.uuid, "");

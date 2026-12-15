@@ -24,7 +24,7 @@ Los tres servicios están documentados en este portal: el servicio gestor de arc
 
 El gestor de archivos publica `file_available` cuando se ha subido un archivo y sus variantes están listas. El evento lleva el archivo (su `uuid`, su biblioteca, su nombre y su tipo de medio) y sus variantes, cada una con `has_audio`, `has_video` y su tamaño.
 
-Con `AUTO_CAPTION=true`, el `subscriber` inicia un subtitulado cuando el tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES` (`video/` y `audio/` por defecto), al menos una variante tiene audio y el archivo no tiene ningún subtitulado en curso. Ya en este punto elige la variante: la más ligera con audio. No se pide ningún idioma: el servicio de transcripción detecta el idioma de la voz. El subtitulado recibe los idiomas de `DEFAULT_TARGET_LANGUAGES`, como máximo los primeros `MAX_TARGETS`.
+Con `AUTO_CAPTION=true`, el `subscriber` inicia un subtitulado cuando el tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES` (`video/` y `audio/` por defecto), al menos una variante tiene audio y el archivo no tiene ningún subtitulado en curso. No elige ninguna variante: el gestor de archivos escoge la más ligera con audio cuando se pide el permiso, así que este servicio nunca necesita conocer el proveedor. No se pide ningún idioma: el servicio de transcripción detecta el idioma de la voz. El subtitulado recibe los idiomas de `DEFAULT_TARGET_LANGUAGES`, como máximo los primeros `MAX_TARGETS`.
 
 Un subtitulado pedido a través de `POST /v1/captionings` o de la orden `caption_file` indica solo el `uuid` del archivo; la variante se elige en el paso siguiente. Todavía no se pide nada al gestor de archivos, pero se rechaza un archivo que ya tiene un subtitulado en curso: la API responde `409 captioning_in_progress`, y una orden termina en `captioning_failed` con el mismo código.
 
@@ -38,7 +38,7 @@ El `worker` lo pide enseguida, tenga el servicio de transcripción los subtitula
 
 ### Con `FILE_MANAGER_TRANSPORT=bus` (el valor predeterminado)
 
-1. El `worker` envía la orden `issue_read_grant` al gestor de archivos, con el archivo, la variante y `expires_in_seconds` fijado en `MEDIA_GRANT_SECONDS` (21600, seis horas, por defecto). La variante es la clave elegida a partir de `file_available`, o `audio` para un subtitulado pedido a través de la API o de una orden, lo que permite al gestor de archivos elegir su variante más ligera con audio. La orden lleva `requester: "captioning"` (el `EVENT_NAMESPACE` de este servicio) y, en `request.reference`, el `uuid` del subtitulado.
+1. El `worker` envía la orden `issue_read_grant` al gestor de archivos, con el archivo, la variante y `expires_in_seconds` fijado en `MEDIA_GRANT_SECONDS` (21600, seis horas, por defecto). La variante es `audio`, lo que permite al gestor de archivos elegir su variante más ligera con audio; una vez dado un permiso, los siguientes del mismo subtitulado piden la variante que nombró. La orden lleva `requester: "captioning"` (el `EVENT_NAMESPACE` de este servicio) y, en `request.reference`, el `uuid` del subtitulado.
 2. El gestor de archivos responde con el evento `read_grant_issued`, cuyo `grant.url` es la dirección y cuyo `grant.rendition` es la variante que lee. Cuando el gestor de archivos tiene la clave pública de este servicio, `grant.url` viaja sellado, de modo que solo este servicio puede leerlo; todos los servicios suscritos a `read_grant_issued` ven el evento.
 3. El `subscriber` solo toma las respuestas cuyo `requester` es su propio `EVENT_NAMESPACE`; las respuestas a otros servicios se ignoran. Asocia la respuesta al subtitulado mediante `request.reference` y, si el subtitulado sigue en `waiting`, vuelve a poner en cola el inicio con el permiso. Esa segunda ejecución envía la transcripción.
 
@@ -52,7 +52,7 @@ No hace falta ninguna dirección ni ninguna clave del gestor de archivos.
 
 ### Con `FILE_MANAGER_TRANSPORT=api`
 
-1. Cuando todavía no se conoce la variante, el `worker` lee el archivo con `GET /v1/files/{uuid}?include=renditions` y elige la variante más ligera con audio: primero una variante solo de audio, después las derivadas del original (el menor tamaño conocido y luego la menor resolución, como `play_240p` de Bunny Stream) y el original en último lugar. Un archivo sin ninguna hace fallar el subtitulado con `no_audio`.
+1. El `worker` pide el permiso con `POST /v1/files/{uuid}/grants` y `rendition: audio`: el gestor de archivos elige la variante más ligera con audio y la nombra en su respuesta, que el subtitulado guarda para sus siguientes permisos. Cuando todavía no se conoce la biblioteca del archivo, el `worker` la lee antes con `GET /v1/files/{uuid}`. Un archivo sin audio (`422 no_audio`) hace fallar el subtitulado con `no_audio`.
 2. Pide el permiso con `POST /v1/files/{uuid}/grants`, indicando la variante y `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), y toma la `url` de la respuesta.
 
 Ambas llamadas usan la clave de `FILE_MANAGER_KEY_FILE`, que necesita los ámbitos `files:read` y `grants:create` del gestor de archivos.

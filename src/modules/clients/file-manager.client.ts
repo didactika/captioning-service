@@ -4,7 +4,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { HttpJsonClient } from "./http-json.client";
 import CaptionChoice from "../tracks/caption-choice";
 import type { CaptionContent, ListedCaption } from "../../types/captionings/manual-caption.types";
-import type { AttachmentRecord, AttachmentWrite, ManagedFile } from "../../types/clients/file-manager.types";
+import type { AttachmentRecord, AttachmentWrite, IssuedGrant, ManagedFile } from "../../types/clients/file-manager.types";
 
 /**
  * The client of the API of the file manager: files with their renditions,
@@ -36,12 +36,14 @@ export class FileManagerClient extends HttpJsonClient {
      * Creates a read grant for a rendition of a file.
      *
      * @param uuid - The file.
-     * @param rendition - The rendition.
+     * @param rendition - The key of the rendition, or `audio` for the lightest one with audio, which the file manager chooses.
      * @param seconds - How long the grant lasts.
-     * @returns The address of the grant.
+     * @returns The address of the grant and the rendition it reads.
      */
-    public async grant(uuid: string, rendition: string, seconds: number): Promise<string> {
-        return (await this.call<{ url: string }>("grant", "POST", `/v1/files/${uuid}/grants`, { body: { rendition, expires_in_seconds: seconds } })).body.url;
+    public async grant(uuid: string, rendition: string, seconds: number): Promise<IssuedGrant> {
+        const { url, rendition: read } = (await this.call<IssuedGrant>("grant", "POST", `/v1/files/${uuid}/grants`, { body: { rendition, expires_in_seconds: seconds } })).body;
+
+        return { url, rendition: read };
     }
 
     /**

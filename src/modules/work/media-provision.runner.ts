@@ -7,7 +7,6 @@ import { CaptioningLedger, TRANSCRIPTION_STATUSES } from "../captionings/caption
 import { FileManagerClient } from "../clients/file-manager.client";
 import { Dispatcher } from "./dispatcher";
 import { FileManagerOrders } from "./file-manager-orders";
-import RenditionChoice from "./rendition-choice";
 import ServiceOutcomes from "./service-outcomes";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
@@ -75,28 +74,19 @@ export class MediaProvisionRunner implements ProcessRunner {
         }
 
         try {
-            let rendition = captioning.rendition;
             let library = { libraryProvider: captioning.libraryProvider, libraryExternalId: captioning.libraryExternalId, fileName: captioning.fileName };
 
-            if (!rendition) {
+            if (!library.libraryProvider) {
                 const file = await this.files.file(captioning.fileUuid);
-                const chosen = RenditionChoice.lightestWithAudio(file.renditions ?? []);
 
-                if (!chosen) {
-                    await this.ledger.fail(captioning.uuid, { reason_code: "no_audio", message: "No rendition of the file has audio.", retryable: false });
-
-                    return { id: process.id, result: "skipped", reason: "the file has no audio" };
-                }
-
-                rendition = chosen.key;
                 library = { libraryProvider: file.library.provider, libraryExternalId: file.library.external_id, fileName: file.name };
             }
 
-            const url = await this.files.grant(captioning.fileUuid, rendition, this.grantSeconds);
+            const issued = await this.files.grant(captioning.fileUuid, captioning.rendition ?? "audio", this.grantSeconds);
 
             await runTransaction(async () => {
-                await activeClient().captioning.update({ where: { uuid: captioningUuid }, data: { rendition, ...library } });
-                await this.dispatcher.provideMedia(transcriptionUuid, url);
+                await activeClient().captioning.update({ where: { uuid: captioningUuid }, data: { rendition: issued.rendition, ...library } });
+                await this.dispatcher.provideMedia(transcriptionUuid, issued.url);
             });
 
             return { id: process.id, result: "succeeded", reason: "medium given to the transcription service" };

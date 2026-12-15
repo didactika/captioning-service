@@ -73,7 +73,7 @@ El subtitulado se crea con:
 | `priority` | `normal` |
 | `file.library` | La biblioteca en el gestor de archivos: su `provider` y su `external_id`, lo que la identifica en el proveedor, aquí `local` y `media` |
 | `file.name` | El nombre del archivo |
-| Variante | La variante más ligera con audio: primero una variante solo de audio y, si no la hay, la más pequeña. Aquí, `audio` |
+| Variante | La elige el gestor de archivos cuando se pide el permiso: la variante más ligera con audio. Aquí, `audio` |
 | `source_language` | Ninguno: un archivo del gestor de archivos no tiene idioma, así que el servicio de transcripción detecta el de la voz |
 | `target_languages` | Los primeros `MAX_TARGETS` idiomas de `DEFAULT_TARGET_LANGUAGES` |
 

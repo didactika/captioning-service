@@ -8,10 +8,12 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
-- The lightest rendition with audio was the original of a Bunny Stream video, its heaviest one: the
-  MP4 fallbacks have no known size and went after it. Renditions derived from the original now come
-  before it, the lowest resolution first (`play_240p`), so the transcription service downloads a
-  fraction of the bytes and prepares each medium much sooner.
+- The captioning no longer chooses a rendition, and so no longer needs to know the provider: it
+  asks the file manager for `audio`, through the API (`POST /v1/files/{uuid}/grants`) as through the
+  bus, and keeps the rendition named in the answer for its later grants. The file manager picks the
+  lightest rendition with audio; before, this service picked it itself and took the original of a
+  Bunny Stream video, its heaviest rendition, because the lighter ones have no known size.
+  Needs the file manager that takes `audio` through its API.
 
 ### Changed
 

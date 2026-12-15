@@ -73,7 +73,7 @@ The captioning is created with:
 | `priority` | `normal` |
 | `file.library` | The library in the file manager: its `provider` and its `external_id`, what identifies it at the provider, here `local` and `media` |
 | `file.name` | The name of the file |
-| Rendition | The lightest rendition with audio: an audio-only rendition first, then the smallest. Here `audio` |
+| Rendition | Chosen by the file manager when the grant is asked for: the lightest rendition with audio. Here `audio` |
 | `source_language` | None: a file of the file manager has no language, so the transcription service detects that of the speech |
 | `target_languages` | The first `MAX_TARGETS` languages of `DEFAULT_TARGET_LANGUAGES` |
 

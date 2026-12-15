@@ -11,7 +11,6 @@ import { ProcessQueueService } from "../queue/process-queue.service";
 import CaptionChoice from "../tracks/caption-choice";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
-import RenditionChoice from "../work/rendition-choice";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
 import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 import type { PageSlice } from "../../types/http/hal.types";
@@ -173,9 +172,7 @@ export class CaptioningsService {
     public async fromFileAvailable(event: FileAvailable): Promise<Captioning | null> {
         if (!this.autoCaption || !this.mediaTypes.some((prefix) => event.file.media_type.startsWith(prefix))) return null;
 
-        const rendition = RenditionChoice.lightestWithAudio(event.renditions);
-
-        if (!rendition) return null;
+        if (!event.renditions.some((one) => one.has_audio)) return null;
 
         const active = await this.prisma.captioning.count({ where: { fileUuid: event.file.uuid, status: { in: [...ACTIVE_STATUSES] } } });
 
@@ -188,7 +185,6 @@ export class CaptioningsService {
             targets: this.defaultTargets.slice(0, this.maxTargets),
             library: event.file.library,
             fileName: event.file.name,
-            rendition: rendition.key,
         });
 
         if (submission.created && event.attachments && !CaptionChoice.hasManual(event.attachments)) {

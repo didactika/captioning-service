@@ -24,6 +24,7 @@ export default class ServiceOutcomes {
         }
 
         if (error.kind === "busy") return { action: "wait", outcome: { id: process.id, result: "notYet", reason: `${error.service} is busy`, retryAfterMs: 5000 } };
+        if (error.code === "no_audio") return { action: "fail", code: "no_audio", message: "No rendition of the file has audio." };
         if (error.kind === "missing") return { action: "fail", code: `${error.service.replace("-", "_")}_not_found`, message: error.message };
         if (error.kind === "rejected") return { action: "fail", code: `${error.service.replace("-", "_")}_rejected`, message: `${error.code}: ${error.message}` };
 
