@@ -181,7 +181,6 @@ Every variable here is validated by `api`, `worker` and `subscriber`, which load
 | `RETENTION_AUDIT_DAYS` | `365` | `worker` | Whole number, at least 1 | Days the audit log is kept |
 | `RETENTION_MESSAGE_DAYS` | `7` | `worker` | Whole number, at least 1 | Days the messages sent and received are kept |
 | `RETENTION_METRIC_DAYS` | `30` | `worker` | Whole number, at least 1 | Days the messaging metrics are kept |
-| `RETENTION_DELETED_RECORD_DAYS` | `30` | `worker` | Whole number, at least 1 | Days the marks of deleted records are kept |
 
 ## Docker Compose
 

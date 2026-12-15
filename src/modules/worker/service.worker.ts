@@ -25,7 +25,6 @@ const RETENTION_TARGETS: readonly RetentionCleanupDetails["target"][] = [
     "message",
     "received_message",
     "metric",
-    "deleted_record",
     "captioning",
 ];
 

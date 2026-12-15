@@ -10,8 +10,8 @@ const BATCH = 5000;
 /**
  * Deletes what has passed its retention, one target per job, in batches so that
  * no statement holds a large lock: finished jobs, calls to other services, audit lines,
- * published and received messages, metrics, marks of deleted records and
- * finished captionings past `RETENTION_REQUEST_DAYS`.
+ * published and received messages, metrics and finished captionings past
+ * `RETENTION_REQUEST_DAYS`.
  */
 @Injectable()
 export class RetentionRunner implements ProcessRunner {
@@ -65,8 +65,6 @@ export class RetentionRunner implements ProcessRunner {
                 return Prisma.sql`DELETE FROM "resilientmq"."outbox_events" WHERE "id" IN (SELECT "id" FROM "resilientmq"."outbox_events" WHERE "status" = 'PUBLISHED' AND "createdAt" < ${days("RETENTION_MESSAGE_DAYS")} LIMIT ${BATCH})`;
             case "metric":
                 return Prisma.sql`DELETE FROM "resilientmq"."metric_events" WHERE "id" IN (SELECT "id" FROM "resilientmq"."metric_events" WHERE "createdAt" < ${days("RETENTION_METRIC_DAYS")} LIMIT ${BATCH})`;
-            case "deleted_record":
-                return Prisma.sql`DELETE FROM "operations"."deleted_record" WHERE "id" IN (SELECT "id" FROM "operations"."deleted_record" WHERE "deleted_at" < ${days("RETENTION_DELETED_RECORD_DAYS")} LIMIT ${BATCH})`;
             case "received_message":
                 return Prisma.sql`DELETE FROM "resilientmq"."inbox_events" WHERE "id" IN (SELECT "id" FROM "resilientmq"."inbox_events" WHERE "status" = 'DONE' AND "createdAt" < ${days("RETENTION_MESSAGE_DAYS")} LIMIT ${BATCH})`;
             case "captioning":

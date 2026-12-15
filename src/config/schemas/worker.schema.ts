@@ -19,7 +19,6 @@ export const WorkerEnvironmentSchema: EnvironmentSection = {
         RETENTION_AUDIT_DAYS: EnvironmentValues.integer(365, 1),
         RETENTION_MESSAGE_DAYS: EnvironmentValues.integer(7, 1),
         RETENTION_METRIC_DAYS: EnvironmentValues.integer(30, 1),
-        RETENTION_DELETED_RECORD_DAYS: EnvironmentValues.integer(30, 1),
         RETENTION_REQUEST_DAYS: EnvironmentValues.integer(30, 1),
     },
 };

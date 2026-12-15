@@ -74,7 +74,6 @@ La misma imagen se ejecuta con Docker Compose (`etc/compose/docker-compose.yaml`
 | `operations` | `process_queue` | Los trabajos anteriores con su estado, intentos, prioridad, disponibilidad y reserva; un `dedupe_key` único impide una segunda copia de un trabajo sin terminar. | `RETENTION_FINISHED_JOB_DAYS` o `RETENTION_FAILED_JOB_DAYS` |
 | `operations` | `service_call` | Cada llamada a la API de otro servicio: nombre, estado, ruta sin identificadores, resultado y `durationMs`. | `RETENTION_SERVICE_CALL_DAYS` |
 | `operations` | `audit_log` | Quién pidió o canceló qué subtitulado por la API, y cada llamada rechazada. | `RETENTION_AUDIT_DAYS` |
-| `operations` | `deleted_record` | Marcas de registros borrados, para que un mensaje tardío no los resucite. | `RETENTION_DELETED_RECORD_DAYS` |
 | `resilientmq` | `inbox_events`, `outbox_events`, `metric_events` | Mensajes recibidos, eventos y órdenes por enviar y métricas de la librería de mensajería. | `RETENTION_MESSAGE_DAYS`, `RETENTION_METRIC_DAYS` |
 
 En `public` solo vive la tabla de migraciones aplicadas, `_prisma_migrations`. Las pistas y las partes apuntan a su subtitulado con `ON DELETE CASCADE`. Cada cambio de estado es un `UPDATE` condicional que añade al historial en la misma sentencia. El servicio no guarda medios ni subtítulos una vez guardados en el gestor de archivos.

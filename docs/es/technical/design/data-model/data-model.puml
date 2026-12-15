@@ -69,7 +69,6 @@ package "operations" {
   }
   entity service_call
   entity audit_log
-  entity deleted_record
 }
 package "resilientmq" {
   entity inbox_events

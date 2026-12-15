@@ -181,7 +181,6 @@ Todas las variables de este apartado las validan `api`, `worker` y `subscriber`,
 | `RETENTION_AUDIT_DAYS` | `365` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de auditoría |
 | `RETENTION_MESSAGE_DAYS` | `7` | `worker` | Número entero, al menos 1 | Días que se conservan los mensajes enviados y recibidos |
 | `RETENTION_METRIC_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conservan las métricas de mensajería |
-| `RETENTION_DELETED_RECORD_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conservan las marcas de registros borrados |
 
 ## Docker Compose
 
