@@ -204,12 +204,16 @@ export abstract class BaseWorker {
 
     /**
      * Keeps every kind of work running up to its own number at once, topping up
-     * the moment one finishes.
+     * the moment one finishes, and looking again at the queue every
+     * {@link BaseWorker.refillMs} while work runs.
      *
      * Not a batch: claiming several, waiting for all of them and marking them
      * together lets the slowest decide how long every other one stays claimed.
      * Here a finished process is written back on its own and its slot is filled
-     * at once, so a long one costs only itself.
+     * at once, so a long one costs only itself. Nor does a long one keep the
+     * others from starting: work that arrives, or kinds that have room, are
+     * claimed on the next look even while it runs, and the periodic work and
+     * the recovery of expired leases go on during long passes too.
      *
      * @returns How many processes the pass got through. Zero means the queue was
      *          empty, which is what tells the loop to wait before looking again.
@@ -231,7 +235,14 @@ export abstract class BaseWorker {
 
                 if (running.size === 0) break;
 
-                const finished = await Promise.race(running.values());
+                const finished = await this.firstOf(running);
+
+                if (!finished) {
+                    await this.reclaimExpiredLeasesIfDue();
+                    await this.runPeriodicWork();
+
+                    continue;
+                }
 
                 running.delete(finished.process.id);
                 runningKinds.delete(finished.process.id);
@@ -693,5 +704,33 @@ export abstract class BaseWorker {
      */
     private sleep(ms: number): Promise<void> {
         return new Promise((resolve) => { setTimeout(resolve, ms); });
+    }
+
+    /**
+     * How long a pass waits for running work before it looks at the queue
+     * again: the shortest poll, at least one second, at most the longest poll.
+     *
+     * @returns Milliseconds.
+     */
+    protected get refillMs(): number {
+        return Math.min(this.maxIntervalMs, Math.max(this.minIntervalMs, 1000));
+    }
+
+    /**
+     * The first running process to finish, or nothing when none has finished
+     * within {@link BaseWorker.refillMs}.
+     *
+     * @param running - What is in flight.
+     * @returns The finished process, or null.
+     */
+    private async firstOf(running: Map<number, Promise<FinishedProcess>>): Promise<FinishedProcess | null> {
+        let timer: NodeJS.Timeout | undefined;
+        const look = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), this.refillMs); });
+
+        try {
+            return await Promise.race([...running.values(), look]);
+        } finally {
+            clearTimeout(timer);
+        }
     }
 }
