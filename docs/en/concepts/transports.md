@@ -89,7 +89,7 @@ The worker calls the API of the file manager:
 
 | Call | When | Scope of the key |
 |---|---|---|
-| `GET /v1/files/{uuid}?include=renditions` | The rendition is not known yet: captionings asked for through the API or an order | `files:read` |
+| `GET /v1/files/{uuid}` | Before every start, to know where the file is, its library and its name; its renditions are never asked for | `files:read` |
 | `POST /v1/files/{uuid}/grants` | Every start, and every renewal | `grants:create` |
 | `GET /v1/files/{uuid}/attachments/caption/{key}` | Before storing each track | `files:read` |
 | `PUT /v1/files/{uuid}/attachments/caption/{key}` | Storing each track, with `If-None-Match: *` or `If-Match` | `attachments:write` |

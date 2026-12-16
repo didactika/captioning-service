@@ -6,6 +6,7 @@ import { CaptioningEnvironmentSchema } from "./captioning.schema";
 import { DatabaseEnvironmentSchema } from "./database.schema";
 import { EventsEnvironmentSchema } from "./events.schema";
 import { MessageSecurityEnvironmentSchema } from "./message-security.schema";
+import { MirrorEnvironmentSchema } from "./mirror.schema";
 import { ServiceEnvironmentSchema } from "./service.schema";
 import { DependenciesEnvironmentSchema, NamespacesEnvironmentSchema } from "./services.schema";
 import { SubscriberEnvironmentSchema } from "./subscriber.schema";
@@ -21,10 +22,10 @@ const BASE: readonly EnvironmentSection[] = [ServiceEnvironmentSchema, DatabaseE
  * broker, and only the worker talks to the other services.
  */
 const SECTIONS: Record<RuntimeName, readonly EnvironmentSection[]> = {
-    api: [...BASE, ApiEnvironmentSchema, AuthEnvironmentSchema, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema],
-    worker: [...BASE, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, WorkerEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema, DependenciesEnvironmentSchema],
+    api: [...BASE, ApiEnvironmentSchema, AuthEnvironmentSchema, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema, MirrorEnvironmentSchema],
+    worker: [...BASE, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, WorkerEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema, MirrorEnvironmentSchema, DependenciesEnvironmentSchema],
     publisher: [...BASE, EventsEnvironmentSchema, BrokerEnvironmentSchema],
-    subscriber: [...BASE, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, BrokerEnvironmentSchema, SubscriberEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema],
+    subscriber: [...BASE, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, BrokerEnvironmentSchema, SubscriberEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema, MirrorEnvironmentSchema],
     keys: [ServiceEnvironmentSchema],
     replay: [...BASE, EventsEnvironmentSchema, BrokerEnvironmentSchema, SubscriberEnvironmentSchema],
 };
@@ -39,6 +40,7 @@ const EVERY_SECTION: readonly EnvironmentSection[] = [
     WorkerEnvironmentSchema,
     CaptioningEnvironmentSchema,
     NamespacesEnvironmentSchema,
+    MirrorEnvironmentSchema,
     DependenciesEnvironmentSchema,
     SubscriberEnvironmentSchema,
 ];

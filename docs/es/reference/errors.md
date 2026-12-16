@@ -126,8 +126,9 @@ Una pista que falla tiene su propio `failure`, el objeto de arriba con `cause`: 
 | `translation_timeout` | La traducción no avanzó antes del plazo de `translation_requested` o `translating`, ni tras reenviar `translate_content` | Revise el servicio de traducción y su cola |
 | `translation_result_mismatch` | Las partes de ese idioma no coinciden con su huella | Vuelva a pedirlo |
 | `translation_content_too_large` | El texto que traducir no cabe en un `translate_content` de `EVENT_MAX_BYTES`; no se envió, y la pista original se guarda igualmente | Suba `EVENT_MAX_BYTES` aquí y en el servicio de traducción, o use `SERVICES_TRANSPORT=api` |
-| `publication_rejected` | El gestor de archivos no aceptó el subtítulo (`invalid_attachment` en el bus, `400`/`422` por su API) | Vea el mensaje |
-| `publication_retries_exhausted` | El guardado se rechazó o falló cada vez que se intentó (cinco veces en el bus, `WORKER_MAX_ATTEMPTS` por la API) | Revise el gestor de archivos |
+| `publication_rejected` | El gestor de archivos no aceptó el subtítulo por su API (`400`/`422`) | Vea el mensaje |
+| `publication_invalid_attachment`, `publication_superseded`, `publication_exists`, `publication_invalid_order` | En el bus, el gestor de archivos rechazó el subtítulo con `attachment_refused` y un motivo que su contrato marca como no reintentable: la misma orden se rechazaría de nuevo, así que no se vuelve a enviar | Vea el mensaje |
+| `publication_retries_exhausted` | El guardado se rechazó como reintentable o falló cada vez que se intentó (cinco veces en el bus, `WORKER_MAX_ATTEMPTS` por la API) | Revise el gestor de archivos |
 | `publication_unavailable` | Guardar la pista por la API del gestor de archivos no lo consiguió | Revise el gestor de archivos |
 | `publication_timeout` | Sin respuesta al guardado antes del plazo de `publishing` | Revise el gestor de archivos |
 | `publication_order_undelivered` | Ninguna cola tomó `store_attachment` tras `OUTBOX_ORDER_MAX_ATTEMPTS` intentos | Revise que el gestor de archivos esté suscrito |

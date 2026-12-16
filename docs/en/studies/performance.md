@@ -12,7 +12,7 @@ The captioning service adds little work of its own: it asks for a read grant, se
 |---|---|
 | Machine | One workstation with 32 cores, running every container |
 | Services | Real containers of the file manager, the transcription service, the translation service and the captioning service, with PostgreSQL and RabbitMQ |
-| Engines | The engines of transcription and translation ran *models without weights* (`ENGINE_MODEL=fake`): stand-ins that answer at once with made-up text instead of running a neural network |
+| Engines | The engines of transcription and translation ran *models without weights*, set up as their own documentation describes: stand-ins that answer at once with made-up text instead of running a neural network |
 | Media | Audios of 192 seconds |
 | Languages | English and French as target languages; in the run of ten audios the speech was Spanish |
 | Measures | The time from asking until every track was stored, and the memory of each process of the captioning service after the run |
@@ -47,7 +47,7 @@ With real models, the time is that of the models: the transcription and translat
 
 The repository does not hold a script for this measurement. To repeat it:
 
-1. Run the four services and their engines on one machine, with `ENGINE_MODEL=fake` in the engines of transcription and translation, PostgreSQL and RabbitMQ, and the captioning service connected as in [Connect the three services](page:guides/connect-the-three-services).
+1. Run the four services and their engines on one machine, with the engines of transcription and translation running models without weights (see their own documentation), PostgreSQL and RabbitMQ, and the captioning service connected as in [Connect the three services](page:guides/connect-the-three-services).
 2. For the single run, set `DEFAULT_TARGET_LANGUAGES` as you wish and ask for one audio with `"target_languages": ["en", "fr"]` and `"source_language": "es"`.
 3. For the parallel run, set `AUTO_CAPTION=true` and `DEFAULT_TARGET_LANGUAGES=en,fr`, and upload ten audios to the file manager at once.
 4. Take the times from the captionings themselves: `created_at` and `finished_at` of each one in `GET /v1/captionings`, or the `fired_at` of `captioning_started` and `captioning_completed` on the bus.

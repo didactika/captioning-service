@@ -101,7 +101,7 @@ describe("a file with a caption a person wrote in the language of the speech, wi
 
         const translated = [{ start_ms: 1000, end_ms: 4000, text: "Welcome to the first session." }, { start_ms: 4500, end_ms: 8000, text: "Today we will see the material." }];
 
-        await deliver("translation.translation_completed", { request: { uuid: translate!.payload.request.uuid }, target: { language: "en", routes: [{ model: "opus-mt-test" }], item_count: 2, sha256: SegmentFingerprint.of(translated), part: { index: 0, count: 1 }, content: { type: "segments", items: translated } } });
+        await deliver("translation.translation_completed", { request: { uuid: translate!.payload.request.uuid }, target: { language: "en", routes: [{ model: "example-model" }], item_count: 2, sha256: SegmentFingerprint.of(translated), part: { index: 0, count: 1 }, content: { type: "segments", items: translated } } });
         await drainQueue(app);
 
         const stores = await orders("store_attachment");

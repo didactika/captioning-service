@@ -8,10 +8,10 @@ import type { EnvironmentSection } from "../../types/config/environment-section.
  * manager is asked for read grants and to store captions by orders on the bus
  * (`FILE_MANAGER_TRANSPORT=bus`) or through its API (`api`). By the bus, the
  * read grants of a captioning that ended are revoked with the order
- * `revoke_read_grant` only when `FILE_MANAGER_REVOKES_BY_BUS` is on, which
- * waits for a file manager that takes that order: one that does not would
- * set it aside as unknown. Off, they are revoked through the API of the file
- * manager when `FILE_MANAGER_URL` is set, and otherwise left to expire.
+ * `revoke_read_grant` only when `FILE_MANAGER_REVOKES_BY_BUS` is on: turn it
+ * on when the contract of the file manager deployed lists that order. Off,
+ * they are revoked through the API of the file manager when
+ * `FILE_MANAGER_URL` is set, and otherwise left to expire.
  */
 export const NamespacesEnvironmentSchema: EnvironmentSection = {
     shape: {

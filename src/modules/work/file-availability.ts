@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Captioning } from "@prisma/client";
-import DatabaseClock from "../../database/database-clock";
 import { FileMirror } from "../captionings/file-mirror";
 import { FileManagerClient } from "../clients/file-manager.client";
 import type { FileCheck } from "../../types/files/file-mirror.types";
@@ -15,8 +14,8 @@ export const FILE_WAIT_MS = 30_000;
  * events of the file manager keep, so it calls nobody; a file the mirror does
  * not know (one that existed before the mirror, or whose events were lost)
  * may start, as before, and the file manager answers for it when it is read.
- * Through the API it reads the file, and writes what it found to the mirror
- * under the rule of `fired_at`.
+ * Through the API it reads the file, `GET /v1/files/{uuid}`, and uses what it
+ * read for this captioning alone: the mirror is fed by the events only.
  */
 @Injectable()
 export class FileAvailability {
@@ -44,11 +43,8 @@ export class FileAvailability {
             return { status: known?.status ?? null, failureReason: known?.failureReason ?? null, facts: {} };
         }
 
-        const readAt = await DatabaseClock.now();
         const file = await this.files.file(captioning.fileUuid);
         const failureReason = file.status === "failed" ? file.failure_reason ?? null : null;
-
-        await this.mirror.read(captioning.fileUuid, file.status, failureReason, readAt);
 
         return { status: file.status, failureReason, facts: { libraryProvider: file.library.provider, libraryExternalId: file.library.external_id, fileName: file.name } };
     }

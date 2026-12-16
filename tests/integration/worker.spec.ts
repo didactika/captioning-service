@@ -36,7 +36,9 @@ describe("the background work", () => {
             prisma.serviceCall.create({ data: { service: "file-manager", operation: "grant", status: "completed", createdAt: old } }),
             prisma.captioning.create({ data: { uuid: CAPTIONING, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: old } }),
             prisma.captioning.create({ data: { uuid: kept, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: new Date() } }),
-            prisma.processQueue.createMany({ data: ["finished_job", "service_call", "captioning"].map((target) => ({ type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PENDING, details: { target } })) }),
+            prisma.deletedRecord.create({ data: { modelName: "mirror_file_manager.file", campusUuid: "file-manager", externalId: FILE, deletedAt: old, eventUuid: CAPTIONING, expiresAt: new Date(old.getTime() + 86_400_000) } }),
+            prisma.deletedRecord.create({ data: { modelName: "mirror_file_manager.file", campusUuid: "file-manager", externalId: kept, deletedAt: new Date(), eventUuid: kept, expiresAt: new Date(Date.now() + 86_400_000) } }),
+            prisma.processQueue.createMany({ data: ["finished_job", "service_call", "captioning", "deleted_record"].map((target) => ({ type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PENDING, details: { target } })) }),
         ]);
 
         await drainQueue(app, [ProcessType.RETENTION_CLEANUP]);
@@ -44,6 +46,7 @@ describe("the background work", () => {
         expect(await prisma.serviceCall.count()).toBe(0);
         expect(await prisma.processQueue.count({ where: { type: ProcessType.CAPTIONING_START } })).toBe(0);
         expect(await prisma.captioning.findMany({ select: { uuid: true } })).toEqual([{ uuid: kept }]);
+        expect(await prisma.deletedRecord.findMany({ select: { externalId: true } })).toEqual([{ externalId: kept }]);
     });
 
     it("publishes each track in its own job, once while it is unfinished", async () => {
@@ -91,11 +94,5 @@ describe("the background work", () => {
 
         expect(worker.buildProcessUpdate(job(0), retry)).toMatchObject({ status: ProcessStatus.RETRYING, attempts: 1 });
         expect(worker.buildProcessUpdate(job(worker.maxAttempts - 1), retry)).toMatchObject({ status: ProcessStatus.FAILED, attempts: worker.maxAttempts });
-    });
-
-    it("keeps no table for marks of deleted records, which it never wrote", async () => {
-        const [row] = await app.get(PrismaService).$queryRaw<{ table: string | null }[]>`SELECT to_regclass('operations.deleted_record')::text AS "table"`;
-
-        expect(row?.table).toBeNull();
     });
 });

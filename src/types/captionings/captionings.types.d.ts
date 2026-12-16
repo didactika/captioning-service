@@ -19,7 +19,7 @@ export type FileAvailable = z.infer<typeof FileAvailableSchema>;
 export interface FileNoted {
     readonly uuid: string;
     readonly fired_at: string;
-    readonly file: { readonly uuid: string; readonly status?: "pending_upload" | "processing" | "available" | "failed" | "expired" };
+    readonly file: { readonly uuid: string; readonly status?: "pending_upload" | "processing" | "available" | "failed" };
 }
 
 /** What {@link FileFailedSchema} or {@link FileExpiredSchema} accepts, once validated. */

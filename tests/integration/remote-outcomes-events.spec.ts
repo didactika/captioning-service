@@ -126,7 +126,7 @@ describe("what transcription and translation tell by their events, in the words 
         const { captioning, translation } = await translating(["en", "it"]);
         const items = [{ start_ms: 1200, end_ms: 4380, text: "Welcome to the first session." }];
 
-        await deliver("translation.translation_completed", { request: { uuid: translation }, target: { language: "en", routes: [{ model: "opus-mt-test" }], item_count: 1, sha256: SegmentFingerprint.of(items), part: { index: 0, count: 1 }, content: { type: "segments", items } } });
+        await deliver("translation.translation_completed", { request: { uuid: translation }, target: { language: "en", routes: [{ model: "example-model" }], item_count: 1, sha256: SegmentFingerprint.of(items), part: { index: 0, count: 1 }, content: { type: "segments", items } } });
         await deliver("translation.translation_request_completed", { request: { uuid: translation }, status: "partially_completed", partial: true, targets: [{ language: "en", status: "done" }, { language: "it", status: "failed", reason_code: "pair_unsupported" }] });
         await drainQueue(app, [ProcessType.TRANSLATION_READY]);
 

@@ -135,7 +135,7 @@ export class CaptioningSweeper {
         const uuid = captioning.uuid;
 
         if (captioning.status === CaptioningStatus.WAITING) {
-            if (captioning.waitingOn === "file_manager.read_grant" && this.fileManagerByBus) await this.fileManager.askGrant(uuid, captioning.fileUuid, captioning.rendition ?? "audio");
+            if (captioning.waitingOn === "file_manager.read_grant" && this.fileManagerByBus) await this.fileManager.askGrant(uuid, captioning.fileUuid);
             else await this.queue.enqueue(ProcessType.CAPTIONING_START, { captioningUuid: uuid }, priority);
 
             return;

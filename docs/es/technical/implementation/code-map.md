@@ -16,6 +16,8 @@ sourceOfTruth: code
 | Cambios de estado de un subtitulado | clase | `src/modules/captionings/captioning-ledger.ts` | sí |
 | Lo que dicen los demás servicios | clase | `src/modules/captionings/inbound.service.ts` | sí |
 | Espejo del estado de los archivos | tabla, clase | `src/database/prisma/schemas/mirror-file-manager.prisma`, `src/modules/captionings/file-mirror.ts` | sí |
+| Marcas de los registros borrados de los espejos | tabla, clase | `src/database/prisma/schemas/operations.prisma` (`deleted_record`), `src/modules/captionings/deleted-record.service.ts` | sí |
+| La variante que pide cada permiso de lectura | constante | `src/modules/clients/file-manager.rendition.ts` | sí |
 | Si un archivo puede subtitularse | clase | `src/modules/work/file-availability.ts` | sí |
 | Reloj de la base de datos | clase | `src/database/database-clock.ts` | sí |
 | API HTTP | controladores | `src/modules/captionings/captionings.controller.ts`, `src/modules/operations/operations.controller.ts` | sí |

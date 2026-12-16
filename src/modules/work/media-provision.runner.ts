@@ -15,8 +15,9 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
 /**
  * `MEDIA_PROVISION`: the transcription service reached the turn of a
  * captioning ordered without the address of its medium (`media_requested`).
- * Gets a read grant of `MEDIA_GRANT_SECONDS` for the lightest rendition of the
- * file with audio, now that it will be read, and gives its address with
+ * Gets a read grant of `MEDIA_GRANT_SECONDS` of the rendition `audio` of the
+ * file (the lightest one with audio, which the file manager chooses), now that
+ * it will be read, and gives its address with
  * `provide_media`. Through the API of the file manager it does both at once;
  * by the bus it first sends `issue_read_grant` and ends, and the answer
  * `read_grant_issued` queues this job again with the grant. The order is
@@ -71,7 +72,7 @@ export class MediaProvisionRunner implements ProcessRunner {
         if (grant && url) return await this.hand(process, captioningUuid, { rendition: grant.rendition }, url);
 
         if (this.fileManagerByBus) {
-            const asked = await this.ledger.grantAsked(captioningUuid, async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid, captioning.rendition ?? "audio"));
+            const asked = await this.ledger.grantAsked(captioningUuid, async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid));
 
             return asked ? { id: process.id, result: "succeeded", reason: "read grant asked to the file manager" } : { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
         }
@@ -85,7 +86,7 @@ export class MediaProvisionRunner implements ProcessRunner {
                 media = { libraryProvider: file.library.provider, libraryExternalId: file.library.external_id, fileName: file.name };
             }
 
-            const issued = await this.files.grant(captioning.fileUuid, captioning.rendition ?? "audio", this.grantSeconds);
+            const issued = await this.files.grant(captioning.fileUuid, this.grantSeconds);
 
             if (issued.uuid) await this.ledger.grantKept(captioningUuid, issued.uuid);
 

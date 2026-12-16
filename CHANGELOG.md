@@ -26,6 +26,35 @@ Every change that matters to whoever deploys or calls the service. The format fo
   contract of the file manager: one per captioning, with its grant in `grant` or its grants in
   `grants` (up to 100), and no `file`.
 - `transcription.finished_at` in the API: when the whole transcript arrived.
+- `operations.deleted_record` and `DELETED_RECORD_RETENTION_MS` (default a day): `file_deleted`
+  removes the file from `mirror_file_manager.file` and leaves the mark of its deletion until it
+  expires, so that an older event of the file that arrives after it does not write it back; a
+  captioning of the file asked for meanwhile fails at its start with `file_manager_file_deleted`,
+  and the retention of the worker sweeps the marks that expired (target `deleted_record`). A newer
+  event than the deletion writes the file again and forgets the mark.
+
+### Changed
+
+- The mirror of the files of the file manager follows the rules of every mirror and knows the
+  file manager only through its contract. Its row is named by `external_id` (the `file.uuid` of
+  the events; the column `uuid` is renamed, no value changes). It is fed by the events alone:
+  a read of the file through the API of the file manager (`FILE_MANAGER_TRANSPORT=api`) serves its
+  captioning and is no longer written there, and `fired_at` against `last_event_fired_at` is the
+  only key that orders the writes. Rows already written as `deleted` keep their meaning. Stop the
+  subscriber and the worker while the migration runs.
+- Every read grant asks the file manager for the rendition `audio`, the lightest one with audio,
+  which it chooses: a renewal no longer asks for the key of the rendition a former grant read,
+  which names something of its provider. Through the API, `GET /v1/files/{uuid}` no longer asks
+  for the renditions of the file.
+- A store refused by the file manager on the bus is sent again only when its refusal is marked
+  retryable (`retries_exhausted`), as its contract defines it; a refusal it marks not retryable
+  (`superseded`, `exists`, `invalid_order`, `invalid_attachment`) fails the track at once with
+  `publication_<reason_code>`.
+- `file_imported` is read with the statuses its contract lists (`pending_upload`, `processing`,
+  `available`, `failed`); one with any other is set aside as not following its schema.
+- The examples name invented models of the translation service (`from_romance`, `to_romance`)
+  instead of the models of an engine, and the documentation describes the other services only
+  through their contracts: their own settings are no longer named.
 
 ### Fixed
 
@@ -216,6 +245,10 @@ Every change that matters to whoever deploys or calls the service. The format fo
 - `20261216100100_one_active_captioning_per_file`: the partial unique index. It stops, naming the
   query that lists them, when some files already have two captionings in progress: cancel the
   extra ones and deploy again.
+- `20261216235000_mirror_deleted_record`: renames `mirror_file_manager.file.uuid` to
+  `external_id` and creates `operations.deleted_record`, with the triggers that stamp its
+  instants by the clock of the database. Nothing is dropped; stop the subscriber and the worker
+  while it runs, since a process of the previous version writes the column by its old name.
 
 ### Fixed
 

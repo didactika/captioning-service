@@ -122,7 +122,9 @@ Notes the file deleted and cancels every captioning of the file in progress, wit
 
 ### The life of a file: `file_created`, `file_imported`, `file_failed`, `file_expired`
 
-The status of every file is mirrored from these events, and from `file_available` and `file_deleted`, in `mirror_file_manager.file`, ordered by `fired_at`: an event older than the last one applied to the file, or than the last read of it through the API, changes nothing. Only `file.uuid`, `file.status` (of `file_imported`) and `failure.reason_code` (of `file_failed`) are read.
+The status of every file is mirrored from these events, and from `file_available` and `file_deleted`, in `mirror_file_manager.file`, one row per file named by its `file.uuid` (`external_id`), ordered by `fired_at` alone: an event older than the last one applied to the file changes nothing. Only the events feed the mirror; a read of the file through the API of the file manager is used for its captioning and never written there. Only `file.uuid`, `file.status` (of `file_imported`, one of `pending_upload`, `processing`, `available` and `failed`, the values its contract lists) and `failure.reason_code` (of `file_failed`) are read.
+
+`file_deleted` removes the row of the file and leaves the mark of its deletion in `operations.deleted_record` for `DELETED_RECORD_RETENTION_MS` (a day by default) after its `fired_at`: an event of the file older than the deletion that arrives meanwhile is discarded, a captioning of the file asked for meanwhile fails at its start with `file_manager_file_deleted`, and the retention sweeps the mark once it expires. A newer event than the deletion writes the file again and forgets the mark.
 
 | Event | Status noted | What happens to the captionings of the file |
 |---|---|---|
@@ -204,7 +206,7 @@ With `bus`. Ends the track named by `request.reference` (`<captioning uuid>:<lan
 
 ### `file-manager.attachment_refused`
 
-With `bus`. `manual_exists` ends the track as `kept`, because a caption of a person holds the key; `file_not_found` fails the whole captioning with `publication_file_not_found`; `invalid_attachment` fails the track with `publication_invalid_attachment`; any other reason (`exists`, `retries_exhausted`) sends the order again after a growing wait, and after five refusals fails the track with `publication_retries_exhausted`.
+With `bus`. `manual_exists` ends the track as `kept`, because a caption of a person holds the key; `file_not_found` fails the whole captioning with `publication_file_not_found`; a refusal the file manager marks not retryable (`invalid_attachment`, `superseded`, `exists`, `invalid_order`) fails the track with `publication_<reason_code>`; a retryable one (`retries_exhausted`) sends the order again after a growing wait, and after five refusals fails the track with `publication_retries_exhausted`. Only `failure.retryable` decides, as the contract of the file manager defines it.
 
 ```json
 { "uuid": "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e", "fired_at": "2026-12-11T09:06:01.000Z", "request": { "uuid": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "attachment": { "kind": "caption", "key": "es-auto" }, "failure": { "reason_code": "manual_exists", "message": "A caption put there by a person is kept.", "retryable": false } }
@@ -270,7 +272,7 @@ One target language, or one of its ordered parts. When every part has arrived, t
 | `target.routes[0].model` | Kept as the `model` of the track |
 
 ```json
-{ "uuid": "c1e2f6f3-dd7d-4f0f-b0aa-25172d323c81", "fired_at": "2026-12-11T09:02:31.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "target": { "language": "en", "routes": [{ "source": "es", "model": "opus-mt-es-en", "score": 0.93 }], "item_count": 2, "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "part": { "index": 0, "count": 1 }, "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Welcome to the first session of the course." }, { "start_ms": 4600, "end_ms": 8120, "text": "Let us start with the reading list." }] } } }
+{ "uuid": "c1e2f6f3-dd7d-4f0f-b0aa-25172d323c81", "fired_at": "2026-12-11T09:02:31.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "target": { "language": "en", "routes": [{ "source": "es", "model": "from_romance", "score": 0.93 }], "item_count": 2, "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "part": { "index": 0, "count": 1 }, "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Welcome to the first session of the course." }, { "start_ms": 4600, "end_ms": 8120, "text": "Let us start with the reading list." }] } } }
 ```
 
 ### `translation.translation_failed`
@@ -311,7 +313,7 @@ With `FILE_MANAGER_TRANSPORT=bus`. Asks for a read grant of the audio of a file,
 | `request.reference` | The `uuid` of the captioning, given back in the answer |
 | `requester` | `EVENT_NAMESPACE` of this service: the answer is sealed for it |
 | `file.uuid` | The file |
-| `rendition` | The key of a rendition, or `audio` for the lightest rendition with audio |
+| `rendition` | Always `audio`: the lightest rendition with audio, which the file manager chooses. The key a former grant named is never asked for |
 | `expires_in_seconds` | `MEDIA_GRANT_SECONDS` |
 
 ```json

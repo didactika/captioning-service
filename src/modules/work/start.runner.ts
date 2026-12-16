@@ -26,7 +26,8 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
  * goes without the address of the medium: the transcription service asks for
  * it with `media_requested` when its turn comes, and `MEDIA_PROVISION` gives
  * it then, with a read grant of `MEDIA_GRANT_SECONDS`. Otherwise it first gets
- * a read grant for the lightest rendition of the file with audio and sends it
+ * a read grant of the rendition `audio` of the file (the lightest one with
+ * audio, which the file manager chooses, whatever a former grant read) and sends it
  * with the order: through the API of the file manager
  * (`FILE_MANAGER_TRANSPORT=api`) at once, by the bus with `issue_read_grant`,
  * whose answer `read_grant_issued` queues this job again with the grant. A
@@ -126,12 +127,12 @@ export class StartRunner implements ProcessRunner {
         if (this.dispatcher.mediaOnDemand && !grant) return await this.send(process, captioning, file.facts);
 
         if (this.fileManagerByBus && !grant) {
-            const asked = await this.ledger.grantAsked(captioningUuid, async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid, captioning.rendition ?? "audio"));
+            const asked = await this.ledger.grantAsked(captioningUuid, async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid));
 
             return asked ? { id: process.id, result: "succeeded", reason: "read grant asked to the file manager" } : { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
         }
 
-        let media: MediaFacts = { rendition: grant?.rendition ?? captioning.rendition };
+        let media: MediaFacts = grant ? { rendition: grant.rendition } : {};
         let url: string;
 
         try {
@@ -144,7 +145,7 @@ export class StartRunner implements ProcessRunner {
             } else {
                 if (!captioning.libraryProvider) media = { ...media, ...file.facts };
 
-                const issued = await this.files.grant(captioning.fileUuid, media.rendition ?? "audio", this.grantSeconds);
+                const issued = await this.files.grant(captioning.fileUuid, this.grantSeconds);
 
                 if (issued.uuid) await this.ledger.grantKept(captioningUuid, issued.uuid);
 

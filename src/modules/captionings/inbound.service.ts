@@ -191,8 +191,8 @@ export class InboundService {
     /**
      * The file manager refused to store a caption for another reason than a
      * caption of a person being there. A file that no longer exists fails the
-     * captioning, an attachment refused as invalid fails its track, and
-     * anything else is sent again later, as the API of the file manager is.
+     * captioning, a refusal the file manager calls not retryable fails its
+     * track, and one it calls retryable is sent again later.
      *
      * @param requester - The namespace that asked.
      * @param reference - The `request.reference` of the order.

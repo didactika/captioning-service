@@ -145,7 +145,7 @@ describe("the AsyncAPI contract", () => {
         await (app.get(ServiceWorker) as unknown as { saveResult(process: unknown, update: unknown): Promise<void> }).saveResult(job, { id: job.id, status: ProcessStatus.FAILED, attempts: 6, details: job.details });
 
         await runTransaction(async () => {
-            await app.get(FileManagerOrders).askGrant(other, file, "audio");
+            await app.get(FileManagerOrders).askGrant(other, file);
             await app.get(FileManagerOrders).askManualCaption(other, file, "es");
             await app.get(Dispatcher).provideMedia(randomUUID(), "https://files.example.org/v1/content/grant-token");
             await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" });

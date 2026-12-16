@@ -116,9 +116,9 @@ export const FileDeletedSchema = EnvelopeSchema.extend({ file: z.object({ uuid: 
 /** `file_created` of the file manager: the file exists and its content has not arrived. */
 export const FileCreatedSchema = FileDeletedSchema;
 
-/** `file_imported` of the file manager: only the status of the file is read. */
+/** `file_imported` of the file manager: only the status of the file is read, one of those its contract lists. */
 export const FileImportedSchema = EnvelopeSchema.extend({
-    file: z.object({ uuid: FileUuidSchema, status: z.enum(["pending_upload", "processing", "available", "failed", "expired"]) }),
+    file: z.object({ uuid: FileUuidSchema, status: z.enum(["pending_upload", "processing", "available", "failed"]) }),
 });
 
 /** `file_failed` of the file manager: the file will not become available. */

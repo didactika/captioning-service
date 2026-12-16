@@ -93,8 +93,8 @@ When it has ended, the answer looks like this:
   "translation": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" },
   "tracks": [
     { "language": "es", "kind": "original", "status": "stored", "key": "es-auto", "model": "primary", "sha256": "812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb", "failure": null, "stored_at": "2026-12-11T09:02:18.300Z" },
-    { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto", "model": "opus-mt-es-en", "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "failure": null, "stored_at": "2026-12-11T09:02:31.000Z" },
-    { "language": "pt", "kind": "translated", "status": "kept", "key": "pt-auto", "model": "opus-mt-es-pt", "sha256": "4c15577f5ef2946bc81eed0e0cab522a0a25d6d83a8d693b53cb39a221c7904e", "failure": null, "stored_at": "2026-12-11T09:02:31.400Z" }
+    { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto", "model": "from_romance", "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "failure": null, "stored_at": "2026-12-11T09:02:31.000Z" },
+    { "language": "pt", "kind": "translated", "status": "kept", "key": "pt-auto", "model": "to_romance", "sha256": "4c15577f5ef2946bc81eed0e0cab522a0a25d6d83a8d693b53cb39a221c7904e", "failure": null, "stored_at": "2026-12-11T09:02:31.400Z" }
   ],
   "failure": null,
   "history": [

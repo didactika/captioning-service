@@ -78,7 +78,7 @@ package "captioning" {
 }
 package "mirror_file_manager" {
   entity file {
-    * uuid : uuid
+    * external_id : uuid
     --
     status : FileStatus
     failure_reason : varchar(80)
@@ -89,8 +89,11 @@ package "mirror_file_manager" {
     updated_at : timestamptz
   }
   note bottom of file
-    Estado: pending_upload, processing, available, failed, expired, deleted.
-    Se aplica solo si es más reciente que last_event_fired_at y last_synced_at.
+    Solo lo alimentan los eventos del gestor de archivos; una fila por external_id (file.uuid).
+    Estado: pending_upload, processing, available, failed, expired
+    (deleted solo en filas escritas antes de deleted_record).
+    Se aplica solo si fired_at es más reciente que last_event_fired_at
+    y ninguna marca vigente de deleted_record es igual o posterior.
   end note
 }
 package "operations" {
@@ -108,6 +111,20 @@ package "operations" {
     locked_at : timestamptz
     last_error : text
   }
+  entity deleted_record {
+    * id : int
+    --
+    model_name : text
+    campus_uuid : text
+    external_id : text
+    deleted_at : timestamptz
+    event_uuid : text
+    expires_at : timestamptz
+  }
+  note bottom of deleted_record
+    Único: model_name, campus_uuid, external_id.
+    La deja file_deleted; caduca DELETED_RECORD_RETENTION_MS después.
+  end note
   entity service_call
   entity audit_log
 }

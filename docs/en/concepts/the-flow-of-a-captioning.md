@@ -30,9 +30,9 @@ With `AUTO_CAPTION=true`, the `subscriber` starts a captioning when the media ty
 
 A captioning asked for through `POST /v1/captionings` or the order `caption_file` names only the `uuid` of the file; the rendition is chosen in the next step. Nothing is asked of the file manager yet, but a file that already has a captioning in progress is refused: the API answers `409 captioning_in_progress`, and an order ends in `captioning_failed` with `request_captioning_in_progress`, without being started. The database guards the rule too, with a unique index on the file of the captionings in progress, so two requests at the same instant cannot both start.
 
-This service stores: the captioning, in `waiting`, with the file, the rendition when it is known, the language asked for and the target languages.
+This service stores: the captioning, in `waiting`, with the file, the language asked for and the target languages.
 
-Before anything is sent for it, its start checks that the file is available. The status of every file is mirrored from the events of the file manager (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), ordered by `fired_at`; through its API the file is read instead. While the content has not arrived (`pending_upload`) or the provider prepares it (`processing`), the captioning waits (`waiting_on: file_manager.file`) and looks again every thirty seconds, until its deadline. A file that failed, expired or was deleted fails it with `file_manager_file_failed`, `file_manager_file_expired` or `file_manager_file_deleted`, and a file that fails or expires later fails every captioning of it in progress. A file the mirror does not know may start.
+Before anything is sent for it, its start checks that the file is available. The status of every file is mirrored from the events of the file manager (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), ordered by `fired_at`; through its API the file is read instead, and what is read serves that captioning only: the mirror is fed by the events alone. While the content has not arrived (`pending_upload`) or the provider prepares it (`processing`), the captioning waits (`waiting_on: file_manager.file`) and looks again every thirty seconds, until its deadline. A file that failed, expired or was deleted fails it with `file_manager_file_failed`, `file_manager_file_expired` or `file_manager_file_deleted`, and a file that fails or expires later fails every captioning of it in progress. A file the mirror does not know may start.
 
 ## 2. Read grant: how the audio reaches transcription
 
@@ -42,22 +42,22 @@ The `worker` asks at once, whatever how many captionings the transcription servi
 
 ### With `FILE_MANAGER_TRANSPORT=bus` (the default)
 
-1. The worker sends the order `issue_read_grant` to the file manager, with the file, the rendition and `expires_in_seconds` set to `MEDIA_GRANT_SECONDS` (21600, six hours, by default). The rendition is `audio`, which lets the file manager choose its lightest rendition with audio; once a grant has been given, later grants of the same captioning ask for the rendition it named. The order carries `requester: "captioning"` (the `EVENT_NAMESPACE` of this service) and, in `request.reference`, the `uuid` of the captioning.
+1. The worker sends the order `issue_read_grant` to the file manager, with the file, the rendition and `expires_in_seconds` set to `MEDIA_GRANT_SECONDS` (21600, six hours, by default). The rendition is always `audio`, which lets the file manager choose its lightest rendition with audio, for the first grant and for every renewal: the key a grant named belongs to the provider of the file manager and is never asked for. The order carries `requester: "captioning"` (the `EVENT_NAMESPACE` of this service) and, in `request.reference`, the `uuid` of the captioning.
 2. The file manager answers with the event `read_grant_issued`, whose `grant.url` is the address and `grant.rendition` the rendition it reads. When the file manager has the public key of this service, `grant.url` travels sealed, so that only this service can read it; every service bound to `read_grant_issued` sees the event.
 3. The `subscriber` takes only answers whose `requester` is its own `EVENT_NAMESPACE`; answers to other services are ignored. It matches the answer to the captioning by `request.reference` and, if the captioning is still `waiting`, queues the start again with the grant. That second run sends the transcription.
 
 If the file manager answers `read_grant_refused`:
 
 - with `no_audio`, the captioning fails with `file_manager_no_audio`;
-- with a refusal it marks as retryable, such as a file whose content has not arrived yet, the grant is asked for again one minute later, up to `MEDIA_GRANT_RENEWALS` times;
+- with a refusal it marks as retryable (`retries_exhausted`), the grant is asked for again one minute later, up to `MEDIA_GRANT_RENEWALS` times; an order for a file whose content has not arrived is not refused, its contract says: it waits;
 - with any other refusal, the captioning fails with `file_manager_<reason_code>`.
 
 No address or key of the file manager is needed.
 
 ### With `FILE_MANAGER_TRANSPORT=api`
 
-1. The worker asks for the grant with `POST /v1/files/{uuid}/grants` and `rendition: audio`: the file manager chooses the lightest rendition with audio and names it in its answer, which the captioning keeps for its later grants. When the library of the file is not known yet, the worker first reads it with `GET /v1/files/{uuid}`. A file without audio (`422 no_audio`) fails the captioning with `file_manager_no_audio`.
-2. It asks for the grant with `POST /v1/files/{uuid}/grants`, giving the rendition and `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), and takes the `url` of the answer.
+1. The worker asks for the grant with `POST /v1/files/{uuid}/grants` and `rendition: audio`: the file manager chooses the lightest rendition with audio and names it in its answer, which the captioning only keeps to trace it: every later grant asks for `audio` again. When the library of the file is not known yet, the worker first reads it with `GET /v1/files/{uuid}`. A file without audio (`422 no_audio`) fails the captioning with `file_manager_no_audio`.
+2. It asks for the grant with `POST /v1/files/{uuid}/grants`, giving `rendition: audio` and `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), and takes the `url` of the answer.
 
 Both calls use the key of `FILE_MANAGER_KEY_FILE`, which needs the scopes `files:read` and `grants:create` of the file manager.
 
@@ -145,8 +145,8 @@ The worker sends the order `store_attachment` with the caption (kind `caption`, 
 | `attachment_stored` | `stored` |
 | `attachment_refused` with `manual_exists` | `kept`: a caption of a person stays |
 | `attachment_refused` with `file_not_found` | The whole captioning fails with `publication_file_not_found` |
-| `attachment_refused` with `invalid_attachment` | The track fails with `publication_invalid_attachment` |
-| `attachment_refused` with another reason (`exists`, `retries_exhausted`) | The order is sent again after a growing wait (30 seconds, then doubling), as through the API; after five refusals the track fails with `publication_retries_exhausted` |
+| `attachment_refused` that is not retryable (`invalid_attachment`, `superseded`, `exists`, `invalid_order`) | The track fails with `publication_<reason_code>`: the same order would be refused again |
+| `attachment_refused` that is retryable (`retries_exhausted`) | The order is sent again after a growing wait (30 seconds, then doubling), as through the API; after five refusals the track fails with `publication_retries_exhausted` |
 
 The track is `storing` (`waiting_on: file_manager.store`) until the answer arrives. The order is written only while the captioning is in progress, in the transaction that checks it.
 

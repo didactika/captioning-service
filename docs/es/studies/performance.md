@@ -12,7 +12,7 @@ El servicio de subtitulado añade poco trabajo propio: pide un permiso de lectur
 |---|---|
 | Máquina | Una estación de trabajo con 32 núcleos, que ejecutaba todos los contenedores |
 | Servicios | Contenedores reales del gestor de archivos, del servicio de transcripción, del servicio de traducción y del servicio de subtitulado, con PostgreSQL y RabbitMQ |
-| Motores | Los motores de transcripción y de traducción ejecutaban *modelos sin pesos* (`ENGINE_MODEL=fake`): sustitutos que responden al instante con un texto inventado en lugar de ejecutar una red neuronal |
+| Motores | Los motores de transcripción y de traducción ejecutaban *modelos sin pesos*, configurados como describe su propia documentación: sustitutos que responden al instante con un texto inventado en lugar de ejecutar una red neuronal |
 | Medios | Audios de 192 segundos |
 | Idiomas | Inglés y francés como idiomas de destino; en la ejecución de diez audios, la voz era en español |
 | Medidas | El tiempo desde la petición hasta que se guardaron todas las pistas, y la memoria de cada proceso del servicio de subtitulado tras la ejecución |
@@ -47,7 +47,7 @@ Con modelos reales, el tiempo es el de los modelos: los servicios de transcripci
 
 El repositorio no contiene un script para esta medición. Para repetirla:
 
-1. Ejecute los cuatro servicios y sus motores en una sola máquina, con `ENGINE_MODEL=fake` en los motores de transcripción y de traducción, PostgreSQL y RabbitMQ, y el servicio de subtitulado conectado como en [Conectar los tres servicios](page:guides/connect-the-three-services).
+1. Ejecute los cuatro servicios y sus motores en una sola máquina, con los motores de transcripción y de traducción ejecutando modelos sin pesos (vea su propia documentación), PostgreSQL y RabbitMQ, y el servicio de subtitulado conectado como en [Conectar los tres servicios](page:guides/connect-the-three-services).
 2. Para la ejecución individual, configure `DEFAULT_TARGET_LANGUAGES` como desee y pida un audio con `"target_languages": ["en", "fr"]` y `"source_language": "es"`.
 3. Para la ejecución en paralelo, configure `AUTO_CAPTION=true` y `DEFAULT_TARGET_LANGUAGES=en,fr`, y suba diez audios a la vez al gestor de archivos.
 4. Tome los tiempos de los propios subtitulados: `created_at` y `finished_at` de cada uno en `GET /v1/captionings`, o el `fired_at` de `captioning_started` y `captioning_completed` en el bus.

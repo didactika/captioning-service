@@ -122,7 +122,9 @@ Anota el archivo como borrado y cancela cada subtitulado en curso del archivo, c
 
 ### La vida de un archivo: `file_created`, `file_imported`, `file_failed`, `file_expired`
 
-El estado de cada archivo se refleja desde estos eventos, y desde `file_available` y `file_deleted`, en `mirror_file_manager.file`, ordenado por `fired_at`: un evento más antiguo que el último aplicado al archivo, o que la última lectura por la API, no cambia nada. Solo se leen `file.uuid`, `file.status` (de `file_imported`) y `failure.reason_code` (de `file_failed`).
+El estado de cada archivo se refleja desde estos eventos, y desde `file_available` y `file_deleted`, en `mirror_file_manager.file`, una fila por archivo nombrada por su `file.uuid` (`external_id`), ordenado solo por `fired_at`: un evento más antiguo que el último aplicado al archivo no cambia nada. Solo los eventos alimentan el espejo; una lectura del archivo por la API del gestor de archivos sirve a su subtitulado y nunca se escribe en él. Solo se leen `file.uuid`, `file.status` (de `file_imported`, uno de `pending_upload`, `processing`, `available` y `failed`, los valores que su contrato lista) y `failure.reason_code` (de `file_failed`).
+
+`file_deleted` quita la fila del archivo y deja la marca de su borrado en `operations.deleted_record` durante `DELETED_RECORD_RETENTION_MS` (un día por defecto) desde su `fired_at`: un evento del archivo más antiguo que el borrado que llegue mientras tanto se descarta, un subtitulado del archivo pedido mientras tanto falla al empezar con `file_manager_file_deleted`, y la retención borra la marca cuando caduca. Un evento más reciente que el borrado vuelve a escribir el archivo y olvida la marca.
 
 | Evento | Estado anotado | Qué pasa con los subtitulados del archivo |
 |---|---|---|
@@ -200,7 +202,7 @@ Con `bus`. Termina en `stored` la pista que indica `request.reference` (`<captio
 
 ### `file-manager.attachment_refused`
 
-Con `bus`. `manual_exists` termina la pista en `kept`, porque un subtítulo de una persona ocupa la clave; `file_not_found` hace fallar todo el subtitulado con `publication_file_not_found`; `invalid_attachment` hace fallar la pista con `publication_invalid_attachment`; cualquier otro motivo (`exists`, `retries_exhausted`) vuelve a enviar la orden tras una espera creciente, y tras cinco rechazos hace fallar la pista con `publication_retries_exhausted`.
+Con `bus`. `manual_exists` termina la pista en `kept`, porque un subtítulo de una persona ocupa la clave; `file_not_found` hace fallar todo el subtitulado con `publication_file_not_found`; un rechazo que el gestor de archivos marca como no reintentable (`invalid_attachment`, `superseded`, `exists`, `invalid_order`) hace fallar la pista con `publication_<reason_code>`; uno reintentable (`retries_exhausted`) vuelve a enviar la orden tras una espera creciente, y tras cinco rechazos hace fallar la pista con `publication_retries_exhausted`. Solo decide `failure.retryable`, como lo define el contrato del gestor de archivos.
 
 ```json
 { "uuid": "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e", "fired_at": "2026-12-11T09:06:01.000Z", "request": { "uuid": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "attachment": { "kind": "caption", "key": "es-auto" }, "failure": { "reason_code": "manual_exists", "message": "A caption put there by a person is kept.", "retryable": false } }
@@ -266,7 +268,7 @@ Un idioma de destino, o una de sus partes ordenadas. Cuando han llegado todas la
 | `target.routes[0].model` | Se guarda como `model` de la pista |
 
 ```json
-{ "uuid": "c1e2f6f3-dd7d-4f0f-b0aa-25172d323c81", "fired_at": "2026-12-11T09:02:31.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "target": { "language": "en", "routes": [{ "source": "es", "model": "opus-mt-es-en", "score": 0.93 }], "item_count": 2, "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "part": { "index": 0, "count": 1 }, "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Welcome to the first session of the course." }, { "start_ms": 4600, "end_ms": 8120, "text": "Let us start with the reading list." }] } } }
+{ "uuid": "c1e2f6f3-dd7d-4f0f-b0aa-25172d323c81", "fired_at": "2026-12-11T09:02:31.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "target": { "language": "en", "routes": [{ "source": "es", "model": "from_romance", "score": 0.93 }], "item_count": 2, "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "part": { "index": 0, "count": 1 }, "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Welcome to the first session of the course." }, { "start_ms": 4600, "end_ms": 8120, "text": "Let us start with the reading list." }] } } }
 ```
 
 ### `translation.translation_failed`
@@ -307,7 +309,7 @@ Con `FILE_MANAGER_TRANSPORT=bus`. Pide un permiso de lectura del audio de un arc
 | `request.reference` | El `uuid` del subtitulado, que se devuelve en la respuesta |
 | `requester` | `EVENT_NAMESPACE` de este servicio: la respuesta se sella para él |
 | `file.uuid` | El archivo |
-| `rendition` | La clave de una variante, o `audio` para la variante más ligera con audio |
+| `rendition` | Siempre `audio`: la variante más ligera con audio, que elige el gestor de archivos. Nunca se pide la clave que nombró un permiso anterior |
 | `expires_in_seconds` | `MEDIA_GRANT_SECONDS` |
 
 ```json

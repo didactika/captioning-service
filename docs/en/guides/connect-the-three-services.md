@@ -38,10 +38,10 @@ When the subscriber starts, it binds its queue to every routing key it takes, on
 | Routing key | Bound |
 |---|---|
 | `captioning.caption_file`, `captioning.cancel_captioning` | Always |
-| `file-manager.file_available`, `file-manager.file_deleted` | Always |
-| `transcription.language_detected`, `transcription.transcription_completed`, `transcription.transcription_failed` | Always |
-| `translation.translation_completed`, `translation.translation_failed`, `translation.translation_request_completed` | Always |
-| `file-manager.read_grant_issued`, `file-manager.read_grant_refused`, `file-manager.attachment_stored`, `file-manager.attachment_refused` | Only with `FILE_MANAGER_TRANSPORT=bus` |
+| `file-manager.file_created`, `file-manager.file_imported`, `file-manager.file_available`, `file-manager.file_failed`, `file-manager.file_expired`, `file-manager.file_deleted` | Always |
+| `transcription.media_requested`, `transcription.transcription_started`, `transcription.language_detected`, `transcription.transcription_completed`, `transcription.transcription_failed`, `transcription.transcription_canceled` | Always |
+| `translation.translation_started`, `translation.translation_completed`, `translation.translation_failed`, `translation.translation_request_completed`, `translation.translation_canceled` | Always |
+| `file-manager.read_grant_issued`, `file-manager.read_grant_refused`, `file-manager.attachment_read`, `file-manager.attachment_read_refused`, `file-manager.attachment_stored`, `file-manager.attachment_refused` | Only with `FILE_MANAGER_TRANSPORT=bus` |
 
 ## 2. The file manager
 
@@ -53,7 +53,7 @@ MEDIA_GRANT_SECONDS=21600
 MEDIA_GRANT_RENEWALS=2
 ```
 
-The worker sends `file-manager.issue_read_grant` and `file-manager.store_attachment` with `requester: "captioning"`; the file manager answers with its events, and the subscriber takes those whose `requester` is `captioning` and matches them by `request.reference`. Nothing else is needed: no address and no key; `FILE_MANAGER_KEY_FILE` is not read with this transport. The file manager must take those two orders from this service; if it checks signatures, it must trust the signing key of this service (step 5).
+The worker sends `file-manager.issue_read_grant`, `file-manager.read_attachment` and `file-manager.store_attachment` (and `file-manager.revoke_read_grant` with `FILE_MANAGER_REVOKES_BY_BUS=true`) with `requester: "captioning"`, as the contract of the file manager defines them; the file manager answers with its events, and the subscriber takes those whose `requester` is `captioning` and matches them by `request.reference`. Nothing else is needed: no address and no key; `FILE_MANAGER_KEY_FILE` is not read with this transport. The file manager must take those orders from this service; if it checks signatures, it must trust the signing key of this service (step 5).
 
 ### Through its API
 
@@ -79,7 +79,7 @@ The grant is what lets the transcription service read the audio. `MEDIA_GRANT_SE
 SERVICES_TRANSPORT=bus
 ```
 
-The worker sends `transcription.transcribe_media` and `transcription.cancel_transcription`; the subscriber takes `language_detected`, `transcription_completed` and `transcription_failed`. The transcription service must take orders from this service and, if it checks signatures, trust its signing key for those two types.
+The worker sends `transcription.transcribe_media`, `transcription.provide_media` and `transcription.cancel_transcription`; the subscriber takes `media_requested`, `transcription_started`, `language_detected`, `transcription_completed`, `transcription_failed` and `transcription_canceled`. The transcription service must take orders from this service and, if it checks signatures, trust its signing key for those three types.
 
 ### Through its API
 
@@ -105,7 +105,7 @@ Without them, the transcription fails and the captioning fails with `transcripti
 
 ### By the bus
 
-The worker sends `translation.translate_content` and `translation.cancel_translation`; the subscriber takes `translation_completed`, `translation_failed` and `translation_request_completed`. The translation service must trust the signing key of this service for those two types if it checks signatures.
+The worker sends `translation.translate_content` and `translation.cancel_translation`; the subscriber takes `translation_started`, `translation_completed`, `translation_failed`, `translation_request_completed` and `translation_canceled`. The translation service must trust the signing key of this service for those two types if it checks signatures.
 
 ### Through its API
 
@@ -128,7 +128,7 @@ Optional, and off by default. Turn them on when the bus is shared with systems y
 
    ```bash
    docker run --rm ghcr.io/didactika/captioning-service:1.0.0 node dist/main.keys.js --event-keys --namespace captioning \
-     --types captioning.*,transcription.transcribe_media,transcription.cancel_transcription,translation.translate_content,translation.cancel_translation,file-manager.issue_read_grant,file-manager.store_attachment
+     --types captioning.*,transcription.transcribe_media,transcription.provide_media,transcription.cancel_transcription,translation.translate_content,translation.cancel_translation,file-manager.issue_read_grant,file-manager.read_attachment,file-manager.store_attachment,file-manager.revoke_read_grant
    ```
 
    It prints the signing private key, the entry for the trusted keys of the other services, the encryption private key and the entry for their recipient keys.
@@ -137,9 +137,9 @@ Optional, and off by default. Turn them on when the bus is shared with systems y
 
    | Service | Gets | So that |
    |---|---|---|
-   | File manager | The trusted key entry, in its `EVENT_TRUSTED_KEYS_FILE` | It accepts `issue_read_grant` and `store_attachment` signed by this service |
+   | File manager | The trusted key entry, in its `EVENT_TRUSTED_KEYS_FILE` | It accepts `issue_read_grant`, `read_attachment`, `store_attachment` and `revoke_read_grant` signed by this service |
    | File manager | The recipient key entry (`namespace: captioning`), in its `EVENT_RECIPIENT_KEYS_FILE` | It seals `grant.url` of `read_grant_issued` for this service |
-   | Transcription | The trusted key entry | It accepts `transcribe_media` and `cancel_transcription` |
+   | Transcription | The trusted key entry | It accepts `transcribe_media`, `provide_media` and `cancel_transcription` |
    | Translation | The trusted key entry | It accepts `translate_content` and `cancel_translation` |
    | Requesters and consumers of the events | The trusted key entry | They can check `captioning.*` events |
 

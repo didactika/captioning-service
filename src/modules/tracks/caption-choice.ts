@@ -4,8 +4,9 @@ import type { ListedCaption } from "../../types/captionings/manual-caption.types
  * Chooses, among the captions of a file, the one a person wrote in a
  * language: first the one in exactly that language, otherwise the first in a
  * regional variant of it or of which it is a variant (`es-mx` for `es`), by
- * key in both cases. It is the rule the file manager applies to
- * `read_attachment` by language, kept here for when it is reached through its API.
+ * key in both cases. It is the rule the contract of the file manager gives
+ * for `read_attachment` by language, applied here to the list of its API
+ * (`GET /v1/files/{uuid}/attachments`) when it is reached through it.
  */
 export default class CaptionChoice {
     /**
