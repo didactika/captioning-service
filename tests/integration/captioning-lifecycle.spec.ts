@@ -191,7 +191,7 @@ describe("the life of a captioning on the bus", () => {
         it("moves, from the sweep, a captioning whose parts are all there and whose status did not", async () => {
             const uuid = await ordered();
 
-            await prisma.resultPart.createMany({ data: [0, 1].map((index) => ({ captioningUuid: uuid, origin: "transcription", index, count: 2, payload: { language: "es", sha256: SegmentFingerprint.of(SEGMENTS), model: null, segments: [SEGMENTS[index]] } })) });
+            await prisma.resultPart.createMany({ data: [0, 1].map((index) => ({ captioningUuid: uuid, origin: "transcription", index, count: 2, payload: { language: "es", sha256: SegmentFingerprint.of(SEGMENTS), model: null, segments: [SEGMENTS[index]!] } as object })) });
             await prisma.$executeRaw`UPDATE "captioning"."captioning" SET "updated_at" = now() - interval '2 minutes' WHERE "uuid" = ${uuid}::uuid`;
 
             expect(await app.get(CaptioningSweeper).sweep()).toMatchObject({ reconciled: 1 });

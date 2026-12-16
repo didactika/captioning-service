@@ -114,6 +114,24 @@ export class ServiceWorker extends RoutedWorker {
     }
 
     /**
+     * How long a job may keep waiting. A job of a captioning waits as long as
+     * its captioning may: the deadline of the captioning, which the sweeper
+     * enforces stage by stage, is what ends a poll of a long remote queue or a
+     * service that does not accept the key of this one, so those jobs have no
+     * ceiling of their own. `REMOTE_CANCELLATION` waits through its rounds
+     * (about a day); the retention keeps the default.
+     *
+     * @param type - The kind of work.
+     * @returns Milliseconds, or null for no ceiling.
+     */
+    protected override maxWaitMsFor(type: ProcessType): number | null {
+        if (type === ProcessType.REMOTE_CANCELLATION) return 26 * 60 * 60 * 1000;
+        if (type === ProcessType.RETENTION_CLEANUP) return super.maxWaitMsFor(type);
+
+        return null;
+    }
+
+    /**
      * Writes the result of a job; a job that ran out of attempts also fails
      * its track or its captioning and raises an alert, all in one transaction.
      *

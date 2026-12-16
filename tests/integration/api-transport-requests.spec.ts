@@ -7,6 +7,8 @@ import { CaptioningLedger } from "../../src/modules/captionings/captioning-ledge
 import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
 import RequestUuids from "../../src/modules/captionings/request-uuids";
 import { RemoteCancellationRunner } from "../../src/modules/work/remote-cancellation.runner";
+import { ServiceWorker } from "../../src/modules/worker/service.worker";
+import type { ProcessUpdate } from "../../src/types/queue/process-queue.types";
 import { FakeServices } from "../support/fake-services";
 import { drainQueue } from "../support/queue-drain";
 import { createTestApplication, outboxEvents, resetDatabase } from "../support/test-application";
@@ -146,5 +148,21 @@ describe("requests through the API of the other services", () => {
         }
 
         expect(waits).toEqual([60_000, 600_000, 3_600_000, 10_800_000, 21_600_000, 43_200_000, -1]);
+    });
+
+    it("raises remote_cancel_undelivered when the other services could never be told, and leaves the ended captioning as it was", async () => {
+        const uuid = await order();
+
+        await app.get(CaptioningLedger).cancel(uuid);
+
+        const worker = app.get(ServiceWorker) as unknown as { workerId: string; saveResult: (process: unknown, update: ProcessUpdate) => Promise<void> };
+        const job = await prisma.processQueue.create({ data: { type: ProcessType.REMOTE_CANCELLATION, status: "PROCESSING", lockedBy: worker.workerId, lockedAt: new Date(), attempts: 9, details: { captioningUuid: uuid, transcriptionUuid: randomUUID(), rounds: 7 } } });
+
+        await worker.saveResult(job, { id: job.id, status: "FAILED", attempts: 10, lastError: "ServiceError: down" });
+
+        const alerts = (await outboxEvents(app)).filter((event) => event.name === "notification_generated").map((event) => (event.payload as Json).notification as Json);
+
+        expect(alerts).toEqual([expect.objectContaining({ kind: "remote_cancel_undelivered", severity: "warning", details: expect.objectContaining({ captioning_uuid: uuid, rounds: 7 }) })]);
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid } })).toMatchObject({ status: "CANCELED", failure: null });
     });
 });
