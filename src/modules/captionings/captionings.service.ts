@@ -8,6 +8,7 @@ import { ProblemError } from "../../shared/http/problem.error";
 import CursorUtils from "../../shared/utils/cursor.utils";
 import CaptionChoice from "../tracks/caption-choice";
 import { AdmissionPolicy } from "./admission-policy";
+import { CaptioningCursorSchema } from "./captioning.schemas";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
 import Failures from "./failures";
@@ -307,7 +308,7 @@ export class CaptioningsService {
             ...(query.reference !== undefined ? { reference: query.reference } : {}),
             ...(query.file_uuid ? { fileUuid: query.file_uuid } : { fileUuid: { not: CaptioningLedger.NO_FILE } }),
         };
-        const after = query.cursor ? CursorUtils.decode(query.cursor, ["created_at", "uuid"]) : null;
+        const after = query.cursor ? CursorUtils.decode(query.cursor, CaptioningCursorSchema) : null;
         const page = query.page ?? 1;
         const [total, rows] = await Promise.all([
             this.prisma.captioning.count({ where }),

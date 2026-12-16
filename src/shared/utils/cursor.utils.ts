@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import { ProblemError } from "../http/problem.error";
 
 /**
@@ -16,23 +17,27 @@ export default class CursorUtils {
     }
 
     /**
-     * Reads a cursor.
+     * Reads a cursor. Its position is checked against the shape the list
+     * writes, values included, so that a cursor that was not written by this
+     * service is refused instead of reaching the database.
      *
      * @param cursor - The cursor a client sent back.
-     * @param keys - The keys the position must have.
+     * @param schema - The shape of the position.
      * @returns The position.
      * @throws ProblemError when the cursor was not written by this service.
      */
-    public static decode<K extends string>(cursor: string, keys: readonly K[]): Record<K, string> {
-        let value: Record<string, unknown> | null = null;
+    public static decode<T>(cursor: string, schema: z.ZodType<T>): T {
+        let value: unknown;
 
         try {
-            value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as Record<string, unknown>;
+            value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
         } catch {
             value = null;
         }
 
-        if (value && keys.every((key) => typeof value[key] === "string")) return value as Record<K, string>;
+        const position = schema.safeParse(value);
+
+        if (position.success) return position.data;
 
         throw ProblemError.invalid("cursor is not valid.");
     }

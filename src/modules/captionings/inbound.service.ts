@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { CaptioningStatus, ProcessType } from "@prisma/client";
+import { z } from "zod";
 import DatabaseClock from "../../database/database-clock";
 import { PrismaService } from "../../database/prisma.service";
 import { GrantVault } from "../events/security/grant-vault";
@@ -58,6 +59,8 @@ export class InboundService {
      * @returns Whether a captioning was waiting for it.
      */
     public async grantIssued(captioningUuid: string, grant: { uuid?: string; url: string; rendition: string }): Promise<boolean> {
+        if (!InboundService.isUuid(captioningUuid)) return false;
+
         return await this.ledger.grantIssued(captioningUuid, grant.uuid ?? null, async (captioning) => {
             const next = captioning.status === CaptioningStatus.WAITING ? ProcessType.CAPTIONING_START : ProcessType.MEDIA_PROVISION;
 
@@ -109,6 +112,8 @@ export class InboundService {
      * @param failure - Why.
      */
     public async grantRefused(captioningUuid: string, failure: ReceivedFailure): Promise<void> {
+        if (!InboundService.isUuid(captioningUuid)) return;
+
         const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, status: { in: [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES] } } });
 
         if (!captioning) return;
@@ -147,6 +152,8 @@ export class InboundService {
      * @returns Whether a captioning was waiting for it.
      */
     public async manualCaptionAnswered(captioningUuid: string, caption: CaptionContent | null, reason?: string): Promise<boolean> {
+        if (!InboundService.isUuid(captioningUuid)) return false;
+
         const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, manualCaptionAskedAt: { not: null } } });
 
         if (!captioning) return false;
@@ -202,7 +209,20 @@ export class InboundService {
 
         const [captioningUuid, language] = reference.split(":");
 
-        return captioningUuid && language ? { captioningUuid, language } : null;
+        return captioningUuid && language && InboundService.isUuid(captioningUuid) ? { captioningUuid, language } : null;
+    }
+
+    /**
+     * Whether a `request.reference` an answer brings back can name a
+     * captioning. Every order of this service writes the uuid of its
+     * captioning there; anything else names none, and is ignored instead of
+     * being looked for in the database, which would refuse it.
+     *
+     * @param value - The reference.
+     * @returns Whether it is a uuid.
+     */
+    private static isUuid(value: string): boolean {
+        return z.uuid().safeParse(value).success;
     }
 
     /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import EnvironmentValidator from "../../src/config/environment.validator";
 import TrackNaming from "../../src/modules/tracks/track-naming";
 import { ExtensionModules } from "../../src/modules/extensions/extension-modules";
+import { CaptioningCursorSchema } from "../../src/modules/captionings/captioning.schemas";
 import CursorUtils from "../../src/shared/utils/cursor.utils";
 import RetryBackoffUtils from "../../src/shared/utils/retry-backoff.utils";
 import { Semaphore } from "../../src/shared/utils/semaphore";
@@ -62,8 +63,10 @@ describe("small utilities", () => {
     it("writes and reads cursors and refuses foreign ones", () => {
         const cursor = CursorUtils.encode({ created_at: "2026-12-11T09:00:00.000Z", uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" });
 
-        expect(CursorUtils.decode(cursor, ["created_at", "uuid"])).toEqual({ created_at: "2026-12-11T09:00:00.000Z", uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" });
-        expect(() => CursorUtils.decode("bm90IGpzb24", ["created_at"])).toThrow();
+        expect(CursorUtils.decode(cursor, CaptioningCursorSchema)).toEqual({ created_at: "2026-12-11T09:00:00.000Z", uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" });
+        expect(() => CursorUtils.decode("bm90IGpzb24", CaptioningCursorSchema)).toThrow();
+        expect(() => CursorUtils.decode(CursorUtils.encode({ created_at: "not a date", uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }), CaptioningCursorSchema)).toThrow("cursor is not valid.");
+        expect(() => CursorUtils.decode(CursorUtils.encode({ created_at: "2026-12-11T09:00:00.000Z", uuid: "x" }), CaptioningCursorSchema)).toThrow("cursor is not valid.");
     });
 
     it("waits longer after each failed attempt, up to a ceiling", () => {
