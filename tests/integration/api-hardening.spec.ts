@@ -15,6 +15,8 @@ describe("the HTTP API at its limits", () => {
     let app: NestFastifyApplication;
     let writer: TestKey;
     let reader: TestKey;
+    let other: TestKey;
+    let auditor: TestKey;
 
     const json = (key: TestKey | null): Record<string, string> => ({ ...(key ? key.header : {}), "content-type": "application/json" });
 
@@ -33,10 +35,17 @@ describe("the HTTP API at its limits", () => {
     beforeAll(async () => {
         process.env.BODY_LIMIT_BYTES = "4096";
 
-        const keys = await writeKeys([{ id: "writer", scopes: ["captionings:read", "captionings:write"] }, { id: "reader", scopes: ["captionings:read"] }]);
+        const keys = await writeKeys([
+            { id: "writer", scopes: ["captionings:read", "captionings:write"] },
+            { id: "reader", scopes: ["captionings:read"] },
+            { id: "other", scopes: ["captionings:read", "captionings:write"] },
+            { id: "auditor", scopes: ["captionings:read", "captionings:write", "captionings:read_all"] },
+        ]);
 
         writer = keys.writer!;
         reader = keys.reader!;
+        other = keys.other!;
+        auditor = keys.auditor!;
         app = await createTestApplication();
     });
 
@@ -84,8 +93,38 @@ describe("the HTTP API at its limits", () => {
         const listed = await app.inject({ method: "GET", url: "/v1/captionings?reference=unit%00one", headers: writer.header });
 
         expect([created.statusCode, listed.statusCode]).toEqual([400, 400]);
-        expect(problem(created)).toMatchObject({ code: "invalid_request", detail: "request.reference: must not contain the NUL character" });
+        expect(problem(created)).toMatchObject({ code: "invalid_request", detail: "request.reference: must be text without NUL characters or broken UTF-16" });
         expect(await app.get(PrismaService).captioning.count()).toBe(0);
+    });
+
+    it("refuses broken UTF-16 in a reference, which would be stored changed", async () => {
+        const created = await post(writer, '{"request":{"reference":"unit \\ud800 one"},"file":{"uuid":"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e"}}');
+        const listed = await app.inject({ method: "GET", url: "/v1/captionings?reference=%ED%A0%80", headers: writer.header });
+
+        expect(created.statusCode).toBe(400);
+        expect(problem(created)).toMatchObject({ detail: "request.reference: must be text without NUL characters or broken UTF-16" });
+        expect(listed.statusCode).not.toBe(500);
+    });
+
+    it("answers one 201 to concurrent requests with one request.uuid, 200 to the same requester and 409 to another", async () => {
+        const body = JSON.stringify({ request: { uuid: "6b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a12" }, file: { uuid: FILE } });
+        const answers = await Promise.all([...Array.from({ length: 6 }, () => post(writer, body)), ...Array.from({ length: 3 }, () => post(other, body))]);
+        const mine = answers.slice(0, 6).map((answer) => answer.statusCode).sort();
+        const theirs = answers.slice(6).map((answer) => answer.statusCode);
+
+        expect(mine).toEqual([200, 200, 200, 200, 200, 201]);
+        expect(theirs).toEqual([409, 409, 409]);
+        expect(JSON.parse(answers[6]!.body)).toMatchObject({ code: "request_uuid_taken" });
+    });
+
+    it("lets captionings:read_all read the captionings of others, but not take their request.uuid nor cancel them", async () => {
+        const created = JSON.parse((await post(writer, JSON.stringify({ request: { uuid: "6b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a13" }, file: { uuid: FILE } }))).body) as Json;
+        const read = await app.inject({ method: "GET", url: `/v1/captionings/${created.uuid}`, headers: auditor.header });
+        const taken = await post(auditor, JSON.stringify({ request: { uuid: created.uuid }, file: { uuid: FILE } }));
+        const canceled = await app.inject({ method: "DELETE", url: `/v1/captionings/${created.uuid}`, headers: auditor.header });
+
+        expect([read.statusCode, taken.statusCode, canceled.statusCode]).toEqual([200, 409, 404]);
+        expect((await app.get(PrismaService).captioning.findFirstOrThrow()).status).toBe("WAITING");
     });
 
     it("refuses the nil uuid as a file, which would hide the captioning from every list", async () => {

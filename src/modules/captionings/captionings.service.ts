@@ -249,14 +249,18 @@ export class CaptioningsService {
     }
 
     /**
-     * Cancels a captioning through the API.
+     * Cancels a captioning through the API. Only its own requester may:
+     * `captionings:read_all` lets a requester read the captionings of others,
+     * not stop them, so one of another requester answers 404 as one that does
+     * not exist.
      *
      * @param requester - Who asks.
      * @param uuid - The captioning.
      * @returns The captioning after the cancellation.
+     * @throws ProblemError 404 when it does not exist or belongs to another requester.
      */
     public async cancel(requester: Requester, uuid: string): Promise<CaptioningView> {
-        await this.visible(requester, uuid);
+        await this.visible({ ...requester, seesAll: false }, uuid);
         await this.ledger.cancel(uuid);
 
         return await this.get(requester, uuid);
@@ -362,13 +366,13 @@ export class CaptioningsService {
      * @param requester - Who asks.
      * @param uuid - The `request.uuid`.
      * @returns The submission that stands, `null` when its captioning was removed, or `undefined` when the uuid is new.
-     * @throws ProblemError 409 when the captioning belongs to another requester, or, through the API, was removed.
+     * @throws ProblemError 409 when, through the API, the captioning belongs to another requester (whatever its scopes) or was removed.
      */
     private async known(requester: Requester, uuid: string): Promise<Submission | null | undefined> {
         const existing = await this.prisma.captioning.findUnique({ where: { uuid } });
 
         if (existing) {
-            if (!requester.seesAll && existing.owner !== requester.subject) throw ProblemError.conflict("request_uuid_taken", "Another requester already used this request.uuid.");
+            if (requester.source === CaptioningSource.api && existing.owner !== requester.subject) throw ProblemError.conflict("request_uuid_taken", "Another requester already used this request.uuid.");
 
             return { captioning: existing, created: false };
         }
