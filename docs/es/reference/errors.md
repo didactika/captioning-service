@@ -35,11 +35,13 @@ Cada llamada rechazada responde con el tipo de contenido `application/problem+js
 | 403 | `Forbidden` |
 | 404 | `Not found` |
 | 409 | `Conflict` |
+| 405 | `Method not allowed` |
 | 413 | `Payload too large` |
+| 415 | `Unsupported media type` |
 | 422 | `Unprocessable request` |
 | 429 | `Too many requests` |
 | 500 | `Internal error` |
-| Cualquier otro estado por debajo de 500, como 405 o 415 | `Error` |
+| Cualquier otro estado por debajo de 500 | `Error` |
 
 Un problema nunca lleva una traza de pila ni datos internos.
 
@@ -47,8 +49,8 @@ Un problema nunca lleva una traza de pila ni datos internos.
 
 | Estado | `code` | Significado | Reintentar | Qué hacer |
 |---|---|---|---|---|
-| 400 | `invalid_request` | Un cuerpo, una ruta o una consulta no se ajusta al contrato, contiene un campo que no figura en él, o un cursor no lo escribió el servicio. `detail` indica el primer problema, como `file.uuid: Invalid UUID` | No | Corrija la llamada |
-| 401 | `unauthorized` | No hay credencial, o la clave o el token no es válido, se ha revocado o ha caducado | No | Use una credencial válida |
+| 400 | `invalid_request` | Un cuerpo, una ruta o una consulta no se ajusta al contrato, contiene un campo que no figura en él, un cursor no lo escribió el servicio, `page` o `limit` no está escrito con cifras decimales, un texto contiene el carácter NUL, o `file.uuid` es el uuid nulo. `detail` indica el primer problema, como `file.uuid: Invalid UUID` | No | Corrija la llamada |
+| 401 | `unauthorized` | No hay credencial, o la clave o el token no es válido, se ha revocado o ha caducado. Una petición con cuerpo recibe esta respuesta antes de que se lea su cuerpo | No | Use una credencial válida |
 | 403 | `insufficient_scope` | A la credencial le falta el ámbito de la ruta; `detail` lo indica, como `This operation needs the scope captionings:write.` | No | Use una credencial con ese ámbito |
 | 404 | `not_found` | El subtitulado no existe o pertenece a otro solicitante; o la ruta no existe | No | Compruebe el `uuid`, o use una clave con `captionings:read_all` |
 | 405 | `method_not_allowed` | La ruta no admite ese método | No | Corrija el método |
@@ -56,7 +58,7 @@ Un problema nunca lleva una traza de pila ni datos internos.
 | 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` | Sí, cuando haya terminado | Espere a que termine o cancélelo |
 | 409 | `auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y este servicio ya guardó subtítulos automáticos del archivo | No | Envíe `"force": true` para subtitularlo de nuevo |
 | 413 | `payload_too_large` | El cuerpo supera `BODY_LIMIT_BYTES` | No | Envíe un cuerpo más pequeño |
-| 415 | `unsupported_media_type` | El cuerpo no se envía como JSON | No | Envíe `content-type: application/json` |
+| 415 | `unsupported_media_type` | El cuerpo no se envía como JSON, por ejemplo `text/plain` | No | Envíe `content-type: application/json` |
 | 422 | `too_many_languages` | Más idiomas de destino que `MAX_TARGETS`, contando `DEFAULT_TARGET_LANGUAGES` cuando no se indicó ninguno | No | Pida menos idiomas |
 | 429 | `rate_limited` | Más de `RATE_LIMIT_PER_MINUTE` llamadas en un minuto desde esta identidad o dirección | Sí, más tarde | Reduzca el ritmo |
 | 500 | `internal_error` | Un error inesperado; la API lo escribe en su registro | Sí | Avise a quien opera el servicio si se repite |
@@ -106,7 +108,7 @@ El mismo objeto está en el evento `captioning_failed`. `retryable` sigue una so
 | `translation_not_found`, `translation_rejected`, `translation_unavailable` | Lo mismo, para el servicio de traducción | Igual | Revise `TRANSLATION_URL` y el servicio |
 | `translation_timeout`, `translation_order_undelivered` | Solo cuando la traducción hace fallar todas las pistas: vea los motivos de una pista | Sí | Como abajo |
 | `publication_<causa>` | El subtitulado falló al guardar sus pistas: el archivo ya no existe (`publication_file_not_found`), o todas las pistas fallaron y este es el motivo más fuerte | Depende | Vea los motivos de una pista |
-| `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo de este servicio falló hasta agotar sus intentos, por ejemplo por un mensaje mayor que `EVENT_MAX_BYTES` o un error de la base de datos | Sí, cuando se corrija la causa | Lea el registro del worker |
+| `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo de este servicio falló hasta agotar sus intentos, por ejemplo por un error de la base de datos | Sí, cuando se corrija la causa | Lea el registro del worker |
 | `captioning_timeout` | Un trabajo de este servicio no movió el subtitulado antes de su plazo (por ejemplo, el worker estuvo parado durante horas) | Sí | Revise el worker |
 
 Cuando todas las pistas fallan, el subtitulado falla con el motivo de su pista más fuerte: el de la pista original cuando falló por sí misma, si no la primera traducción fallida por idioma; el mensaje nombra la pista.
@@ -123,11 +125,13 @@ Una pista que falla tiene su propio `failure`, el objeto de arriba con `cause`: 
 | `translation_canceled` | El servicio de traducción canceló la traducción sin que este servicio lo pidiera | Vuelva a pedirlo |
 | `translation_timeout` | La traducción no avanzó antes del plazo de `translation_requested` o `translating`, ni tras reenviar `translate_content` | Revise el servicio de traducción y su cola |
 | `translation_result_mismatch` | Las partes de ese idioma no coinciden con su huella | Vuelva a pedirlo |
+| `translation_content_too_large` | El texto que traducir no cabe en un `translate_content` de `EVENT_MAX_BYTES`; no se envió, y la pista original se guarda igualmente | Suba `EVENT_MAX_BYTES` aquí y en el servicio de traducción, o use `SERVICES_TRANSPORT=api` |
 | `publication_rejected` | El gestor de archivos no aceptó el subtítulo (`invalid_attachment` en el bus, `400`/`422` por su API) | Vea el mensaje |
 | `publication_retries_exhausted` | El guardado se rechazó o falló cada vez que se intentó (cinco veces en el bus, `WORKER_MAX_ATTEMPTS` por la API) | Revise el gestor de archivos |
 | `publication_unavailable` | Guardar la pista por la API del gestor de archivos no lo consiguió | Revise el gestor de archivos |
 | `publication_timeout` | Sin respuesta al guardado antes del plazo de `publishing` | Revise el gestor de archivos |
 | `publication_order_undelivered` | Ninguna cola tomó `store_attachment` tras `OUTBOX_ORDER_MAX_ATTEMPTS` intentos | Revise que el gestor de archivos esté suscrito |
+| `publication_caption_too_large` | El subtítulo no cabe en un `store_attachment` de `EVENT_MAX_BYTES`; no se envió | Suba `EVENT_MAX_BYTES` (el gestor de archivos acepta subtítulos de hasta 5 MiB), o use `FILE_MANAGER_TRANSPORT=api` |
 | `captioning_canceled` (`cause: captioning`) | El subtitulado se canceló con la pista abierta; un guardado que responde después registra igualmente la pista como `stored` | Nada |
 
 Un subtitulado termina `completed` cuando todas sus pistas se guardaron o conservaron, `completed_with_failures` cuando al menos una sí y al menos una falló, y `failed` cuando ninguna.

@@ -148,7 +148,7 @@ Véase [Subtitular cada medio nuevo](page:guides/caption-every-new-medium) para 
 
 | Línea de registro del `subscriber` | Causa | Qué hacer |
 |---|---|---|
-| `Ignored the order <type> <id>: <field>: <problem>` | El mensaje no sigue su esquema | Corrija el emisor. El mensaje no se reintenta |
+| `Ignored the order <type> <id>: <field>: <problem>` | El mensaje no sigue su esquema, o trae algo que el servicio no puede guardar: el carácter NUL, el uuid nulo como archivo, un nombre de archivo de más de 1024 caracteres, un proveedor de más de 40 o un `external_id` de más de 255, un idioma de más de 16, una parte cuyo `index` no es menor que su `count`, un tiempo negativo | Corrija el emisor. El mensaje no se reintenta |
 | `Rejected the message <type> <id>: it is not signed` | `EVENT_SIGNATURE_CHECK=require` y el mensaje no tiene firma | Haga que el emisor firme, o use `verify` mientras tanto |
 | `… it is signed by an unknown key (<fingerprint>)` | La clave no está en `EVENT_TRUSTED_KEYS_FILE` | Añada la entrada del emisor y reinicie el `subscriber` |
 | `… its signature by <name> does not hold` | El mensaje se cambió, o se firmó sobre otro cuerpo u otro tipo | Compruebe el emisor; véanse las reglas de firma en [Eventos y órdenes](page:guides/events-and-orders) |

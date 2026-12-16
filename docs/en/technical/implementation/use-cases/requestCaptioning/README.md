@@ -22,7 +22,8 @@ Design: [README](../../../design/use-cases/requestCaptioning/README.md)
 | `CaptioningsController.create` | controller | `src/modules/captionings/captionings.controller.ts:29` | yes |
 | `CaptioningsService.submit` | service | `src/modules/captionings/captionings.service.ts:71` | yes |
 | `CaptioningBodySchema` | schema | `src/modules/captionings/captioning.schemas.ts` | yes |
-| `AuthGuard` | security | `src/modules/auth/auth.guard.ts:20` | yes |
+| `AuthGuard` | security | `src/modules/auth/auth.guard.ts:17` | yes |
+| `CredentialFirst` | security | `src/modules/auth/credential-first.ts:17` | yes |
 
 ## Tests
 
@@ -32,3 +33,4 @@ Design: [README](../../../design/use-cases/requestCaptioning/README.md)
 | refuses a request without force through the API, and takes it with force | RN-005 | `tests/integration/existing-captions.spec.ts:47` |
 | refuses a second captioning of a file in progress, and an order with too many languages | RN-003, RN-004 | `tests/integration/existing-captions.spec.ts:90` |
 | answers every operation as the contract describes | contract | `tests/contract/openapi.spec.ts:40` |
+| the HTTP API at its limits | credential before body, 413, 415, NUL, nil uuid, cursors, page and limit | `tests/integration/api-hardening.spec.ts:12` |

@@ -148,7 +148,7 @@ See [Caption every new medium](page:guides/caption-every-new-medium) for the con
 
 | Log line of the subscriber | Cause | What to do |
 |---|---|---|
-| `Ignored the order <type> <id>: <field>: <problem>` | The message does not follow its schema | Correct the sender. The message is not retried |
+| `Ignored the order <type> <id>: <field>: <problem>` | The message does not follow its schema, or holds what the service cannot store: the NUL character, the nil uuid as a file, a file name over 1024 characters, a provider over 40 or an `external_id` over 255, a language over 16, a part whose `index` is not lower than its `count`, a negative time | Correct the sender. The message is not retried |
 | `Rejected the message <type> <id>: it is not signed` | `EVENT_SIGNATURE_CHECK=require` and the message has no signature | Have the sender sign, or use `verify` meanwhile |
 | `… it is signed by an unknown key (<fingerprint>)` | The key is not in `EVENT_TRUSTED_KEYS_FILE` | Add the entry of the sender and restart the subscriber |
 | `… its signature by <name> does not hold` | The message was changed, or signed over another body or type | Check the sender; see the signing rules in [Events and orders](page:guides/events-and-orders) |

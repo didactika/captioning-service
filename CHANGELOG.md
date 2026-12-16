@@ -29,6 +29,50 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
+- API: a request that carries a body has its credential checked before the body is read. An
+  anonymous one, or one with an unknown key, is answered `401` at once, so nobody makes the
+  service read and parse up to `BODY_LIMIT_BYTES` without being known; it used to be answered
+  `400` for a body that was not JSON, and only then `401`.
+- API: a `request.reference` (in the body or as the `reference` filter) with the NUL character
+  is answered `400`; it used to reach the database and answer `500`. The order `caption_file`
+  with one is set aside as invalid instead of being retried until the dead-letter queue.
+- API: a `cursor` the service did not write (a position whose time is not a date, or whose uuid
+  is not a uuid) is answered `400 invalid_request`; it used to answer `500`.
+- API and orders: the nil uuid is refused as `file.uuid`; a captioning of it was hidden from every
+  list, since that uuid marks the cancellations that arrived before their captioning.
+- API: `page` and `limit` are read as decimal digits only (`0x10` or `1e1` are `400`).
+- API: a body of another type than JSON, such as `text/plain`, is answered `415` instead of being
+  read as a string; an empty body with `Content-Type: application/json`, as some clients send with
+  `DELETE`, is no body instead of `400`. `405` and `415` have their own titles, and `413` and
+  `415` are in the contract of `POST /v1/captionings`.
+- A service key stops working at its expiry date even while it is remembered; it used to work up
+  to a minute longer.
+- File manager answers (`read_grant_issued`, `read_grant_refused`, `attachment_read`,
+  `attachment_read_refused`, `attachment_stored`, `attachment_refused`) whose
+  `request.reference` names no captioning are ignored; they used to fail in the database and be
+  retried until the dead-letter queue.
+- `file_available` of a file whose name is longer than 500 characters (the file manager allows
+  1024) used to fail in the database and never caption the file: `captioning.file_name` grows to
+  1024 characters (migration `20261216230000_file_name_as_long_as_the_file_manager`, which only
+  widens the column). A name over 1024, a library provider over 40 or an `external_id` over 255,
+  or the NUL character in the name, make the event invalid instead of retried.
+- `file_failed` with a `failure.reason_code` longer than 80 characters used to fail in the
+  database and leave the captionings of the file waiting; the reason is kept cut to 80.
+- A part of a transcription or a translation whose `index` is not lower than its `count` is
+  invalid; it used to be kept, completed the parts and failed the captioning with
+  `transcription_result_mismatch`. Negative segment times are invalid too, and a language longer
+  than 16 characters in `language_detected` or `transcription_completed` is invalid instead of
+  failing in the database.
+- An order larger than `EVENT_MAX_BYTES` is no longer retried until the job runs out of attempts
+  and the captioning times out: `translate_content` fails the translated tracks with
+  `translation_content_too_large` and the original track is still stored, and `store_attachment`
+  fails its track with `publication_caption_too_large`.
+- OpenAPI: `MEDIA_PROVISION` is one of the job types of `GET /v1/operations/queue`; language codes
+  are documented as read case-insensitively; an empty `target_languages` asks only for the track
+  in the language of the speech.
+- AsyncAPI: the limits above, and that the transcription service takes only https grant addresses.
+- The tests build the HTTP application with the same adapter and request handling as the API.
+
 - Worker: a kind of work may have a maximum runtime (`maxRuntimeMsFor`); a run past it has its
   signal aborted, so work that can stop does, and counts as a failed attempt, so a stuck call never
   holds a slot for ever. Runners receive the signal. Queueing takes a delay measured by the database

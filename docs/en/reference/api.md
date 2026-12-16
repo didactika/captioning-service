@@ -10,12 +10,12 @@ The HTTP API is version 1. Every path starts with `/v1`, except the health route
 
 | Topic | Rule |
 |---|---|
-| Credential | `Authorization: Bearer <service key or JWT>` on every route except `/health/live` and `/health/ready`. See [Authentication](page:guides/authentication) |
-| Bodies | JSON, `content-type: application/json`, at most `BODY_LIMIT_BYTES`. Fields that are not in the contract are refused |
+| Credential | `Authorization: Bearer <service key or JWT>` on every route except `/health/live` and `/health/ready`. A request that carries a body has its credential checked before the body is read, and is answered `401` without one. See [Authentication](page:guides/authentication) |
+| Bodies | JSON, `content-type: application/json`, at most `BODY_LIMIT_BYTES` (`413` beyond it); any other type is answered `415`. Fields that are not in the contract are refused. An empty body with `content-type: application/json`, as some clients send with `GET` or `DELETE`, is no body |
 | Identifiers | Every identifier is a uuid called `uuid`. No internal database identifier is ever returned |
 | Names | Fields in snake_case; statuses and enumerations in lower case |
 | Times | ISO 8601 in UTC with milliseconds, such as `2026-12-11T09:00:00.100Z`, by the clock of the database for the history |
-| Lists | Newest first, paged with an opaque `cursor` |
+| Lists | Newest first, paged by `page` and `limit` (decimal digits only) or with an opaque `cursor`, passed back untouched |
 | Errors | `application/problem+json` with a stable `code`; see [Errors](page:reference/errors) |
 | Limits | `RATE_LIMIT_PER_MINUTE` requests per minute per identity; `429 rate_limited` above it |
 | Headers of every answer | `cache-control: no-store`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `content-security-policy: default-src 'none'; frame-ancestors 'none'` |

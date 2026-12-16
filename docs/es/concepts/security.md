@@ -18,7 +18,7 @@ Una *clave de servicio* es una credencial aleatoria que crea el operador con el 
 |---|---|
 | Almacenamiento | El archivo de claves (`AUTH_KEYS_FILE`) contiene solo una huella Argon2id de cada secreto, nunca la clave |
 | Comprobación | El `id` indica qué entrada comprobar, así que una clave cuesta una comprobación, no una por entrada. Comprobar una huella Argon2id tarda decenas de milisegundos a propósito |
-| Memoria | Una clave que ha superado la comprobación se recuerda durante un minuto por el SHA-256 de la clave completa, para que un cliente con mucha actividad no pague la comprobación en cada llamada |
+| Memoria | Una clave que ha superado la comprobación se recuerda durante un minuto por el SHA-256 de la clave completa, para que un cliente con mucha actividad no pague la comprobación en cada llamada. Su fecha de caducidad y su revocación se aplican igualmente mientras se recuerda |
 | Cambios | El archivo se vuelve a leer cuando cambia, como máximo una vez cada `AUTH_KEYS_RELOAD_SECONDS` (30 segundos); al volver a leerlo también se olvidan las claves recordadas. Las claves se añaden, se rotan y se revocan sin reiniciar |
 | Caducidad e interruptor | Una entrada puede llevar `expires_at` y `disabled: true` |
 | Un archivo dañado | Un archivo que no puede leerse deja las claves como estaban, y el registro lo indica |

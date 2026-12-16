@@ -18,7 +18,7 @@ A *service key* is a random credential created by the operator with the `keys` c
 |---|---|
 | Storage | The keys file (`AUTH_KEYS_FILE`) holds only an Argon2id fingerprint of each secret, never the key |
 | Checking | The `id` says which entry to check, so a key costs one check, not one per entry. Checking an Argon2id fingerprint takes tens of milliseconds on purpose |
-| Memory | A key that passed is remembered for one minute by the SHA-256 of the whole key, so that a busy client does not pay the check on every call |
+| Memory | A key that passed is remembered for one minute by the SHA-256 of the whole key, so that a busy client does not pay the check on every call. Its expiry date and its revocation still apply while it is remembered |
 | Changes | The file is read again when it changes, at most once every `AUTH_KEYS_RELOAD_SECONDS` (30 seconds); reading it again also forgets the keys remembered. Keys are added, rotated and revoked without a restart |
 | Expiry and switch | An entry may carry `expires_at` and `disabled: true` |
 | A broken file | A file that cannot be read leaves the keys as they were, and the log says so |

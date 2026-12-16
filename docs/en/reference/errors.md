@@ -35,11 +35,13 @@ Every refused call answers with the content type `application/problem+json`:
 | 403 | `Forbidden` |
 | 404 | `Not found` |
 | 409 | `Conflict` |
+| 405 | `Method not allowed` |
 | 413 | `Payload too large` |
+| 415 | `Unsupported media type` |
 | 422 | `Unprocessable request` |
 | 429 | `Too many requests` |
 | 500 | `Internal error` |
-| Any other status under 500, such as 405 or 415 | `Error` |
+| Any other status under 500 | `Error` |
 
 A problem never carries a stack trace or internal data.
 
@@ -47,8 +49,8 @@ A problem never carries a stack trace or internal data.
 
 | Status | `code` | Meaning | Try again? | What to do |
 |---|---|---|---|---|
-| 400 | `invalid_request` | A body, path or query does not match the contract, holds a field that is not in it, or a cursor was not written by the service. `detail` names the first problem, such as `file.uuid: Invalid UUID` | No | Correct the call |
-| 401 | `unauthorized` | No credential, or the key or token is not valid, is revoked or has expired | No | Use a valid credential |
+| 400 | `invalid_request` | A body, path or query does not match the contract, holds a field that is not in it, a cursor was not written by the service, `page` or `limit` is not written in decimal digits, a text holds the NUL character, or `file.uuid` is the nil uuid. `detail` names the first problem, such as `file.uuid: Invalid UUID` | No | Correct the call |
+| 401 | `unauthorized` | No credential, or the key or token is not valid, is revoked or has expired. A request with a body is answered this before its body is read | No | Use a valid credential |
 | 403 | `insufficient_scope` | The credential lacks the scope of the route; `detail` names it, such as `This operation needs the scope captionings:write.` | No | Use a credential with that scope |
 | 404 | `not_found` | The captioning does not exist, or belongs to another requester; or the route does not exist | No | Check the `uuid`, or use a key with `captionings:read_all` |
 | 405 | `method_not_allowed` | The route does not take that method | No | Correct the method |
@@ -56,7 +58,7 @@ A problem never carries a stack trace or internal data.
 | 409 | `captioning_in_progress` | The file already has a captioning `waiting`, `transcribing` or `translating`; `detail` says `The file already has a captioning in progress; cancel it or wait for it to end.` | Yes, once it has ended | Wait for it to end, or cancel it |
 | 409 | `auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and this service already stored automatic captions of the file | No | Send `"force": true` to caption it again |
 | 413 | `payload_too_large` | The body is larger than `BODY_LIMIT_BYTES` | No | Send a smaller body |
-| 415 | `unsupported_media_type` | The body is not sent as JSON | No | Send `content-type: application/json` |
+| 415 | `unsupported_media_type` | The body is not sent as JSON, such as `text/plain` | No | Send `content-type: application/json` |
 | 422 | `too_many_languages` | More target languages than `MAX_TARGETS`, counting `DEFAULT_TARGET_LANGUAGES` when none were given | No | Ask for fewer languages |
 | 429 | `rate_limited` | More than `RATE_LIMIT_PER_MINUTE` calls in a minute from this identity or address | Yes, later | Slow down |
 | 500 | `internal_error` | An unexpected error; the API writes it to its log | Yes | Tell whoever runs the service if it repeats |
@@ -106,7 +108,7 @@ The same object is in the event `captioning_failed`. `retryable` follows one rul
 | `translation_not_found`, `translation_rejected`, `translation_unavailable` | The same, for the translation service | As above | Check `TRANSLATION_URL` and the service |
 | `translation_timeout`, `translation_order_undelivered` | Only when the translation fails every track: see the reasons of a track below | Yes | As below |
 | `publication_<cause>` | The captioning failed while storing its tracks: the file is gone (`publication_file_not_found`), or every track failed to be stored and the strongest reason is this one | Depends | See the reasons of a track |
-| `captioning_retries_exhausted`, `captioning_internal_error` | A job of this service failed until it ran out of attempts, such as a message over `EVENT_MAX_BYTES` or a database error | Yes, once the cause is fixed | Read the log of the worker |
+| `captioning_retries_exhausted`, `captioning_internal_error` | A job of this service failed until it ran out of attempts, such as a database error | Yes, once the cause is fixed | Read the log of the worker |
 | `captioning_timeout` | A job of this service did not move the captioning before its deadline (for example the worker was stopped for hours) | Yes | Check the worker |
 
 When every track failed, the captioning fails with the reason of its strongest track: the original track's when it failed by itself, otherwise the first failed translation by language; the message names the track.
@@ -123,11 +125,13 @@ A track that fails has its own `failure`, the object above with `cause`: `track`
 | `translation_canceled` | The translation service canceled the translation without this service asking | Ask again |
 | `translation_timeout` | The translation did not move before the deadline of `translation_requested` or `translating`, even after `translate_content` was sent again | Check the translation service and its queue |
 | `translation_result_mismatch` | The parts of that language did not match their fingerprint | Ask again |
+| `translation_content_too_large` | The text to translate does not fit in one `translate_content` of `EVENT_MAX_BYTES`; it was not sent, and the original track is stored all the same | Raise `EVENT_MAX_BYTES` here and in the translation service, or use `SERVICES_TRANSPORT=api` |
 | `publication_rejected` | The file manager did not accept the caption (`invalid_attachment` on the bus, `400`/`422` through its API) | See the message |
 | `publication_retries_exhausted` | The store was refused or failed every time it was tried (five times on the bus, `WORKER_MAX_ATTEMPTS` through the API) | Check the file manager |
 | `publication_unavailable` | Storing the track through the API of the file manager did not get through | Check the file manager |
 | `publication_timeout` | No answer to the store before the deadline of `publishing` | Check the file manager |
 | `publication_order_undelivered` | No queue took `store_attachment` after `OUTBOX_ORDER_MAX_ATTEMPTS` | Check that the file manager is subscribed |
+| `publication_caption_too_large` | The caption does not fit in one `store_attachment` of `EVENT_MAX_BYTES`; it was not sent | Raise `EVENT_MAX_BYTES` (the file manager takes captions of up to 5 MiB), or use `FILE_MANAGER_TRANSPORT=api` |
 | `captioning_canceled` (`cause: captioning`) | The captioning was canceled while the track was open; a store that answers afterwards still records the track `stored` | Nothing |
 
 A captioning ends `completed` when every track was stored or kept, `completed_with_failures` when at least one was and at least one failed, and `failed` when none was.
