@@ -6,7 +6,7 @@ import type { DatabaseClient } from "../../types/database/transaction-context.ty
 import { PrismaService } from "../../database/prisma.service";
 import { LeaseLostError } from "./lease-lost.error";
 import { PROCESS_IDENTITY_RESOLVER } from "./process-identity.token";
-import type { IProcessQueue } from "../../types/queue/process-queue.interface";
+import type { IProcessQueue } from "../../types/queue/process-queue-contract.types";
 import type { ProcessDetailsByType } from "../../types/queue/process-details.types";
 import type { ProcessIdentityResolver } from "../../types/queue/process-identity.types";
 import type { EnqueueOptions, ProcessUpdate } from "../../types/queue/process-queue.types";
