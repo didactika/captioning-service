@@ -3,6 +3,7 @@ import { APP_GUARD } from "@nestjs/core";
 import { AuditModule } from "../audit/audit.module";
 import { AuthGuard } from "./auth.guard";
 import { Authenticator } from "./authenticator";
+import { RequestLimiter } from "./request-limiter";
 import { ServiceKeyStore } from "./service-key.store";
 import { TokenVerifier } from "./token.verifier";
 
@@ -12,6 +13,6 @@ import { TokenVerifier } from "./token.verifier";
  */
 @Module({
     imports: [AuditModule],
-    providers: [ServiceKeyStore, TokenVerifier, Authenticator, { provide: APP_GUARD, useClass: AuthGuard }],
+    providers: [ServiceKeyStore, TokenVerifier, Authenticator, RequestLimiter, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AuthModule {}

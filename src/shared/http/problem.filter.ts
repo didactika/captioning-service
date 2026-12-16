@@ -1,5 +1,4 @@
 import { Catch, HttpException, Logger, type ArgumentsHost, type ExceptionFilter } from "@nestjs/common";
-import { ThrottlerException } from "@nestjs/throttler";
 import { ZodError } from "zod";
 import { ProblemError } from "./problem.error";
 import type { ReplyLike } from "../../types/http/http.types";
@@ -61,8 +60,6 @@ export class ProblemFilter implements ExceptionFilter {
 
             return { status: 400, code: "invalid_request", detail: `${where}${issue?.message ?? "invalid"}` };
         }
-
-        if (error instanceof ThrottlerException) return { status: 429, code: "rate_limited", detail: "Too many requests; try again later." };
 
         if (error instanceof HttpException) {
             const status = error.getStatus();
