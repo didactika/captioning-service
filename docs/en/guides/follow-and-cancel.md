@@ -24,7 +24,7 @@ It needs `captionings:read`. A captioning of another requester answers `404 not_
 | `uuid` | The captioning: the `request.uuid` given, or one made by the service |
 | `reference`, `priority` | As asked for |
 | `source` | How it started: `api`, `order`, or `event` for a new file of the file manager |
-| `status` | In progress: `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`. Ended: `completed`, `completed_with_failures`, `failed` or `canceled`. See [The flow of a captioning](page:concepts/the-flow-of-a-captioning) |
+| `status` | In progress: `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review` (waiting for a review, see [Review a captioning](page:guides/review-a-captioning)). Ended: `completed`, `completed_with_failures`, `failed` or `canceled`. See [The flow of a captioning](page:concepts/the-flow-of-a-captioning) |
 | `waiting_on` | What it waits for besides its status: `none`, `file_manager.read_grant`, `file_manager.attachment`, `transcription.queue`, `transcription.media`, `translation.queue`, `file_manager.store` or `captioning.job` |
 | `deadline_at` | When it is given up on unless something moves it first; `null` once it ended. Every sign of progress moves it forward |
 | `last_progress_at` | When it last moved or heard of progress from another service |
@@ -44,7 +44,7 @@ Each track:
 | Field | Meaning |
 |---|---|
 | `language`, `kind` | Its language, and `original` or `translated` |
-| `status` | `pending` (its text is not ready), `ready` (to be stored), `storing` (sent to the file manager by the bus), `stored`, `kept`, `failed` or `canceled` |
+| `status` | `pending` (its text is not ready), `ready` (to be stored), `storing` (sent to the file manager by the bus), `held` (waiting for a review), `stored`, `kept`, `failed` or `canceled` |
 | `key` | Its key in the file manager, once stored or kept |
 | `model` | The model or route the transcription or translation service named, when it named one |
 | `sha256` | The fingerprint of the segments it was written from |

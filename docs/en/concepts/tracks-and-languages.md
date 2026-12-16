@@ -141,7 +141,7 @@ With `AUTO_CAPTION=true`, a file announced by `file_available` is captioned when
 |---|---|
 | Its media type begins with one of the prefixes | `CAPTION_MEDIA_TYPES`, `video/,audio/` by default. A prefix may be narrower, such as `video/mp4` |
 | At least one of its renditions has audio | |
-| It has no captioning in progress (`waiting` to `publishing`) | |
+| It has no captioning in progress (`waiting` to `publishing`, or `needs_review`) | |
 | `EXISTING_AUTO_CAPTIONS` does not hold it back | See above |
 
 Captionings asked for through the API or an order are not checked against `CAPTION_MEDIA_TYPES`. With `AUTO_CAPTION=false`, nothing is captioned on its own: every captioning is asked for through the API or the order `caption_file`. See [Caption every new medium](page:guides/caption-every-new-medium).

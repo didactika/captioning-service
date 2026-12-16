@@ -1,4 +1,5 @@
 import type { CaptioningStatus } from "@prisma/client";
+import type { ReviewEntry } from "./review.types";
 
 /** One step of the history of a captioning. */
 export interface HistoryEntry {
@@ -37,6 +38,8 @@ export interface TranscribedOutcome {
     readonly targets: readonly string[];
     /** Why, kept in the history. */
     readonly reason?: string;
+    /** What the transcription reported for review; when not empty every track of the captioning is held. */
+    readonly review: readonly ReviewEntry[];
 }
 
 /** How one target language of a translation ended, as `translation_request_completed` tells it. */

@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { CaptioningLedger, TRANSCRIPTION_STATUSES } from "../captionings/captioning-ledger";
+import { ReviewRangesSchema } from "../captionings/captioning.schemas";
 import { InboundService } from "../captionings/inbound.service";
 import { TranscriptionClient } from "../clients/transcription.client";
 import { Dispatcher } from "./dispatcher";
@@ -54,7 +55,7 @@ export class TranscriptionPollRunner implements ProcessRunner {
             if (remote.status === "completed") {
                 const { transcript } = await this.transcription.result(requestUuid);
 
-                await this.inbound.transcriptionPart(requestUuid, { index: 0, count: 1, language: transcript.language, sha256: transcript.sha256 ?? "", segments: transcript.segments, model: null });
+                await this.inbound.transcriptionPart(requestUuid, { index: 0, count: 1, language: transcript.language, sha256: transcript.sha256 ?? "", segments: transcript.segments, model: null, reviewRanges: ReviewRangesSchema.parse(transcript.review) });
 
                 return { id: process.id, result: "succeeded", reason: "completed" };
             }

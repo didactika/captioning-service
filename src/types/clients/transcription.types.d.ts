@@ -1,3 +1,4 @@
+import type { ReviewRange } from "../captionings/review.types";
 import type { SegmentBody } from "../events/event.types";
 
 /** A transcription, as its API tells it. */
@@ -13,5 +14,5 @@ export interface RemoteTranscription {
 
 /** The result of a transcription, as its API gives it. */
 export interface RemoteTranscript {
-    readonly transcript: { language: string | null; sha256?: string; segments: SegmentBody[] };
+    readonly transcript: { language: string | null; sha256?: string; segments: SegmentBody[]; review?: ReviewRange[] };
 }

@@ -35,7 +35,7 @@ Los idiomas de destino son los pedidos o, cuando no se indica ninguno, los de `D
 
 | Rechazo | API | Orden `caption_file` | `file_available` |
 |---|---|---|---|
-| El archivo tiene un subtitulado en curso (de `waiting` a `publishing`) | `409 captioning_in_progress` | Se guarda fallido de inmediato, sin iniciarse, con `captioning_failed` y `request_captioning_in_progress` | Se ignora |
+| El archivo tiene un subtitulado en curso (de `waiting` a `publishing`, o `needs_review`) | `409 captioning_in_progress` | Se guarda fallido de inmediato, sin iniciarse, con `captioning_failed` y `request_captioning_in_progress` | Se ignora |
 | Más idiomas de destino que `MAX_TARGETS` | `422 too_many_languages` | Se guarda fallido de inmediato con `captioning_failed` y `request_too_many_languages` | Solo se usan los primeros `MAX_TARGETS` de `DEFAULT_TARGET_LANGUAGES` |
 | `EXISTING_AUTO_CAPTIONS=keep`, subtítulos automáticos ya guardados, sin `force` | `409 auto_captions_exist` | Se guarda fallido de inmediato con `captioning_failed` y `request_auto_captions_exist` | Se ignora |
 
@@ -81,6 +81,7 @@ Cuando han terminado todas las pistas, se bloquea la fila del subtitulado y el s
 | `failed` | Todas las pistas han terminado y ninguna está `stored` o `kept` | `captioning_failed` con el motivo de su pista más fuerte |
 | `failed` | Falló un paso que afecta a todo el subtitulado: no hay audio, falló el archivo o la transcripción, un resultado no coincidía o un trabajo agotó sus intentos | `captioning_failed` con su `reason_code` |
 | `canceled` | Alguien lo canceló o se borró su archivo | `captioning_canceled` |
+| `failed` | Una revisión lo rechazó (`review_rejected`); no se guarda nada más | `captioning_failed` |
 
 Un subtitulado termina exactamente con uno de estos tres eventos.
 
@@ -95,6 +96,7 @@ Un subtitulado termina exactamente con uno de estos tres eventos.
 | `translation_requested` | Enviado al servicio de traducción, en su cola (`translation.queue`) |
 | `translating` | El servicio de traducción lo empezó |
 | `publishing` | Todos los textos están listos o fallaron; se esperan los guardados de las pistas (`file_manager.store` por el bus, `captioning.job` por la API) |
+| `needs_review` | Todos los textos están listos y la transcripción o una traducción indicaron algo que revisar (`review`): las pistas afectadas quedan `held`, no se guarda nada más, no tiene plazo y espera a una persona (`captioning.review`). Véase [Revisar un subtitulado](page:guides/review-a-captioning) |
 | `completed` | Terminado con todas las pistas guardadas o conservadas, o sin voz |
 | `completed_with_failures` | Terminado con al menos una pista guardada o conservada y al menos una fallida |
 | `failed` | Terminado sin ninguna pista, o no pudo seguir; `failure` indica en qué `stage` y por qué |
@@ -105,6 +107,7 @@ Un subtitulado termina exactamente con uno de estos tres eventos.
 | `pending` | Una pista traducida cuyo resultado no ha llegado |
 | `ready` | Su WebVTT está escrito y espera a guardarse en el gestor de archivos |
 | `storing` | Enviada al gestor de archivos por el bus; se espera su respuesta |
+| `held` | Su texto está listo, pero la etapa que lo escribió indicó algo que revisar: solo se guarda cuando una revisión aprueba el subtitulado |
 | `stored` | El gestor de archivos la ha guardado |
 | `kept` | Un subtítulo puesto por una persona tenía su clave; se dejó tal como estaba |
 | `failed` | No se pudo producir o guardar; `failure.reason_code` indica por qué, y `failure.cause` si la pista falló por sí misma (`track`) o con su subtitulado (`captioning`) |
@@ -149,7 +152,7 @@ El intento que alcanza `WORKER_MAX_ATTEMPTS` (10 por defecto) termina el trabajo
 
 ## Cancelación
 
-`DELETE /v1/captionings/{uuid}`, la orden `cancel_captioning` o el evento `file_deleted` del gestor de archivos cancelan un subtitulado que está en curso (de `waiting` a `publishing`). En una sola transacción, pasa a `canceled`, sus pistas abiertas pasan a `canceled`, se borran las partes de resultados que tenía y se publica `captioning_canceled`. El trabajo pedido a los otros servicios también se cancela, mientras el subtitulado se está transcribiendo (la transcripción) o traduciendo (la traducción, salvo que ya haya terminado):
+`DELETE /v1/captionings/{uuid}`, la orden `cancel_captioning` o el evento `file_deleted` del gestor de archivos cancelan un subtitulado que está en curso (de `waiting` a `publishing`, o `needs_review`). En una sola transacción, pasa a `canceled`, sus pistas abiertas pasan a `canceled`, se borran las partes de resultados que tenía y se publica `captioning_canceled`. El trabajo pedido a los otros servicios también se cancela, mientras el subtitulado se está transcribiendo (la transcripción) o traduciendo (la traducción, salvo que ya haya terminado):
 
 - con `SERVICES_TRANSPORT` `bus` o `both`, mediante las órdenes `cancel_transcription` y `cancel_translation`, escritas en la misma transacción;
 - con `api`, mediante un trabajo `REMOTE_CANCELLATION` puesto en cola en la misma transacción, que llama a `DELETE /v1/transcriptions/{uuid}` o a `DELETE /v1/translations/{uuid}`. Una solicitud que el otro servicio ya no conoce (`404`) cuenta como cancelada; cualquier otro error gasta un intento y se vuelve a intentar.

@@ -24,7 +24,7 @@ Necesita `captionings:read`. Un subtitulado de otro solicitante responde `404 no
 | `uuid` | El subtitulado: el `request.uuid` indicado, o uno creado por el servicio |
 | `reference`, `priority` | Tal como se pidieron |
 | `source` | Cómo empezó: `api`, `order`, o `event` para un archivo nuevo del gestor de archivos |
-| `status` | En curso: `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`. Terminado: `completed`, `completed_with_failures`, `failed` o `canceled`. Véase [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) |
+| `status` | En curso: `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review` (esperando una revisión, véase [Revisar un subtitulado](page:guides/review-a-captioning)). Terminado: `completed`, `completed_with_failures`, `failed` o `canceled`. Véase [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) |
 | `waiting_on` | Qué espera además de su estado: `none`, `file_manager.read_grant`, `file_manager.attachment`, `transcription.queue`, `transcription.media`, `translation.queue`, `file_manager.store` o `captioning.job` |
 | `deadline_at` | Cuándo se da por perdido si nada lo mueve antes; `null` cuando terminó. Cada señal de avance lo aplaza |
 | `last_progress_at` | Cuándo se movió o supo de un avance de otro servicio por última vez |
@@ -44,7 +44,7 @@ Cada pista:
 | Campo | Significado |
 |---|---|
 | `language`, `kind` | Su idioma, y `original` o `translated` |
-| `status` | `pending` (su texto no está listo), `ready` (por guardar), `storing` (enviada al gestor de archivos por el bus), `stored`, `kept`, `failed` o `canceled` |
+| `status` | `pending` (su texto no está listo), `ready` (por guardar), `storing` (enviada al gestor de archivos por el bus), `held` (esperando una revisión), `stored`, `kept`, `failed` o `canceled` |
 | `key` | Su clave en el gestor de archivos, una vez guardada o conservada |
 | `model` | El modelo o la ruta que indicó el servicio de transcripción o de traducción, cuando indicó uno |
 | `sha256` | La huella de los segmentos a partir de los que se escribió |

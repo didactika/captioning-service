@@ -60,6 +60,7 @@ For the messages of the other services, only the fields this service reads are d
 | `captioning.caption_published` | Event | Published | A track was stored or kept |
 | `captioning.captioning_completed` | Event | Published | Every track has ended |
 | `captioning.captioning_failed` | Event | Published | The captioning cannot be completed |
+| `captioning.captioning_review_required` | Event | Published | Every text is ready and something was reported to check; its tracks are held |
 | `captioning.captioning_canceled` | Event | Published | It was canceled |
 | `captioning.notification_generated` | Event | Published | A job ran out of attempts, the other services could not be told of an end, or a service refuses the key of this one |
 
@@ -235,6 +236,7 @@ The transcript, or one of its ordered parts. Each part is kept; when `part.count
 | `transcript.sha256` | Fingerprint of the whole list of segments: SHA-256 of their JSON with the keys `start_ms`, `end_ms`, `text`, `language` (only when present), in that order and without spaces |
 | `transcript.part.index`, `transcript.part.count` | Which part, from 0, of how many |
 | `metrics.model` | Optional: the model, kept as the `model` of the original track |
+| `transcript.review[]` | Optional, the same in every part: `start_ms`, `end_ms`, `reason` of each stretch left out of the transcript for review. Absent, it is empty. When it is not, every track of the captioning is held for a review |
 
 ```json
 { "uuid": "f56d97bc-0591-4537-9900-492e0a90eb85", "fired_at": "2026-12-11T09:02:17.520Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "transcript": { "language": "es", "segment_count": 2, "sha256": "812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb", "part": { "index": 0, "count": 1 }, "segments": [{ "start_ms": 1200, "end_ms": 4380, "text": "Bienvenidos a la primera sesión del curso." }, { "start_ms": 4600, "end_ms": 8120, "text": "Hoy veremos cómo se organiza el material." }] } }
@@ -270,6 +272,7 @@ One target language, or one of its ordered parts. When every part has arrived, t
 | `target.content.items[]` | The translated segments |
 | `target.sha256`, `target.part` | As for the transcript |
 | `target.routes[0].model` | Kept as the `model` of the track |
+| `target.review[]` | Optional, the same in every part: `index` (of the segment in the transcript sent) and `reason` of each piece left without translation. Absent, it is empty. When it is not, the track is held for a review, each piece at the times of its segment |
 
 ```json
 { "uuid": "c1e2f6f3-dd7d-4f0f-b0aa-25172d323c81", "fired_at": "2026-12-11T09:02:31.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "target": { "language": "en", "routes": [{ "source": "es", "model": "from_romance", "score": 0.93 }], "item_count": 2, "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "part": { "index": 0, "count": 1 }, "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Welcome to the first session of the course." }, { "start_ms": 4600, "end_ms": 8120, "text": "Let us start with the reading list." }] } } }
@@ -452,6 +455,14 @@ The captioning cannot be completed. `failure` has `stage`, `reason_code` (`<stag
 
 ```json
 { "uuid": "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b", "fired_at": "2026-12-11T09:00:01.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "failure": { "stage": "file_manager", "reason_code": "file_manager_no_audio", "message": "No rendition of the file has audio.", "retryable": false } }
+```
+
+### `captioning.captioning_review_required`
+
+Every text is ready and the transcription or a translation reported something to check: the tracks concerned are held and nothing more is stored until a review decides through the API. `review` lists each stretch: `stage` (`transcription` or `translation`), `language` (of the speech, or the target), `start_ms`, `end_ms` and `reason` (`repetition` for the transcription, `broken` for a translation, at the times of the segment it named). Approved, the held tracks are stored (`caption_published`, `captioning_completed`); rejected, `captioning_failed` with `review_rejected`; sent back to the transcription, a new `transcribe_media` follows.
+
+```json
+{ "uuid": "8f0b2d4f-6a8c-4e0b-9d3f-5b7d9f1b3d5f", "fired_at": "2026-12-11T10:33:40.000Z", "captioning": { "uuid": "3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c", "reference": "course-2026/unit-03" }, "file": { "uuid": "8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b" }, "language": "es", "review": [{ "stage": "transcription", "language": "es", "start_ms": 1833400, "end_ms": 1845100, "reason": "repetition" }, { "stage": "translation", "language": "en", "start_ms": 1846000, "end_ms": 1849200, "reason": "broken" }] }
 ```
 
 ### `captioning.captioning_canceled`

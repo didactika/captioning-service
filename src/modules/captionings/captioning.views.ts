@@ -1,4 +1,5 @@
 import type { Captioning, Track } from "@prisma/client";
+import { CaptioningLedger } from "./captioning-ledger";
 import type { HistoryEntry } from "../../types/captionings/captioning-ledger.types";
 import type { WaitingOn } from "../../types/captionings/waiting.types";
 import type { FailureBody, TrackFailureBody } from "../../types/events/event.types";
@@ -10,7 +11,8 @@ export default class CaptioningViews {
     /**
      * A captioning as the API shows it, with the identifiers of the requests it
      * sent to the other services, what it waits for and until when, so that
-     * its whole path can be followed.
+     * its whole path can be followed, and what the transcription and the
+     * translations reported for someone to check.
      *
      * @param captioning - The row.
      * @param tracks - Its tracks.
@@ -39,6 +41,7 @@ export default class CaptioningViews {
                 failure: (track.failure ?? null) as unknown as TrackFailureBody | null,
                 stored_at: track.storedAt?.toISOString() ?? null,
             })),
+            review: CaptioningLedger.reviewOf(captioning),
             failure: (captioning.failure ?? null) as unknown as FailureBody | null,
             waiting_on: captioning.waitingOn as WaitingOn,
             deadline_at: captioning.deadlineAt?.toISOString() ?? null,

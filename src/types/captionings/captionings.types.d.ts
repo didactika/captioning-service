@@ -4,6 +4,7 @@ import type { CaptionFileOrderSchema, CaptioningBodySchema, CaptioningListQueryS
 import type { LibraryReference } from "../clients/file-manager.types";
 import type { FailureBody, TrackFailureBody } from "../events/event.types";
 import type { HistoryEntry } from "./captioning-ledger.types";
+import type { ReviewEntry } from "./review.types";
 import type { WaitingOn } from "./waiting.types";
 
 /** What {@link CaptioningBodySchema} accepts, once validated. */
@@ -62,6 +63,8 @@ export interface CaptioningView {
     transcription: { uuid: string | null; finished_at: string | null };
     translation: { uuid: string | null };
     tracks: TrackView[];
+    /** What the transcription and the translations reported for someone to check; empty when nothing was. */
+    review: ReviewEntry[];
     failure: FailureBody | null;
     /** What it waits for besides its status. */
     waiting_on: WaitingOn;

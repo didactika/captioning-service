@@ -28,6 +28,9 @@ The HTTP API is version 1. Every path starts with `/v1`, except the health route
 | `GET` | `/v1/captionings` | `captionings:read` | List captionings, newest first |
 | `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Read a captioning: status, tracks, the requests sent to the other services and its history |
 | `DELETE` | `/v1/captionings/{uuid}` | `captionings:write` | Cancel a captioning in progress |
+| `POST` | `/v1/captionings/{uuid}/approve` | `captionings:review` | Approve a captioning in `needs_review`: its held tracks are stored |
+| `POST` | `/v1/captionings/{uuid}/retranscribe` | `captionings:review` | Send a captioning in `needs_review` back to the transcription |
+| `POST` | `/v1/captionings/{uuid}/reject` | `captionings:review` | Reject a captioning in `needs_review`: it fails and nothing is stored |
 | `GET` | `/v1/openapi.json`, `/v1/openapi.yaml` | `captionings:read` | The contract of this HTTP API (OpenAPI 3.1) |
 | `GET` | `/v1/asyncapi.json`, `/v1/asyncapi.yaml` | `captionings:read` | The contract of the messages of the service (AsyncAPI 3.0) |
 | `GET` | `/v1/operations/queue` | `operations:read` | Work waiting and in progress, by job type |
@@ -70,7 +73,7 @@ A language code is two or three letters, with an optional region of two to eight
 | `200` with the captioning | The `request.uuid` already existed; nothing new is created |
 | `400 invalid_request` | The body does not match the contract |
 | `409 request_uuid_taken` | Another requester already used the `request.uuid` |
-| `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`) |
+| `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`, or `needs_review`) |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep`, the file has automatic captions stored by this service, and `force` is not `true` |
 | `422 too_many_languages` | More target languages than `MAX_TARGETS` |
 
@@ -83,7 +86,7 @@ List captionings, newest first.
 | `page` | The page, from 1, 1 by default; not with `cursor` |
 | `limit` | Size of the page, 1 to 200, 50 by default |
 | `cursor` | The `pagination.nextCursor` of the previous page; not with `page` |
-| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `completed`, `completed_with_failures`, `failed` or `canceled`. A cancellation that arrived before its captioning is not listed |
+| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review`, `completed`, `completed_with_failures`, `failed` or `canceled`. A cancellation that arrived before its captioning is not listed |
 | `reference` | Exactly this reference, up to 200 characters |
 | `file_uuid` | Only the captionings of this file |
 
@@ -98,6 +101,18 @@ Read one captioning. `200` with the captioning, or `404 not_found` when it does 
 Cancel a captioning in progress, the same as the order `cancel_captioning`. Its open tracks are canceled, `captioning_canceled` is published, and the service working on it is told: by `cancel_transcription` or `cancel_translation` when orders go on the bus, or by a `REMOTE_CANCELLATION` job that calls its `DELETE` route with `SERVICES_TRANSPORT=api`. A captioning that has ended stays as it is.
 
 `202` with the captioning after the cancellation, or `404 not_found`.
+
+### `POST /v1/captionings/{uuid}/approve`, `/retranscribe`, `/reject`
+
+Decide about a captioning that waits for a review (`needs_review`). They need `captionings:review`, act on the captioning of any requester and take no body.
+
+| Route | Answer | What happens |
+|---|---|---|
+| `approve` | `202` with the captioning, `publishing` | Its held tracks are stored; it ends `completed` or `completed_with_failures` as any other |
+| `retranscribe` | `202` with the captioning, `waiting` | Its tracks and `review` are discarded; the same captioning starts again with a new read grant and new requests to the transcription and translation services |
+| `reject` | `200` with the captioning, `failed` | It fails with `review_rejected`; nothing more is stored |
+
+A captioning that is not in `needs_review`, also one a second decision sent at the same time already moved, answers `409 not_in_review`; one that does not exist `404 not_found`.
 
 ### The captioning
 
@@ -117,6 +132,7 @@ Cancel a captioning in progress, the same as the order `cancel_captioning`. Its 
 | `transcription.finished_at` | date-time or `null` | When the whole transcript arrived, by the clock of the database |
 | `translation.uuid` | uuid or `null` | The `request.uuid` sent to the translation service |
 | `tracks` | list | The tracks, original first, then by language |
+| `review` | list | What the transcription and the translations reported for someone to check: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) or `translation` (`broken`, at the times of the segment it names); empty when nothing was |
 | `failure` | object or `null` | `reason_code`, `message`, `retryable`, when it failed |
 | `history` | list | `{status, at, reason?}` for every status it went through |
 | `created_at` | time | When it was stored |
@@ -130,6 +146,7 @@ Cancel a captioning in progress, the same as the order `cancel_captioning`. Its 
 | `translating` | Until every translated track has ended |
 | `completed` | At least one track stored or kept, or a medium without speech |
 | `failed` | It could not be completed |
+| `needs_review` | Every text is ready and something was reported to check; it waits for a decision |
 | `canceled` | It was canceled, by request or because its file was deleted |
 
 Each track:
@@ -138,7 +155,7 @@ Each track:
 |---|---|---|
 | `language` | text | Its language |
 | `kind` | `original`, `translated` | The transcript, or a translation |
-| `status` | `pending`, `ready`, `stored`, `kept`, `failed`, `canceled` | `kept`: a caption put there by a person was left as it was |
+| `status` | `pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed`, `canceled` | `kept`: a caption put there by a person was left as it was |
 | `key` | text or `null` | Its key in the file manager, once stored or kept |
 | `model` | text or `null` | The model or route that produced the text, as the other service named it |
 | `sha256` | text or `null` | Fingerprint of the segments the track was written from |

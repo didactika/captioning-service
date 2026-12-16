@@ -13,6 +13,7 @@ Find the symptom in the table, then read the section it points to. The codes are
 | Captionings stay `waiting` | No publisher, no answer from the file manager, the in-flight limit, or a rejected answer | Stuck in `waiting` |
 | Captionings stay `transcribing` | The transcription service is slow, did not get the order, cannot read the address, or its events do not arrive | Stuck in `transcribing` |
 | Captionings stay `translating` with tracks `pending` or `ready` | The translation service or the file manager do not answer, or their events do not arrive | Stuck in `translating` |
+| Captionings stay `needs_review` | The transcription or a translation reported something to check, and nobody decided yet | Review |
 | Captionings fail | See `failure.reason_code` | Failures |
 | A track is `kept` instead of `stored` | A caption of a person had that key | Tracks |
 | New files are not captioned | Automatic captioning off, subscriber not bound, or the file is not taken | Automatic captioning |
@@ -52,7 +53,7 @@ The worker environment is not usable:
 | `403 insufficient_scope` | The credential lacks the scope named in `detail` | Use another credential |
 | `404 not_found` for a captioning that exists | It belongs to another requester: an order (`order`), a new file (`file-manager`) or another key | Use a key with `captionings:read_all` |
 | `409 request_uuid_taken` | Another requester used that `request.uuid` | Use another uuid |
-| `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`) | Wait for it to end, or cancel it |
+| `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`, or `needs_review`) | Wait for it to end, or cancel it |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and the file has automatic captions stored by this service | Send `"force": true` |
 | `422 too_many_languages` | More than `MAX_TARGETS` languages, counting `DEFAULT_TARGET_LANGUAGES` when none were given | Ask for fewer, or check `DEFAULT_TARGET_LANGUAGES` |
 | `429 rate_limited` | More than `RATE_LIMIT_PER_MINUTE` calls in a minute | Slow down; behind a proxy, check `TRUST_PROXY` so that clients are not counted as one address |
@@ -95,6 +96,14 @@ A captioning in `waiting` has not been sent to the transcription service yet. `t
 | Tracks stay `storing` | The file manager has not answered `store_attachment` | Check the file manager and its events; past `TIMEOUT_PUBLISHING_SECONDS` the store is sent again once, then the tracks fail with `publication_timeout` |
 | Tracks stay `ready` | `TRACK_PUBLICATION` is retrying through the API of the file manager | Check the file manager and the queue |
 | Captionings in progress for days | A message lost, or a service that stopped answering | Read `waiting_on` and `deadline_at`: past the deadline the worker sends the order again once and then fails the stage with `<stage>_timeout`. Messages that failed in the subscriber are in its dead queue: send them back with `node dist/main.replay.js` |
+
+## Review
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| Stays `needs_review` for days | Nothing times it out: it waits for a person | List them with `GET /v1/captionings?status=needs_review`, read `review`, and approve, retranscribe or reject them with a key with `captionings:review`. See [Review a captioning](page:guides/review-a-captioning) |
+| `409 not_in_review` | The captioning is not in `needs_review`, or another decision moved it first | Read it again |
+| `403 insufficient_scope` on a decision | The key lacks `captionings:review` | Use a key with it |
 
 ## Failures
 

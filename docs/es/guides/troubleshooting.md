@@ -13,6 +13,7 @@ Busque el síntoma en la tabla y lea después la sección que indica. Los códig
 | Los subtitulados se quedan en `waiting` | No hay `publisher`, no hay respuesta del gestor de archivos, se ha alcanzado el límite de trabajos en curso o se rechazó una respuesta | Atascado en `waiting` |
 | Los subtitulados se quedan en `transcribing` | El servicio de transcripción va lento, no recibió la orden, no puede leer la dirección o sus eventos no llegan | Atascado en `transcribing` |
 | Los subtitulados se quedan en `translating` con pistas `pending` o `ready` | El servicio de traducción o el gestor de archivos no responden, o sus eventos no llegan | Atascado en `translating` |
+| Los subtitulados se quedan en `needs_review` | La transcripción o una traducción indicaron algo que revisar, y nadie ha decidido todavía | Revisión |
 | Los subtitulados fallan | Véase `failure.reason_code` | Fallos |
 | Una pista está `kept` en lugar de `stored` | Un subtítulo de una persona tenía esa clave | Pistas |
 | Los archivos nuevos no se subtitulan | Subtitulado automático desactivado, `subscriber` no vinculado o el archivo no se toma | Subtitulado automático |
@@ -52,7 +53,7 @@ The worker environment is not usable:
 | `403 insufficient_scope` | A la credencial le falta el ámbito que indica `detail` | Use otra credencial |
 | `404 not_found` para un subtitulado que existe | Pertenece a otro solicitante: una orden (`order`), un archivo nuevo (`file-manager`) u otra clave | Use una clave con `captionings:read_all` |
 | `409 request_uuid_taken` | Otro solicitante usó ese `request.uuid` | Use otro uuid |
-| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`) | Espere a que termine o cancélelo |
+| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`, o `needs_review`) | Espere a que termine o cancélelo |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y el archivo tiene subtítulos automáticos guardados por este servicio | Envíe `"force": true` |
 | `422 too_many_languages` | Más de `MAX_TARGETS` idiomas, contando `DEFAULT_TARGET_LANGUAGES` cuando no se indicó ninguno | Pida menos, o compruebe `DEFAULT_TARGET_LANGUAGES` |
 | `429 rate_limited` | Más de `RATE_LIMIT_PER_MINUTE` llamadas en un minuto | Reduzca el ritmo; detrás de un proxy, compruebe `TRUST_PROXY` para que los clientes no se cuenten como una sola dirección |
@@ -95,6 +96,14 @@ Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripci
 | Las pistas se quedan en `storing` | El gestor de archivos no ha respondido a `store_attachment` | Compruebe el gestor de archivos y sus eventos; pasado `TIMEOUT_PUBLISHING_SECONDS` el guardado se reenvía una vez, y después las pistas fallan con `publication_timeout` |
 | Las pistas se quedan en `ready` | `TRACK_PUBLICATION` se está reintentando a través de la API del gestor de archivos | Compruebe el gestor de archivos y la cola |
 | Subtitulados en curso durante días | Un mensaje perdido, o un servicio que dejó de responder | Lea `waiting_on` y `deadline_at`: pasado el plazo, el `worker` reenvía una vez la orden y después hace fallar la etapa con `<etapa>_timeout`. Los mensajes que fallaron en el `subscriber` están en su cola de mensajes muertos: devuélvalos con `node dist/main.replay.js` |
+
+## Revisión
+
+| Síntoma | Causa | Qué hacer |
+|---|---|---|
+| Se queda en `needs_review` días | Nada lo da por perdido: espera a una persona | Lístelos con `GET /v1/captionings?status=needs_review`, lea `review` y apruébelos, transcríbalos de nuevo o rechácelos con una clave con `captionings:review`. Véase [Revisar un subtitulado](page:guides/review-a-captioning) |
+| `409 not_in_review` | El subtitulado no está en `needs_review`, u otra decisión lo movió antes | Vuelva a leerlo |
+| `403 insufficient_scope` en una decisión | A la clave le falta `captionings:review` | Use una clave que lo tenga |
 
 ## Fallos
 

@@ -6,12 +6,13 @@ import { AuditService } from "../audit/audit.service";
 import { CaptioningBodySchema, CaptioningListQuerySchema } from "./captioning.schemas";
 import { CaptioningsService } from "./captionings.service";
 import type { CaptioningView, Requester } from "../../types/captionings/captionings.types";
+import type { ReviewDecision } from "../../types/captionings/review.types";
 import type { Identity } from "../../types/auth/identity.types";
 import type { ReplyLike } from "../../types/http/http.types";
 import type { HalPage } from "../../types/http/hal.types";
 import type { RequestLike } from "../../types/http/problem.types";
 
-/** `/v1/captionings`: the same requests as the orders, and their status, tracks and history. */
+/** `/v1/captionings`: the same requests as the orders, their status, tracks and history, and the decisions of a review. */
 @Controller("v1/captionings")
 export class CaptioningsController {
     public constructor(
@@ -80,6 +81,59 @@ export class CaptioningsController {
         const view = await this.captionings.cancel(CaptioningsController.requester(identity), uuid);
 
         this.audit.record({ subject: identity.subject, action: "cancel_captioning", target: "captioning", targetUuid: uuid, result: "ok" });
+
+        return view;
+    }
+
+    /**
+     * Approves a captioning that waits for a review: its held tracks are stored
+     * and it ends as any other.
+     *
+     * @param identity - Who decides.
+     * @param uuid - The captioning.
+     * @returns The captioning, publishing.
+     */
+    @Post(":uuid/approve")
+    @HttpCode(202)
+    @RequireScope("captionings:review")
+    public async approve(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string): Promise<CaptioningView> {
+        return await this.decide(identity, uuid, "approve");
+    }
+
+    /**
+     * Sends a captioning that waits for a review back to the transcription:
+     * its held tracks are discarded and it starts again, with the same uuid.
+     *
+     * @param identity - Who decides.
+     * @param uuid - The captioning.
+     * @returns The captioning, waiting.
+     */
+    @Post(":uuid/retranscribe")
+    @HttpCode(202)
+    @RequireScope("captionings:review")
+    public async retranscribe(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string): Promise<CaptioningView> {
+        return await this.decide(identity, uuid, "retranscribe");
+    }
+
+    /**
+     * Rejects a captioning that waits for a review: it fails with
+     * `review_rejected` and nothing is stored.
+     *
+     * @param identity - Who decides.
+     * @param uuid - The captioning.
+     * @returns The captioning, failed.
+     */
+    @Post(":uuid/reject")
+    @HttpCode(200)
+    @RequireScope("captionings:review")
+    public async reject(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string): Promise<CaptioningView> {
+        return await this.decide(identity, uuid, "reject");
+    }
+
+    private async decide(identity: Identity, uuid: string, decision: ReviewDecision): Promise<CaptioningView> {
+        const view = await this.captionings.review(uuid, decision);
+
+        this.audit.record({ subject: identity.subject, action: `${decision}_captioning`, target: "captioning", targetUuid: uuid, result: "ok" });
 
         return view;
     }

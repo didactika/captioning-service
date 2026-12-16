@@ -1,4 +1,5 @@
 import type { SegmentBody } from "../events/event.types";
+import type { ReviewItem, ReviewRange } from "./review.types";
 
 /** A part of a result, as transcription or translation tell it. */
 export interface ReceivedPart {
@@ -8,6 +9,10 @@ export interface ReceivedPart {
     readonly sha256: string;
     readonly segments: readonly SegmentBody[];
     readonly model: string | null;
+    /** What the transcription left out of the transcript, for review; every part repeats it. Absent in a message that does not tell it. */
+    readonly reviewRanges?: readonly ReviewRange[];
+    /** The pieces the translation left without translation, for review; every part repeats it. Absent in a message that does not tell it. */
+    readonly reviewItems?: readonly ReviewItem[];
 }
 
 /** Why the other service could not do its part. */

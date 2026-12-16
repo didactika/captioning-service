@@ -7,9 +7,10 @@
  * - `transcription`: the transcription service, or the transcript it gave.
  * - `translation`: the translation service, or what it gave.
  * - `publication`: storing the tracks in the file manager.
+ * - `review`: a person who reviewed what the transcription or a translation reported.
  * - `captioning`: this service itself.
  */
-export type FailureStage = "request" | "file_manager" | "transcription" | "translation" | "publication" | "captioning";
+export type FailureStage = "request" | "file_manager" | "transcription" | "translation" | "publication" | "review" | "captioning";
 
 /** Why a track failed: it failed by itself, or the whole captioning failed or was canceled with it open. */
 export type TrackFailureCause = "track" | "captioning";

@@ -1,4 +1,5 @@
 import type { FailureStage, TrackFailureCause } from "../captionings/failure.types";
+import type { ReviewEntry } from "../captionings/review.types";
 
 /** What a message says of a captioning; nothing else of it travels. */
 export interface CaptioningReferenceBody {
@@ -64,6 +65,7 @@ export type ServiceEvent =
     | { name: "captioning_completed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; status: "completed" | "completed_with_failures"; language: string | null; tracks: TrackOutcomeBody[] } }
     | { name: "captioning_failed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; failure: FailureBody } }
     | { name: "captioning_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody } }
+    | { name: "captioning_review_required"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; language: string | null; review: ReviewEntry[] } }
     | { name: "notification_generated"; body: { notification: NotificationBody } }
     | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url?: string; content_type?: string }; options: { languages: string[] } } }
     | { name: "provide_media"; namespace: string; body: { request: { uuid: string }; media: { url: string } } }

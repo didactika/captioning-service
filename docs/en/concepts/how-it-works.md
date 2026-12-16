@@ -35,7 +35,7 @@ The target languages are those asked for or, when none are given, those of `DEFA
 
 | Refusal | API | Order `caption_file` | `file_available` |
 |---|---|---|---|
-| The file has a captioning in progress (`waiting` to `publishing`) | `409 captioning_in_progress` | Stored failed at once, without being started, with `captioning_failed` and `request_captioning_in_progress` | Ignored |
+| The file has a captioning in progress (`waiting` to `publishing`, or `needs_review`) | `409 captioning_in_progress` | Stored failed at once, without being started, with `captioning_failed` and `request_captioning_in_progress` | Ignored |
 | More target languages than `MAX_TARGETS` | `422 too_many_languages` | Stored failed at once with `captioning_failed` and `request_too_many_languages` | Only the first `MAX_TARGETS` of `DEFAULT_TARGET_LANGUAGES` are used |
 | `EXISTING_AUTO_CAPTIONS=keep`, automatic captions already stored, no `force` | `409 auto_captions_exist` | Stored failed at once with `captioning_failed` and `request_auto_captions_exist` | Ignored |
 
@@ -81,6 +81,7 @@ When every track has ended, the row of the captioning is locked and the captioni
 | `failed` | Every track has ended and none is `stored` or `kept` | `captioning_failed` with the reason of its strongest track |
 | `failed` | A step that concerns the whole captioning failed: no audio, the file or the transcription failed, a result did not match, a job ran out of attempts, a deadline passed twice | `captioning_failed` with its `reason_code` |
 | `canceled` | Somebody canceled it, or its file was deleted | `captioning_canceled` |
+| `failed` | A review rejected it (`review_rejected`); nothing more is stored | `captioning_failed` |
 
 A captioning ends with exactly one of these three events.
 
@@ -95,6 +96,7 @@ A captioning ends with exactly one of these three events.
 | `translation_requested` | Sent to the translation service, in its queue (`translation.queue`) |
 | `translating` | The translation service started it |
 | `publishing` | Every text is ready or failed; the stores of the tracks are awaited (`file_manager.store` by the bus, `captioning.job` through the API) |
+| `needs_review` | Every text is ready, and the transcription or a translation reported something to check (`review`): the tracks concerned are `held`, nothing more is stored, it has no deadline and waits for a person (`captioning.review`). See [Review a captioning](page:guides/review-a-captioning) |
 | `completed` | Ended with every track stored or kept, or with no speech |
 | `completed_with_failures` | Ended with at least one track stored or kept and at least one failed |
 | `failed` | Ended without a track, or could not go on; `failure` says in which `stage` and why |
@@ -105,6 +107,7 @@ A captioning ends with exactly one of these three events.
 | `pending` | A translated track whose result has not arrived |
 | `ready` | Its WebVTT is written and waits to be stored in the file manager |
 | `storing` | Sent to the file manager by the bus; its answer is awaited |
+| `held` | Its text is ready, but the stage that wrote it reported something to check: it is stored only when a review approves the captioning |
 | `stored` | The file manager stored it |
 | `kept` | A caption put there by a person had its key; it was left as it was |
 | `failed` | It could not be produced or stored; `failure.reason_code` says why, and `failure.cause` whether the track failed by itself (`track`) or with its captioning (`captioning`) |
@@ -149,7 +152,7 @@ The attempt that reaches `WORKER_MAX_ATTEMPTS` (10 by default) ends the job `FAI
 
 ## Cancellation
 
-`DELETE /v1/captionings/{uuid}`, the order `cancel_captioning` or the event `file_deleted` of the file manager cancels a captioning that is in progress (`waiting` to `publishing`). In one transaction it moves to `canceled`, its open tracks move to `canceled`, the parts of results it held are deleted and `captioning_canceled` is published. The work asked of the other services is canceled too, while the captioning is transcribing (the transcription) or translating (the translation, unless it has already ended):
+`DELETE /v1/captionings/{uuid}`, the order `cancel_captioning` or the event `file_deleted` of the file manager cancels a captioning that is in progress (`waiting` to `publishing`, or `needs_review`). In one transaction it moves to `canceled`, its open tracks move to `canceled`, the parts of results it held are deleted and `captioning_canceled` is published. The work asked of the other services is canceled too, while the captioning is transcribing (the transcription) or translating (the translation, unless it has already ended):
 
 - with `SERVICES_TRANSPORT` `bus` or `both`, by the orders `cancel_transcription` and `cancel_translation`, written in the same transaction;
 - with `api`, by a `REMOTE_CANCELLATION` job queued in the same transaction, which calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A request the other service no longer knows (`404`) counts as canceled; any other error spends an attempt and is tried again.

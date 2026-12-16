@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { CaptioningStatus, Prisma, ProcessType, TrackStatus, type Captioning } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
-import { ACTIVE_STATUSES, CaptioningLedger, QUEUE_PRIORITY, TRANSCRIPTION_STATUSES, TRANSLATION_STATUSES } from "../captionings/captioning-ledger";
+import { CaptioningLedger, QUEUE_PRIORITY, TIMED_STATUSES, TRANSCRIPTION_STATUSES, TRANSLATION_STATUSES } from "../captionings/captioning-ledger";
 import Failures from "../captionings/failures";
 import { UNDELIVERED_STATUS as UNDELIVERED } from "../events/undelivered-orders";
 import { ProcessQueueService } from "../queue/process-queue.service";
@@ -27,7 +27,9 @@ export const ABANDONED = "ABANDONED";
  * - **Deadlines.** A captioning past its `deadline_at` gets the order of its
  *   stage once more (the same request, read back from the outbox on the bus;
  *   its poll or its job queued again otherwise) and a new deadline; past the
- *   second, it times out with `<stage>_timeout`.
+ *   second, it times out with `<stage>_timeout`. A captioning in
+ *   `needs_review` has no deadline and is never looked at: it waits for a
+ *   person as long as it takes.
  * - **Parts.** A captioning whose result has every part but whose status did
  *   not move, which two deliveries at once could once cause, moves now.
  * - **Undelivered orders.** An order the publisher gave up on, because no
@@ -88,7 +90,7 @@ export class CaptioningSweeper {
     }
 
     /**
-     * The captionings past their deadline. Raw SQL because the deadline is
+     * The captionings past their deadline, never one that waits for a review. Raw SQL because the deadline is
      * compared with the clock of the database, which wrote it.
      *
      * @returns Their uuids, the most overdue first.
@@ -97,7 +99,7 @@ export class CaptioningSweeper {
         const rows = await this.prisma.$queryRaw<{ uuid: string }[]>(Prisma.sql`
             SELECT "uuid" FROM "captioning"."captioning"
             WHERE "deadline_at" <= now()
-              AND "status"::text IN (${Prisma.join(ACTIVE_STATUSES.map((status) => Prisma.sql`${status}`))})
+              AND "status"::text IN (${Prisma.join(TIMED_STATUSES.map((status) => Prisma.sql`${status}`))})
             ORDER BY "deadline_at"
             LIMIT ${BATCH}`);
 

@@ -1,5 +1,7 @@
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PrismaService } from "../../src/database/prisma.service";
 import { OpenApiContract } from "../support/contract";
 import type { RecordedAnswer } from "../support/types/contract.types";
 import { createTestApplication, resetDatabase, writeKeys } from "../support/test-application";
@@ -62,6 +64,38 @@ describe("the OpenAPI contract", () => {
         await call("GET", "/v1/captionings/00000000-0000-4000-8000-000000000000", one, admin);
         await call("DELETE", `/v1/captionings/${uuid}`, one, admin);
         await call("DELETE", "/v1/captionings/00000000-0000-4000-8000-000000000000", one, admin);
+        const inReview = async (): Promise<string> => {
+            const captioning = randomUUID();
+
+            await app.get(PrismaService).captioning.create({
+                data: {
+                    uuid: captioning,
+                    source: "api",
+                    owner: "admin",
+                    fileUuid: randomUUID(),
+                    targets: [],
+                    status: "NEEDS_REVIEW",
+                    waitingOn: "captioning.review",
+                    language: "es",
+                    review: [{ stage: "transcription", language: "es", start_ms: 12_000, end_ms: 24_000, reason: "repetition" }],
+                    history: [],
+                    tracks: { create: [{ language: "es", kind: "original", status: "HELD", content: "WEBVTT\n" }] },
+                },
+            });
+
+            return captioning;
+        };
+
+        for (const decision of ["approve", "retranscribe", "reject"]) {
+            const route = `/v1/captionings/{uuid}/${decision}`;
+            const reviewed = await inReview();
+
+            await call("POST", `/v1/captionings/${reviewed}/${decision}`, route, reader);
+            await call("POST", `/v1/captionings/${reviewed}/${decision}`, route, admin);
+            await call("POST", `/v1/captionings/${reviewed}/${decision}`, route, admin);
+            await call("POST", "/v1/captionings/00000000-0000-4000-8000-000000000000/" + decision, route, admin);
+        }
+
         for (const document of ["openapi.json", "openapi.yaml", "asyncapi.json", "asyncapi.yaml"]) {
             await call("GET", `/v1/${document}`, `/v1/${document}`, reader);
             await call("GET", `/v1/${document}`, `/v1/${document}`, null);

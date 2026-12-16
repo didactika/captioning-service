@@ -141,7 +141,7 @@ Con `AUTO_CAPTION=true`, un archivo anunciado por `file_available` se subtitula 
 |---|---|
 | Su tipo de medio empieza por uno de los prefijos | `CAPTION_MEDIA_TYPES`, `video/,audio/` por defecto. Un prefijo puede ser más estrecho, como `video/mp4` |
 | Al menos una de sus variantes tiene audio | |
-| No tiene ningún subtitulado en curso (de `waiting` a `publishing`) | |
+| No tiene ningún subtitulado en curso (de `waiting` a `publishing`, o `needs_review`) | |
 | `EXISTING_AUTO_CAPTIONS` no lo retiene | Véase más arriba |
 
 Los subtitulados pedidos a través de la API o de una orden no se comprueban con `CAPTION_MEDIA_TYPES`. Con `AUTO_CAPTION=false`, no se subtitula nada por sí solo: todos los subtitulados se piden a través de la API o de la orden `caption_file`. Véase [Subtitular cada medio nuevo](page:guides/caption-every-new-medium).

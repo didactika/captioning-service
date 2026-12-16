@@ -18,6 +18,7 @@ service.
 | Tracks | Automatic captions named by templates (`es-auto`, `Español (auto)` by default), stored only if absent or generated and unchanged; a caption put there by a person is never replaced. Captioning a file again replaces its automatic captions, or needs `force` when `EXISTING_AUTO_CAPTIONS=keep`. Captions written by people are uploaded to the file manager as usual |
 | Not falling over | Every step is a job on a PostgreSQL queue; every captioning is sent at once and the transcription and translation services keep the queues; by the bus the medium is given only when the transcription service asks for it, with a grant of one hour; a read grant that stopped working is renewed |
 | Following | `GET /v1/captionings/{uuid}`: status, tracks, history and the `request.uuid` sent to transcription and translation, to follow it there |
+| Reviewing | What the transcription or the translations report to check holds the tracks concerned until a person decides; `GET /v1/captionings?status=needs_review` lists them |
 
 Version **1.0.0**. Licence: [Apache-2.0](LICENSE).
 
@@ -47,7 +48,12 @@ worker ──TRACK_PUBLICATION (per track)──► file manager: PUT caption, w
 ```
 
 A captioning goes through `waiting`, `transcribing`, `translating` and ends `completed` (at
-least one track stored or kept, or no speech at all), `failed` or `canceled`. The subscriber
+least one track stored or kept, or no speech at all), `failed` or `canceled`. When the
+transcription or a translation reports stretches to check (a repetition loop, a segment left
+without translation) the tracks concerned are held and, once every text is ready, it waits in
+`needs_review`, with no deadline, until someone with `captionings:review` approves it (the
+tracks are stored), sends it back to the transcription or rejects it (`review_rejected`):
+`POST /v1/captionings/{uuid}/approve`, `/retranscribe` or `/reject`. The subscriber
 never calls the network: it keeps what arrives and queues jobs; messages may come in any order
 and more than once.
 
@@ -139,6 +145,7 @@ made with `node dist/main.keys.js` or a JWT of a trusted issuer.
 | `captionings:read` | Read the own captionings |
 | `captionings:write` | Ask for and cancel captionings |
 | `captionings:read_all` | Read every captioning, also those started by orders or by new files |
+| `captionings:review` | Approve, transcribe again or reject any captioning in `needs_review` |
 | `operations:read` | Queue and metrics |
 
 ## Events
@@ -147,6 +154,7 @@ made with `node dist/main.keys.js` or a JWT of a trusted issuer.
 |---|---|
 | `captioning_started` | A captioning was created |
 | `caption_published` | A track was stored, or a caption put there by a person was kept |
+| `captioning_review_required` | Every text is ready and the transcription or a translation reported something to check; its tracks are held |
 | `captioning_completed` | Every track has ended, with the outcome of each |
 | `captioning_failed` | The captioning cannot be completed, with a stable `reason_code` |
 | `captioning_canceled` | It was canceled, by request or because its file was deleted |

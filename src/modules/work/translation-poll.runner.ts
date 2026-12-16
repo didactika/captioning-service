@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { TrackStatus, type ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { CaptioningLedger, TRANSLATION_STATUSES } from "../captionings/captioning-ledger";
+import { ReviewItemsSchema } from "../captionings/captioning.schemas";
 import { InboundService } from "../captionings/inbound.service";
 import { TranslationClient } from "../clients/translation.client";
 import { Dispatcher } from "./dispatcher";
@@ -61,7 +62,7 @@ export class TranslationPollRunner implements ProcessRunner {
 
                     const { target: result } = await this.translation.result(requestUuid, target.language);
 
-                    await this.inbound.translationPart(requestUuid, target.language, { index: 0, count: 1, language: target.language, sha256: result.sha256 ?? "", segments: result.content.items, model: result.routes[0]?.model ?? null });
+                    await this.inbound.translationPart(requestUuid, target.language, { index: 0, count: 1, language: target.language, sha256: result.sha256 ?? "", segments: result.content.items, model: result.routes[0]?.model ?? null, reviewItems: ReviewItemsSchema.parse(result.review) });
                 } else if (target.status === "failed" || target.status === "canceled") {
                     await this.inbound.translationFailed(requestUuid, target.language, { reason_code: target.failure?.reason_code ?? target.status, message: target.failure?.message ?? `The translation into ${target.language} ended ${target.status}.`, retryable: false });
                 }

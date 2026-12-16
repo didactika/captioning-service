@@ -135,6 +135,15 @@ describe("the AsyncAPI contract", () => {
         await deliver("captioning.caption_file", { request: { uuid: failing }, file: { uuid: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d" } });
         await drainQueue(app);
 
+        const reviewed = "5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f";
+        const reviewedUuid = randomUUID();
+
+        services.files.set(reviewed, { uuid: reviewed, media_type: "video/mp4", renditions: [{ key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1 }] });
+        await deliver("captioning.caption_file", { request: { uuid: reviewedUuid }, file: { uuid: reviewed }, target_languages: [] });
+        await drainQueue(app);
+        await deliver("transcription.transcription_completed", { request: { uuid: (await app.get(PrismaService).captioning.findUniqueOrThrow({ where: { uuid: reviewedUuid } })).transcriptionUuid }, transcript: { language: "es", segment_count: 1, sha256: SegmentFingerprint.of(segments), part: { index: 0, count: 1 }, segments, review: [{ start_ms: 1000, end_ms: 9000, reason: "repetition" }] } });
+        await drainQueue(app);
+
         const translatingUuid = randomUUID();
 
         await app.get(PrismaService).captioning.create({ data: { uuid: translatingUuid, source: "api", owner: "x", fileUuid: file, targets: ["en"], status: "TRANSLATING", translationUuid: randomUUID(), history: [] } });

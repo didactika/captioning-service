@@ -67,6 +67,19 @@ info:
     tolerantly: a field this version does not know, at any level, is dropped. Of several
     `language_detected` for one transcription, the newest by `fired_at` counts.
 
+    **Reviews.** `transcription_completed` may list in `transcript.review` stretches of the medium
+    left out of the transcript (`repetition`), and `translation_completed` in `target.review` the
+    segments, by their index in the transcript sent, left without translation (`broken`); a message
+    without `review` has nothing to review. The captioning keeps them, the segments at their times,
+    and holds the tracks concerned instead of storing them: every track when the transcription
+    reported something, the one translation otherwise. Once every text is ready and every other
+    track ended it waits in `needs_review`, with no deadline and its read grants revoked, and
+    publishes `captioning_review_required`. Approved through the API, the held tracks are stored
+    (`caption_published`, then `captioning_completed`); rejected, it ends with
+    `captioning_failed` (`review_rejected`); sent back to the transcription, it starts again
+    with new requests (a new `transcribe_media`, then `translate_content`), and a message of the
+    former requests is ignored.
+
     **Size.** No order is larger than `EVENT_MAX_BYTES`. A `translate_content` that would be is
     not sent, and the translated tracks fail with `translation_content_too_large`; a
     `store_attachment` that would be is not sent, and its track fails with
@@ -190,6 +203,9 @@ channels:
   captioningFailed:
     address: captioning.captioning_failed
     messages: { CaptioningFailed: {$ref: '#/components/messages/CaptioningFailed'} }
+  captioningReviewRequired:
+    address: captioning.captioning_review_required
+    messages: { CaptioningReviewRequired: {$ref: '#/components/messages/CaptioningReviewRequired'} }
   captioningCanceled:
     address: captioning.captioning_canceled
     messages: { CaptioningCanceled: {$ref: '#/components/messages/CaptioningCanceled'} }
@@ -325,7 +341,7 @@ operations:
   receiveTranscriptionCompleted:
     action: receive
     channel: { $ref: '#/channels/transcriptionCompleted' }
-    summary: Keep each part; once all are here, write the original track and ask for the translations.
+    summary: 'Keep each part; once all are here, write the original track and ask for the translations. With a `review`, every track is held for a review.'
     messages: [{$ref: '#/channels/transcriptionCompleted/messages/TranscriptionCompleted'}]
   receiveTranscriptionFailed:
     action: receive
@@ -345,7 +361,7 @@ operations:
   receiveTranslationCompleted:
     action: receive
     channel: { $ref: '#/channels/translationCompleted' }
-    summary: Keep each part; once all are here, write the track of that language and store it.
+    summary: 'Keep each part; once all are here, write the track of that language and store it, or hold it for a review when it has a `review`.'
     messages: [{$ref: '#/channels/translationCompleted/messages/TranslationCompleted'}]
   receiveTranslationFailed:
     action: receive
@@ -387,6 +403,11 @@ operations:
     channel: { $ref: '#/channels/captioningFailed' }
     summary: The captioning cannot be completed.
     messages: [{$ref: '#/channels/captioningFailed/messages/CaptioningFailed'}]
+  sendCaptioningReviewRequired:
+    action: send
+    channel: { $ref: '#/channels/captioningReviewRequired' }
+    summary: 'Every text is ready and the transcription or a translation reported something to check: the tracks are held until a review approves, transcribes again or rejects the captioning.'
+    messages: [{$ref: '#/channels/captioningReviewRequired/messages/CaptioningReviewRequired'}]
   sendCaptioningCanceled:
     action: send
     channel: { $ref: '#/channels/captioningCanceled' }
@@ -923,6 +944,10 @@ components:
                   sha256: { type: string }
                   part: { $ref: '#/components/schemas/Part' }
                   segments: { type: array, items: {$ref: '#/components/schemas/Segment'} }
+                  review:
+                    type: array
+                    description: 'Stretches of the medium left out of the segments, for someone to check; the same in every part. Absent in older messages, read as empty.'
+                    items: { $ref: '#/components/schemas/ReviewRange' }
       examples:
         - name: whole
           payload:
@@ -937,6 +962,20 @@ components:
               segments:
                 - { start_ms: 1200, end_ms: 4380, text: Bienvenidos a la primera sesión del curso. }
                 - { start_ms: 4600, end_ms: 8120, text: Hoy veremos cómo se organiza el material. }
+              review: []
+        - name: withReview
+          payload:
+            uuid: 2d4f6a8c-0e1b-4d3f-9a5c-7e9b1d3f5a7c
+            fired_at: '2026-12-11T10:31:09.900Z'
+            request: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61 }
+            transcript:
+              language: es
+              segment_count: 1
+              sha256: 3c5e7a9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c
+              part: { index: 0, count: 1 }
+              segments:
+                - { start_ms: 1820100, end_ms: 1833200, text: Y con esto pasamos al siguiente apartado. }
+              review: [{start_ms: 1833400, end_ms: 1845100, reason: repetition}]
     TranscriptionFailed:
       name: transcription_failed
       title: Transcription failed (transcription service)
@@ -1021,6 +1060,10 @@ components:
                   sha256: { type: string }
                   part: { $ref: '#/components/schemas/Part' }
                   content: { type: object, required: [type, items], properties: {type: {const: segments}, items: {type: array, items: {$ref: '#/components/schemas/Segment'}}} }
+                  review:
+                    type: array
+                    description: 'Segments left without translation (their text comes back empty), by their index in the content sent, for someone to check; the same in every part. Absent in older messages, read as empty.'
+                    items: { $ref: '#/components/schemas/ReviewItem' }
       examples:
         - name: english
           payload:
@@ -1034,6 +1077,20 @@ components:
               sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e
               part: { index: 0, count: 1 }
               content: { type: segments, items: [{start_ms: 1200, end_ms: 4380, text: Welcome to the first session of the course.}, {start_ms: 8400, end_ms: 11900, text: Let us start with the reading list.}] }
+              review: []
+        - name: withReview
+          payload:
+            uuid: 6e8a0c2e-4f6b-4d8f-8b1d-3f5b7d9f1b3d
+            fired_at: '2026-12-11T10:33:39.800Z'
+            request: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
+            target:
+              language: en
+              routes: [{source: es, model: from_romance, score: 0.91}]
+              item_count: 2
+              sha256: 7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c
+              part: { index: 0, count: 1 }
+              content: { type: segments, items: [{start_ms: 1820100, end_ms: 1833200, text: And with this we move on to the next section.}, {start_ms: 1846000, end_ms: 1849200, text: ''}] }
+              review: [{index: 1, reason: broken}]
     TranslationFailed:
       name: translation_failed
       title: Translation failed (translation service)
@@ -1164,6 +1221,32 @@ components:
           payload: { uuid: 8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e, fired_at: '2026-12-14T09:00:01.000Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {stage: transcription, reason_code: transcription_timeout, message: 'Nothing moved the captioning while it was transcription_requested, waiting on transcription.queue, not even after its order was sent again.', retryable: true} }
         - name: refused
           payload: { uuid: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, fired_at: '2026-12-11T09:00:00.200Z', captioning: {uuid: 6c1d0b63-8f2e-4d69-ae1b-3f7a0c2e1d4b}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {stage: request, reason_code: request_captioning_in_progress, message: 'The file already has a captioning in progress; cancel it or wait for it to end.', retryable: true} }
+    CaptioningReviewRequired:
+      name: captioning_review_required
+      title: Captioning review required
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file, language, review]
+            properties:
+              captioning: { $ref: '#/components/schemas/CaptioningReference' }
+              file: { $ref: '#/components/schemas/FileReference' }
+              language: { type: [string, 'null'], description: The language of the speech. }
+              review: { type: array, minItems: 1, items: {$ref: '#/components/schemas/ReviewEntry'}, description: 'What to check: the transcription first, then each language, each by its start.' }
+      examples:
+        - name: reviewRequired
+          payload:
+            uuid: 8f0b2d4f-6a8c-4e0b-9d3f-5b7d9f1b3d5f
+            fired_at: '2026-12-11T10:33:40.000Z'
+            captioning: { uuid: 3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c, reference: course-2026/unit-03 }
+            file: { uuid: 8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b }
+            language: es
+            review:
+              - { stage: transcription, language: es, start_ms: 1833400, end_ms: 1845100, reason: repetition }
+              - { stage: translation, language: en, start_ms: 1846000, end_ms: 1849200, reason: broken }
     CaptioningCanceled:
       name: captioning_canceled
       title: Captioning canceled
@@ -1237,6 +1320,27 @@ components:
       type: object
       required: [start_ms, end_ms, text]
       properties: { start_ms: {type: integer, minimum: 0}, end_ms: {type: integer, minimum: 0}, text: {type: string}, language: {type: string} }
+    ReviewRange:
+      type: object
+      required: [start_ms, end_ms, reason]
+      description: 'A stretch of the medium the transcription left out of the transcript, in milliseconds from its start. `repetition`: the speech model kept writing the same words there. Any other short code is kept as it comes.'
+      properties: { start_ms: {type: integer, minimum: 0}, end_ms: {type: integer, minimum: 0}, reason: {type: string, minLength: 1, maxLength: 40, examples: [repetition]} }
+    ReviewItem:
+      type: object
+      required: [index, reason]
+      description: 'A piece the translation left without translation, by its position in the content sent: for a captioning, the index of a segment of the transcript. `broken`: every translation of it came out broken.'
+      properties: { index: {type: integer, minimum: 0}, reason: {type: string, minLength: 1, maxLength: 40, examples: [broken]} }
+    ReviewEntry:
+      type: object
+      required: [stage, language, start_ms, end_ms, reason]
+      additionalProperties: false
+      description: 'One stretch of a captioning to check, as it publishes and shows it: the stage that reported it, its language (of the speech for the transcription, the target for a translation) and its times in milliseconds, a translation at the times of the segment it names.'
+      properties:
+        stage: { type: string, enum: [transcription, translation] }
+        language: { type: [string, 'null'] }
+        start_ms: { type: integer, minimum: 0 }
+        end_ms: { type: integer, minimum: 0 }
+        reason: { type: string, examples: [repetition, broken] }
     Failure:
       type: object
       required: [reason_code, message, retryable]
@@ -1247,7 +1351,7 @@ components:
       required: [stage, reason_code, message, retryable]
       description: 'Why a captioning failed: its stage and a reason_code that is always <stage>_<cause>.'
       properties:
-        stage: { type: string, enum: [request, file_manager, transcription, translation, publication, captioning] }
-        reason_code: { type: string, pattern: '^(request|file_manager|transcription|translation|publication|captioning)_[a-z0-9_]+$' }
+        stage: { type: string, enum: [request, file_manager, transcription, translation, publication, review, captioning] }
+        reason_code: { type: string, pattern: '^(request|file_manager|transcription|translation|publication|review|captioning)_[a-z0-9_]+$' }
         message: { type: string }
         retryable: { type: boolean, description: 'Whether asking again for the captioning of the file, with a new request.uuid, may succeed.' }

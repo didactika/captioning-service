@@ -1,0 +1,77 @@
+---
+title: Revisar un subtitulado
+summary: Qué es un subtitulado en needs_review, cómo encontrar los que esperan, leer lo que indicaron la transcripción y las traducciones, y aprobarlos, transcribirlos de nuevo o rechazarlos.
+order: 45
+---
+
+El servicio de transcripción indica los tramos de un medio que dejó fuera de la transcripción, como unos segundos en los que el modelo de voz siguió escribiendo la misma palabra (`repetition`); el servicio de traducción indica los segmentos que no pudo traducir y dejó vacíos (`broken`). Ninguno de los dos hace fallar la petición por ello. Este servicio guarda lo que indican y, en lugar de guardar subtítulos que pueden estar mal, los retiene hasta que una persona decide.
+
+```bash
+export CP=https://captioning.example.org
+export AUTH="authorization: Bearer svk_review.…"
+```
+
+## Cuándo un subtitulado necesita una revisión
+
+| Lo indica | Pistas retenidas | Pistas que se guardan enseguida |
+|---|---|---|
+| La transcripción (`transcript.review`) | La pista original y todas las traducciones | Ninguna |
+| Una traducción (`target.review`) | Esa traducción | La pista original y las demás traducciones, como siempre |
+
+Cuando todos los textos están listos y todas las pistas que no están retenidas han terminado, el subtitulado pasa a `needs_review`:
+
+- no se guarda nada más, y sus pistas retenidas quedan `held`;
+- no tiene plazo (`deadline_at: null`, `waiting_on: captioning.review`): el barrido nunca lo da por perdido, ni reenvía nada, ni lo hace fallar, espere lo que espere;
+- se revocan sus permisos de lectura; una nueva transcripción pide otros;
+- se publica `captioning_review_required` con la lista que revisar;
+- el archivo lo mantiene como su subtitulado en curso: una petición nueva para el archivo responde `409 captioning_in_progress` hasta que se decida.
+
+Un subtitulado sin nada indicado sigue exactamente como antes. Los mensajes de versiones anteriores de los otros servicios, sin `review`, no tienen nada que revisar.
+
+## Encontrar los subtitulados que revisar
+
+```bash
+curl -H "$AUTH" "$CP/v1/captionings?status=needs_review&limit=50"
+```
+
+Listarlos necesita `captionings:read`, y `captionings:read_all` para ver los de todos los solicitantes. Cada subtitulado lleva `review`, primero la transcripción y después cada idioma, cada uno por su inicio:
+
+```json
+"review": [
+  { "stage": "transcription", "language": "es", "start_ms": 1833400, "end_ms": 1845100, "reason": "repetition" },
+  { "stage": "translation", "language": "en", "start_ms": 1846000, "end_ms": 1849200, "reason": "broken" }
+]
+```
+
+| Campo | Significado |
+|---|---|
+| `stage` | `transcription` o `translation` |
+| `language` | El idioma de la voz para la transcripción; el idioma de destino para una traducción |
+| `start_ms`, `end_ms` | Dónde escuchar, en milisegundos desde el inicio del medio. Una traducción nombra un segmento de la transcripción; sus tiempos son los de ese segmento |
+| `reason` | `repetition`: ahí se dejaron palabras fuera de la transcripción. `broken`: ese segmento quedó sin traducir |
+
+## Decidir
+
+Cada decisión necesita `captionings:review`, actúa sobre el subtitulado de cualquier solicitante, no lleva cuerpo y responde con el subtitulado.
+
+| Decisión | Llamada | Respuesta | Qué ocurre después |
+|---|---|---|---|
+| Los tramos no importan (música, silencio, una palabra repetida) | `POST /v1/captionings/{uuid}/approve` | `202`, `publishing` | Las pistas retenidas se guardan como cualquier otra; termina `completed` o `completed_with_failures` |
+| Hay que volver a transcribir | `POST /v1/captionings/{uuid}/retranscribe` | `202`, `waiting` | Se descartan las pistas retenidas y `review`; el mismo subtitulado, con su uuid, idiomas y prioridad, vuelve a pedir la transcripción con una petición nueva y después las traducciones |
+| El medio no merece subtitularse tal como está | `POST /v1/captionings/{uuid}/reject` | `200`, `failed` | Falla con `review_rejected` (`captioning_failed`); no se guarda nada más |
+
+```bash
+curl -X POST -H "$AUTH" $CP/v1/captionings/3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c/approve
+```
+
+Solo un subtitulado en `needs_review` admite una decisión: cualquier otro responde `409 not_in_review`. Dos decisiones enviadas a la vez se toman una sola vez; la segunda responde `409`. Una nueva transcripción puede acabar otra vez en `needs_review` si la transcripción nueva indica los mismos tramos; entonces, la salida es aprobarlo o rechazarlo. `history` guarda cada decisión, como `publishing` con `reason: review_approved`.
+
+## La clave de quien revisa
+
+Una clave para una persona o una herramienta que revisa:
+
+```bash
+node dist/main.keys.js --id review-desk --scopes captionings:read,captionings:read_all,captionings:review
+```
+
+Véase [Autenticación](page:guides/authentication).
