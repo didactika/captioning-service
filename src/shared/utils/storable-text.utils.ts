@@ -4,9 +4,14 @@ const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[
 /** The same, to replace every one. */
 const LONE_SURROGATES = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
+/** What a character that cannot be stored becomes. */
+const REPLACEMENT_CHARACTER = "�";
+
 /**
  * Text PostgreSQL can store as it is: it refuses the NUL character in text
- * and in JSON, and broken UTF-16 in JSON.
+ * and in JSON, and broken UTF-16 in JSON. JSON can carry both (`\u0000`,
+ * `\ud800`), so a body that follows its schema can still make every statement
+ * that stores it fail.
  */
 export default class StorableText {
     /**
@@ -41,10 +46,10 @@ export default class StorableText {
      * @param value - Any JSON value.
      * @returns The copy.
      */
-    public static cleaned(value: unknown): unknown {
-        if (typeof value === "string") return StorableText.is(value) ? value : value.replaceAll("\u0000", "\ufffd").replace(LONE_SURROGATES, "\ufffd");
-        if (Array.isArray(value)) return value.map((item) => StorableText.cleaned(item));
-        if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [StorableText.cleaned(key) as string, StorableText.cleaned(item)]));
+    public static cleaned<T>(value: T): T {
+        if (typeof value === "string") return (StorableText.is(value) ? value : value.replaceAll("\u0000", REPLACEMENT_CHARACTER).replace(LONE_SURROGATES, REPLACEMENT_CHARACTER)) as T;
+        if (Array.isArray(value)) return value.map((item: unknown) => StorableText.cleaned(item)) as T;
+        if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [StorableText.cleaned(key), StorableText.cleaned(item)])) as T;
 
         return value;
     }
