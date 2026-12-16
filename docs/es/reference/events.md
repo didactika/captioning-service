@@ -60,6 +60,7 @@ De los mensajes de los otros servicios, aquí solo se describen los campos que l
 | `captioning.caption_published` | Evento | Se publica | Se ha guardado o conservado una pista |
 | `captioning.captioning_completed` | Evento | Se publica | Han terminado todas las pistas |
 | `captioning.captioning_failed` | Evento | Se publica | El subtitulado no puede completarse |
+| `captioning.captioning_review_required` | Evento | Se publica | Todos los textos están listos y se indicó algo que revisar; sus pistas quedan retenidas |
 | `captioning.captioning_canceled` | Evento | Se publica | Se ha cancelado |
 | `captioning.notification_generated` | Evento | Se publica | Un trabajo agotó sus intentos, no se pudo comunicar un final a los otros servicios, o un servicio rechaza la clave de este |
 
@@ -231,6 +232,7 @@ La transcripción, o una de sus partes ordenadas. Cada parte se guarda; cuando h
 | `transcript.sha256` | Huella de toda la lista de segmentos: SHA-256 de su JSON con las claves `start_ms`, `end_ms`, `text`, `language` (solo cuando está presente), en ese orden y sin espacios |
 | `transcript.part.index`, `transcript.part.count` | Qué parte, desde 0, de cuántas |
 | `metrics.model` | Opcional: el modelo, que se guarda como `model` de la pista original |
+| `transcript.review[]` | Opcional, igual en todas las partes: `start_ms`, `end_ms`, `reason` de cada tramo que se dejó fuera de la transcripción para revisarlo. Si falta, está vacío. Si no lo está, todas las pistas del subtitulado quedan retenidas para una revisión |
 
 ```json
 { "uuid": "f56d97bc-0591-4537-9900-492e0a90eb85", "fired_at": "2026-12-11T09:02:17.520Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "transcript": { "language": "es", "segment_count": 2, "sha256": "812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb", "part": { "index": 0, "count": 1 }, "segments": [{ "start_ms": 1200, "end_ms": 4380, "text": "Bienvenidos a la primera sesión del curso." }, { "start_ms": 4600, "end_ms": 8120, "text": "Hoy veremos cómo se organiza el material." }] } }
@@ -266,6 +268,7 @@ Un idioma de destino, o una de sus partes ordenadas. Cuando han llegado todas la
 | `target.content.items[]` | Los segmentos traducidos |
 | `target.sha256`, `target.part` | Como en la transcripción |
 | `target.routes[0].model` | Se guarda como `model` de la pista |
+| `target.review[]` | Opcional, igual en todas las partes: `index` (del segmento en la transcripción enviada) y `reason` de cada fragmento que quedó sin traducir. Si falta, está vacío. Si no lo está, la pista queda retenida para una revisión, cada fragmento en los tiempos de su segmento |
 
 ```json
 { "uuid": "c1e2f6f3-dd7d-4f0f-b0aa-25172d323c81", "fired_at": "2026-12-11T09:02:31.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "target": { "language": "en", "routes": [{ "source": "es", "model": "from_romance", "score": 0.93 }], "item_count": 2, "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "part": { "index": 0, "count": 1 }, "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Welcome to the first session of the course." }, { "start_ms": 4600, "end_ms": 8120, "text": "Let us start with the reading list." }] } } }
@@ -447,6 +450,14 @@ El subtitulado no puede completarse. `failure` tiene `stage`, `reason_code` (`<e
 
 ```json
 { "uuid": "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b", "fired_at": "2026-12-11T09:00:01.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "failure": { "stage": "file_manager", "reason_code": "file_manager_no_audio", "message": "No rendition of the file has audio.", "retryable": false } }
+```
+
+### `captioning.captioning_review_required`
+
+Todos los textos están listos y la transcripción o una traducción indicaron algo que revisar: las pistas afectadas quedan retenidas y no se guarda nada más hasta que una revisión decida a través de la API. `review` lista cada tramo: `stage` (`transcription` o `translation`), `language` (de la voz, o el de destino), `start_ms`, `end_ms` y `reason` (`repetition` para la transcripción, `broken` para una traducción, en los tiempos del segmento que nombró). Si se aprueba, se guardan las pistas retenidas (`caption_published`, `captioning_completed`); si se rechaza, `captioning_failed` con `review_rejected`; si se devuelve a la transcripción, sigue un `transcribe_media` nuevo.
+
+```json
+{ "uuid": "8f0b2d4f-6a8c-4e0b-9d3f-5b7d9f1b3d5f", "fired_at": "2026-12-11T10:33:40.000Z", "captioning": { "uuid": "3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c", "reference": "course-2026/unit-03" }, "file": { "uuid": "8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b" }, "language": "es", "review": [{ "stage": "transcription", "language": "es", "start_ms": 1833400, "end_ms": 1845100, "reason": "repetition" }, { "stage": "translation", "language": "en", "start_ms": 1846000, "end_ms": 1849200, "reason": "broken" }] }
 ```
 
 ### `captioning.captioning_canceled`

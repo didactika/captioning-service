@@ -56,6 +56,7 @@ Un problema nunca lleva una traza de pila ni datos internos.
 | 405 | `method_not_allowed` | La ruta no admite ese método | No | Corrija el método |
 | 409 | `request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid` | No | Use otro uuid |
 | 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` | Sí, cuando haya terminado | Espere a que termine o cancélelo |
+| 409 | `not_in_review` | Una decisión de revisión (`approve`, `retranscribe`, `reject`) sobre un subtitulado que no está en `needs_review`, o que otra decisión movió antes | No | Lea el subtitulado; solo uno en `needs_review` admite una decisión |
 | 409 | `auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y este servicio ya guardó subtítulos automáticos del archivo | No | Envíe `"force": true` para subtitularlo de nuevo |
 | 413 | `payload_too_large` | El cuerpo supera `BODY_LIMIT_BYTES` | No | Envíe un cuerpo más pequeño |
 | 415 | `unsupported_media_type` | El cuerpo no se envía como JSON, por ejemplo `text/plain` | No | Envíe `content-type: application/json` |
@@ -108,6 +109,7 @@ El mismo objeto está en el evento `captioning_failed`. `retryable` sigue una so
 | `translation_not_found`, `translation_rejected`, `translation_unavailable` | Lo mismo, para el servicio de traducción | Igual | Revise `TRANSLATION_URL` y el servicio |
 | `translation_timeout`, `translation_order_undelivered` | Solo cuando la traducción hace fallar todas las pistas: vea los motivos de una pista | Sí | Como abajo |
 | `publication_<causa>` | El subtitulado falló al guardar sus pistas: el archivo ya no existe (`publication_file_not_found`), o todas las pistas fallaron y este es el motivo más fuerte | Depende | Vea los motivos de una pista |
+| `review_rejected` | Una persona con `captionings:review` rechazó el subtitulado mientras esperaba una revisión; sus pistas retenidas no se guardaron | No | Vuelva a pedirlo con un `request.uuid` nuevo cuando el medio esté corregido |
 | `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo de este servicio falló hasta agotar sus intentos, por ejemplo por un error de la base de datos | Sí, cuando se corrija la causa | Lea el registro del worker |
 | `captioning_timeout` | Un trabajo de este servicio no movió el subtitulado antes de su plazo (por ejemplo, el worker estuvo parado durante horas) | Sí | Revise el worker |
 

@@ -28,6 +28,9 @@ La API HTTP es la versión 1. Todas las rutas empiezan por `/v1`, salvo las ruta
 | `GET` | `/v1/captionings` | `captionings:read` | Lista los subtitulados, primero los más recientes |
 | `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Lee un subtitulado: estado, pistas, las solicitudes enviadas a los otros servicios y su historial |
 | `DELETE` | `/v1/captionings/{uuid}` | `captionings:write` | Cancela un subtitulado en curso |
+| `POST` | `/v1/captionings/{uuid}/approve` | `captionings:review` | Aprueba un subtitulado en `needs_review`: se guardan sus pistas retenidas |
+| `POST` | `/v1/captionings/{uuid}/retranscribe` | `captionings:review` | Devuelve un subtitulado en `needs_review` a la transcripción |
+| `POST` | `/v1/captionings/{uuid}/reject` | `captionings:review` | Rechaza un subtitulado en `needs_review`: falla y no se guarda nada |
 | `GET` | `/v1/openapi.json`, `/v1/openapi.yaml` | `captionings:read` | El contrato de esta API HTTP (OpenAPI 3.1) |
 | `GET` | `/v1/asyncapi.json`, `/v1/asyncapi.yaml` | `captionings:read` | El contrato de los mensajes del servicio (AsyncAPI 3.0) |
 | `GET` | `/v1/operations/queue` | `operations:read` | Trabajo en espera y en curso, por tipo de trabajo |
@@ -70,7 +73,7 @@ Un código de idioma son dos o tres letras, con una región opcional de dos a oc
 | `200` con el subtitulado | El `request.uuid` ya existía; no se crea nada nuevo |
 | `400 invalid_request` | El cuerpo no se ajusta al contrato |
 | `409 request_uuid_taken` | Otro solicitante ya ha usado el `request.uuid` |
-| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`) |
+| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`, o `needs_review`) |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep`, el archivo tiene subtítulos automáticos guardados por este servicio y `force` no es `true` |
 | `422 too_many_languages` | Más idiomas de destino que `MAX_TARGETS` |
 
@@ -83,7 +86,7 @@ Lista los subtitulados, primero los más recientes.
 | `page` | La página, desde 1, 1 por defecto; no junto con `cursor` |
 | `limit` | Tamaño de la página, de 1 a 200, 50 por defecto |
 | `cursor` | El `pagination.nextCursor` de la página anterior; no junto con `page` |
-| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `completed`, `completed_with_failures`, `failed` o `canceled`. Una cancelación que llegó antes que su subtitulado no se lista |
+| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review`, `completed`, `completed_with_failures`, `failed` o `canceled`. Una cancelación que llegó antes que su subtitulado no se lista |
 | `reference` | Exactamente esta referencia, de hasta 200 caracteres |
 | `file_uuid` | Solo los subtitulados de este archivo |
 
@@ -98,6 +101,18 @@ Lee un subtitulado. `200` con el subtitulado, o `404 not_found` cuando no existe
 Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se cancelan sus pistas abiertas, se publica `captioning_canceled` y se avisa al servicio que trabaja en él: mediante `cancel_transcription` o `cancel_translation` cuando las órdenes van por el bus, o mediante un trabajo `REMOTE_CANCELLATION` que llama a su ruta `DELETE` con `SERVICES_TRANSPORT=api`. Un subtitulado que ha terminado se queda como está.
 
 `202` con el subtitulado después de la cancelación, o `404 not_found`.
+
+### `POST /v1/captionings/{uuid}/approve`, `/retranscribe`, `/reject`
+
+Deciden sobre un subtitulado que espera una revisión (`needs_review`). Necesitan `captionings:review`, actúan sobre el subtitulado de cualquier solicitante y no llevan cuerpo.
+
+| Ruta | Respuesta | Qué ocurre |
+|---|---|---|
+| `approve` | `202` con el subtitulado, `publishing` | Se guardan sus pistas retenidas; termina `completed` o `completed_with_failures` como cualquier otro |
+| `retranscribe` | `202` con el subtitulado, `waiting` | Se descartan sus pistas y su `review`; el mismo subtitulado empieza de nuevo con un permiso de lectura nuevo y peticiones nuevas a los servicios de transcripción y de traducción |
+| `reject` | `200` con el subtitulado, `failed` | Falla con `review_rejected`; no se guarda nada más |
+
+Un subtitulado que no está en `needs_review`, también uno que ya movió una segunda decisión enviada a la vez, responde `409 not_in_review`; uno que no existe, `404 not_found`.
 
 ### El subtitulado
 
@@ -117,6 +132,7 @@ Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se canc
 | `transcription.finished_at` | date-time o `null` | Cuándo llegó la transcripción entera, según el reloj de la base de datos |
 | `translation.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de traducción |
 | `tracks` | lista | Las pistas, primero la original y después por idioma |
+| `review` | lista | Lo que la transcripción y las traducciones indicaron para revisar: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) o `translation` (`broken`, en los tiempos del segmento que nombra); vacía cuando no hubo nada |
 | `failure` | objeto o `null` | `reason_code`, `message`, `retryable`, cuando falló |
 | `history` | lista | `{status, at, reason?}` por cada estado por el que pasó |
 | `created_at` | tiempo | Cuándo se guardó |
@@ -130,6 +146,7 @@ Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se canc
 | `translating` | Hasta que han terminado todas las pistas traducidas |
 | `completed` | Al menos una pista guardada o conservada, o un medio sin voz |
 | `failed` | No se pudo completar |
+| `needs_review` | Todos los textos están listos y se indicó algo que revisar; espera una decisión |
 | `canceled` | Se canceló, a petición o porque se borró su archivo |
 
 Cada pista:
@@ -138,7 +155,7 @@ Cada pista:
 |---|---|---|
 | `language` | texto | Su idioma |
 | `kind` | `original`, `translated` | La transcripción, o una traducción |
-| `status` | `pending`, `ready`, `stored`, `kept`, `failed`, `canceled` | `kept`: un subtítulo puesto por una persona se dejó tal como estaba |
+| `status` | `pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed`, `canceled` | `kept`: un subtítulo puesto por una persona se dejó tal como estaba |
 | `key` | texto o `null` | Su clave en el gestor de archivos, una vez guardada o conservada |
 | `model` | texto o `null` | El modelo o la ruta que produjo el texto, tal como lo indicó el otro servicio |
 | `sha256` | texto o `null` | Huella de los segmentos a partir de los que se escribió la pista |

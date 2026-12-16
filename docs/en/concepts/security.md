@@ -40,6 +40,7 @@ The scopes come from the claim named by `AUTH_JWT_SCOPE_CLAIM` (`scope`), as a l
 |---|---|
 | `captionings:read` | List and read the own captionings |
 | `captionings:write` | Ask for and cancel captionings |
+| `captionings:review` | Approve, transcribe again or reject the captionings of every requester that wait for a review |
 | `captionings:read_all` | Read and cancel the captionings of every requester, also those started by orders or by new files |
 | `operations:read` | Read the queue and the metrics |
 

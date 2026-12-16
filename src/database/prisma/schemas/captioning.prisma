@@ -7,6 +7,9 @@ enum CaptioningStatus {
   TRANSLATING
   /// Every text is ready, or failed, and the stores of the tracks are awaited.
   PUBLISHING
+  /// Every text is ready and the transcription or a translation reported stretches to check: the
+  /// tracks are held, nothing is stored, and a person approves, transcribes again or rejects.
+  NEEDS_REVIEW
   /// Every track was stored or kept.
   COMPLETED
   /// At least one track was stored or kept and at least one failed.
@@ -45,6 +48,8 @@ enum TrackStatus {
   READY
   /// Sent to the file manager by the bus; its answer is awaited.
   STORING
+  /// Its text is ready and awaits the decision of a review: it is stored only once approved.
+  HELD
   STORED
   KEPT
   FAILED
@@ -56,7 +61,8 @@ enum TrackStatus {
 /// The captioning of one file: from its audio to its caption tracks stored in the file manager.
 ///
 /// A file has at most one captioning that has not ended: the partial unique index
-/// `captioning_one_active_per_file` (migration 20261216100100), which Prisma cannot declare.
+/// `captioning_one_active_per_file` (migrations 20261216100100 and 20261217120100, which adds
+/// `NEEDS_REVIEW` to it), which Prisma cannot declare.
 model Captioning {
   uuid              String             @id @db.Uuid
   reference         String?            @db.VarChar(200)
@@ -89,7 +95,7 @@ model Captioning {
   transcribedAt     DateTime?          @map("transcribed_at") @db.Timestamptz(3)
   startedAt         DateTime?          @map("started_at") @db.Timestamptz(3)
   finishedAt        DateTime?          @map("finished_at") @db.Timestamptz(3)
-  /// What the captioning waits for: none, file_manager.read_grant, file_manager.attachment, transcription.queue, transcription.media, translation.queue, file_manager.store or captioning.job. Written only by the ledger.
+  /// What the captioning waits for: none, file_manager.read_grant, file_manager.attachment, transcription.queue, transcription.media, translation.queue, file_manager.store, captioning.job or captioning.review. Written only by the ledger.
   waitingOn         String             @default("none") @map("waiting_on") @db.VarChar(40)
   /// When the captioning is given up on unless something moves it first; null once it ended. Written only by the ledger, by the clock of the database.
   deadlineAt        DateTime?          @map("deadline_at") @db.Timestamptz(3)
@@ -97,8 +103,14 @@ model Captioning {
   lastProgressAt    DateTime?          @map("last_progress_at") @db.Timestamptz(3)
   /// When the order of the current stage was sent again because its deadline passed; null until then.
   resentAt          DateTime?          @map("resent_at") @db.Timestamptz(3)
-  /// The uuids of the read grants issued for the captioning, revoked when it ends. Never their addresses.
+  /// The uuids of the read grants issued for the captioning, revoked when it ends or waits for a review. Never their addresses.
   grants            Json               @default("[]")
+  /// What the transcription and the translations reported for someone to check, flat:
+  /// `{ stage, language, start_ms, end_ms, reason }`, a translation mapped to the times of the
+  /// segments sent. Empty when nothing was reported; emptied when it is transcribed again.
+  review            Json               @default("[]")
+  /// How many times a review asked to transcribe it again; part of the name of its requests.
+  retranscriptions  Int                @default(0)
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 

@@ -8,6 +8,25 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Added
 
+- Reviews. `transcription_completed` and the result API of the transcription service may list in
+  `transcript.review` stretches left out of the transcript (`repetition`), and
+  `translation_completed` and its result API in `target.review` segments left without
+  translation (`broken`); a message without them has nothing to review. They are kept in the new
+  `review` of a captioning (`{stage, language, start_ms, end_ms, reason}`, a translation at the
+  times of the segment it names) and the tracks concerned are held (new track status `held`)
+  instead of stored: every track when the transcription reported something, the one translation
+  otherwise. Once every text is ready and every other track ended, the captioning moves to the new
+  status `needs_review` (`waiting_on: captioning.review`), publishes
+  `captioning_review_required`, has its read grants revoked and has no deadline: no sweep, resend
+  or undelivered order fails it. `POST /v1/captionings/{uuid}/approve` (`202`) stores the held
+  tracks, `/retranscribe` (`202`) starts the same captioning again with new requests to the
+  transcription and translation services, and `/reject` (`200`) fails it with `review_rejected`;
+  each needs the new scope `captionings:review`, acts on the captioning of any requester and
+  answers `409 not_in_review` outside `needs_review`. `GET /v1/captionings?status=needs_review`
+  lists them. A file keeps a captioning in `needs_review` as its captioning in progress.
+  Migrations `20261217120000_captioning_needs_review` (enum values and the columns `review` and
+  `retranscriptions`, nothing dropped) and `20261217120100_one_active_captioning_per_file_in_review`
+  (the partial unique index of one captioning in progress per file, rebuilt with `NEEDS_REVIEW`).
 - The life of a file in the file manager: `file_created`, `file_imported`, `file_failed` and
   `file_expired` are taken besides `file_available` and `file_deleted`, and the status of every
   file is mirrored in `mirror_file_manager.file`, ordered by `fired_at` (an older event changes

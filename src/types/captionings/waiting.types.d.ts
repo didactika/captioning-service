@@ -10,6 +10,7 @@
  * - `translation.queue`: its turn in the queue of the translation service.
  * - `file_manager.store`: the answer of the file manager to the stores of its tracks.
  * - `captioning.job`: a job of this service, queued or running.
+ * - `captioning.review`: the decision of a person about what the transcription or a translation reported.
  */
 export type WaitingOn =
     | "none"
@@ -20,4 +21,5 @@ export type WaitingOn =
     | "transcription.media"
     | "translation.queue"
     | "file_manager.store"
-    | "captioning.job";
+    | "captioning.job"
+    | "captioning.review";

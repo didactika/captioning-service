@@ -1,3 +1,4 @@
+import type { ReviewEntry, ReviewItem, ReviewRange } from "../captionings/review.types";
 import type { SegmentBody } from "../events/event.types";
 
 /** A part of a result as {@link InboundService} keeps it. */
@@ -6,6 +7,10 @@ export interface KeptPart {
     readonly sha256: string;
     readonly model: string | null;
     readonly segments: SegmentBody[];
+    /** What the transcription left out, for review; absent in a part kept before reviews existed. */
+    readonly reviewRanges?: ReviewRange[];
+    /** The pieces the translation left without translation, for review; absent in a part kept before reviews existed. */
+    readonly reviewItems?: ReviewItem[];
 }
 
 /** The text of the speech of a file that the other languages are translated from. */
@@ -17,6 +22,8 @@ export interface SpeechText {
     readonly captionKey: string | null;
     readonly sha256: string | null;
     readonly model: string | null;
+    /** What the transcription reported for review; empty when the text comes from a caption a person wrote. */
+    readonly review: readonly ReviewEntry[];
 }
 
 /** A fingerprint of segments fed a few at a time. */

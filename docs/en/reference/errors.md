@@ -56,6 +56,7 @@ A problem never carries a stack trace or internal data.
 | 405 | `method_not_allowed` | The route does not take that method | No | Correct the method |
 | 409 | `request_uuid_taken` | Another requester already used this `request.uuid` | No | Use another uuid |
 | 409 | `captioning_in_progress` | The file already has a captioning `waiting`, `transcribing` or `translating`; `detail` says `The file already has a captioning in progress; cancel it or wait for it to end.` | Yes, once it has ended | Wait for it to end, or cancel it |
+| 409 | `not_in_review` | A decision of a review (`approve`, `retranscribe`, `reject`) about a captioning that is not in `needs_review`, or that another decision moved first | No | Read the captioning; only one in `needs_review` takes a decision |
 | 409 | `auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and this service already stored automatic captions of the file | No | Send `"force": true` to caption it again |
 | 413 | `payload_too_large` | The body is larger than `BODY_LIMIT_BYTES` | No | Send a smaller body |
 | 415 | `unsupported_media_type` | The body is not sent as JSON, such as `text/plain` | No | Send `content-type: application/json` |
@@ -108,6 +109,7 @@ The same object is in the event `captioning_failed`. `retryable` follows one rul
 | `translation_not_found`, `translation_rejected`, `translation_unavailable` | The same, for the translation service | As above | Check `TRANSLATION_URL` and the service |
 | `translation_timeout`, `translation_order_undelivered` | Only when the translation fails every track: see the reasons of a track below | Yes | As below |
 | `publication_<cause>` | The captioning failed while storing its tracks: the file is gone (`publication_file_not_found`), or every track failed to be stored and the strongest reason is this one | Depends | See the reasons of a track |
+| `review_rejected` | A person with `captionings:review` rejected the captioning while it waited for a review; its held tracks were not stored | No | Ask again with a new `request.uuid` when the medium is fixed |
 | `captioning_retries_exhausted`, `captioning_internal_error` | A job of this service failed until it ran out of attempts, such as a database error | Yes, once the cause is fixed | Read the log of the worker |
 | `captioning_timeout` | A job of this service did not move the captioning before its deadline (for example the worker was stopped for hours) | Yes | Check the worker |
 

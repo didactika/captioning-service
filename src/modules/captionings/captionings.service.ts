@@ -16,10 +16,14 @@ import { FileMirror } from "./file-mirror";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
 import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, FileEnded, FileNoted, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 import type { Refusal } from "../../types/captionings/failure.types";
+import type { ReviewDecision } from "../../types/captionings/review.types";
 import type { PageSlice } from "../../types/http/hal.types";
 
 /** The requester of every order that arrives through the bus. */
 export const ORDER_REQUESTER: Requester = { subject: "order", source: CaptioningSource.order, seesAll: true };
+
+/** Who decides about a review: through the API, on the captioning of any requester. */
+const REVIEWER: Requester = { subject: "reviewer", source: CaptioningSource.api, seesAll: true };
 
 /** The requester of every captioning started by a new file. */
 export const FILE_REQUESTER: Requester = { subject: "file-manager", source: CaptioningSource.event, seesAll: true };
@@ -273,6 +277,27 @@ export class CaptioningsService {
         await this.ledger.cancel(uuid);
 
         return await this.get(requester, uuid);
+    }
+
+    /**
+     * Decides about a captioning that waits for a review: `approve` stores its
+     * held tracks, `retranscribe` starts it again from the transcription and
+     * `reject` fails it with `review_rejected`. A reviewer acts on the
+     * captioning of any requester, as `captionings:read_all` reads them.
+     *
+     * @param uuid - The captioning.
+     * @param decision - What to do.
+     * @returns The captioning after the decision.
+     * @throws ProblemError 404 when it does not exist, 409 `not_in_review` when it does not wait for a review.
+     */
+    public async review(uuid: string, decision: ReviewDecision): Promise<CaptioningView> {
+        await this.visible(REVIEWER, uuid);
+
+        const done = decision === "approve" ? await this.ledger.approved(uuid) : decision === "retranscribe" ? await this.ledger.retranscribed(uuid) : await this.ledger.rejected(uuid);
+
+        if (!done) throw ProblemError.conflict("not_in_review", "The captioning does not wait for a review: only one in needs_review may be approved, transcribed again or rejected.");
+
+        return await this.get(REVIEWER, uuid);
     }
 
     /**

@@ -30,7 +30,7 @@ const client = new pg.Client({ connectionString: url, ...(process.env.BENCH_JIT 
 
 await client.connect();
 
-const ACTIVE = "'WAITING','TRANSCRIPTION_REQUESTED','TRANSCRIBING','TRANSCRIBED','TRANSLATION_REQUESTED','TRANSLATING','PUBLISHING'";
+const ACTIVE = "'WAITING','TRANSCRIPTION_REQUESTED','TRANSCRIBING','TRANSCRIBED','TRANSLATION_REQUESTED','TRANSLATING','PUBLISHING','NEEDS_REVIEW'";
 const content = "WEBVTT\n\n" + "00:00:01.000 --> 00:00:04.000\nA line of a caption of a lesson, as long as most are.\n\n".repeat(80);
 
 if (seed) {

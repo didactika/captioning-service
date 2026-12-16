@@ -20,6 +20,8 @@ Los tres servicios están documentados en este portal: el servicio gestor de arc
 | 6. Pistas traducidas | Escribe cada idioma como WebVTT y lo guarda | El gestor de archivos guarda `en-auto`, `pt-auto`… | `translating`, después `publishing` cuando todos los textos están listos |
 | 7. Final | Cierra el subtitulado cuando han terminado todas las pistas | Nada | `completed`, `completed_with_failures`, `failed` |
 
+Cuando el servicio de transcripción indica tramos que dejó fuera de la transcripción, o el servicio de traducción segmentos que dejó sin traducir, las pistas afectadas quedan retenidas en lugar de guardarse en los pasos 4 y 6, y cuando todos los textos están listos el subtitulado espera en `needs_review`, sin plazo, hasta que una persona lo aprueba, lo devuelve al paso 3 o lo rechaza; véase [Revisar un subtitulado](page:guides/review-a-captioning).
+
 Además de su estado, un subtitulado dice qué espera en `waiting_on` y hasta cuándo en `deadline_at`; véase [Plazos](#plazos) más abajo.
 
 ## 1. Hay un medio disponible

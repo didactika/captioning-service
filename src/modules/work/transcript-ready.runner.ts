@@ -12,6 +12,7 @@ import { ResultParts } from "./result-parts";
 import { ServiceOutcomes } from "./service-outcomes";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
+import type { ReviewEntry } from "../../types/captionings/review.types";
 import type { SpeechText } from "../../types/work/transcript-ready.types";
 
 /** The statuses of a captioning whose transcript may be read: still with the transcription service, or transcribed. */
@@ -34,6 +35,14 @@ const TRANSCRIBED_STATUSES: readonly CaptioningStatus[] = [...TRANSCRIPTION_STAT
  * looked for before deciding that a medium without speech has nothing to
  * caption: only a medium without speech and without such a caption completes
  * with no tracks.
+ *
+ * What the transcription reported for review (`transcript.review`, the same
+ * in every part) is kept with the times it told and the language of the
+ * speech; when it is not empty, the original track is held instead of stored,
+ * and so is every translation of the text, until a review decides. A
+ * transcript whose every word was left out for review is not taken for a
+ * medium without speech: its empty original track is held, and nothing is
+ * sent to translate.
  *
  * Through the API of the translation service the `request.uuid` is written
  * before the call, derived from the captioning, as for the transcription. A
@@ -70,7 +79,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
         let text: SpeechText;
 
         if (untranscribed) {
-            text = { language: captioning.sourceLanguage!, segments: untranscribed.segments, captionKey: untranscribed.key, sha256: null, model: null };
+            text = { language: captioning.sourceLanguage!, segments: untranscribed.segments, captionKey: untranscribed.key, sha256: null, model: null, review: [] };
         } else {
             const joined = await this.parts.join(captioningUuid, "transcription");
 
@@ -92,13 +101,15 @@ export class TranscriptReadyRunner implements ProcessRunner {
             if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: MANUAL_CAPTION_LOOK_MS };
 
             if (ManualCaptionAnswers.isIn(caption, spoken)) {
-                text = { language: spoken, segments: caption.segments, captionKey: caption.key, sha256: null, model: null };
-            } else if (joined.segments.length === 0) {
+                text = { language: spoken, segments: caption.segments, captionKey: caption.key, sha256: null, model: null, review: [] };
+            } else if (joined.segments.length === 0 && (joined.first.reviewRanges ?? []).length === 0) {
                 await this.ledger.completedWithoutSpeech(captioningUuid, captioning.status);
 
                 return { id: process.id, result: "succeeded", reason: "no speech" };
             } else {
-                text = { language: spoken, segments: joined.segments, captionKey: null, sha256: joined.first.sha256, model: joined.first.model };
+                const review = (joined.first.reviewRanges ?? []).map((range): ReviewEntry => ({ stage: "transcription", language: spoken, start_ms: range.start_ms, end_ms: range.end_ms, reason: range.reason }));
+
+                text = { language: spoken, segments: joined.segments, captionKey: null, sha256: joined.first.sha256, model: joined.first.model, review };
             }
         }
 
@@ -107,7 +118,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
 
     private async send(process: ProcessQueue, captioning: Captioning, text: SpeechText): Promise<ProcessOutcome> {
         const { language } = text;
-        const targets = (captioning.targets as unknown as string[]).filter((target) => target !== language);
+        const targets = text.segments.length === 0 ? [] : (captioning.targets as unknown as string[]).filter((target) => target !== language);
         let order: Parameters<Dispatcher["record"]>[0] | null = null;
 
         if (targets.length > 0) {
@@ -138,6 +149,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
             original: text.captionKey ? null : { content: SubtitleFormats.vtt(text.segments), sha256: text.sha256, model: text.model },
             captionKey: text.captionKey,
             targets,
+            review: text.review,
             ...(text.captionKey ? { reason: "manual_caption" } : {}),
         }, async (current) => {
             if (!order) return;

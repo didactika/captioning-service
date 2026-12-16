@@ -40,6 +40,7 @@ Los ámbitos proceden del claim que indica `AUTH_JWT_SCOPE_CLAIM` (`scope`), com
 |---|---|
 | `captionings:read` | Listar y leer los subtitulados propios |
 | `captionings:write` | Pedir y cancelar subtitulados |
+| `captionings:review` | Aprobar, transcribir de nuevo o rechazar los subtitulados de todos los solicitantes que esperan una revisión |
 | `captionings:read_all` | Leer y cancelar los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos |
 | `operations:read` | Leer la cola y las métricas |
 

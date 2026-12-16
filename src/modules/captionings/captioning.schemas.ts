@@ -137,6 +137,22 @@ const RequestReferenceSchema = z.object({ uuid: z.uuid(), reference: z.string().
 
 const SegmentSchema = z.object({ start_ms: z.number().int().min(0), end_ms: z.number().int().min(0), text: z.string(), language: z.string().optional() });
 
+/**
+ * A stretch of the medium the transcription left out of the transcript, for
+ * someone to check. The reason is read as any short code, so that one the
+ * transcription service adds later is kept rather than refused.
+ */
+export const ReviewRangeSchema = z.object({ start_ms: z.number().int().min(0), end_ms: z.number().int().min(0), reason: z.string().min(1).max(40) });
+
+/** A piece the translation left without translation, by its position in the content sent, for someone to check. */
+export const ReviewItemSchema = z.object({ index: z.number().int().min(0), reason: z.string().min(1).max(40) });
+
+/** `transcript.review`: a message or an answer that does not tell it has nothing to review. */
+export const ReviewRangesSchema = z.array(ReviewRangeSchema).nullish().transform((ranges) => ranges ?? []);
+
+/** `target.review`: a message or an answer that does not tell it has nothing to review. */
+export const ReviewItemsSchema = z.array(ReviewItemSchema).nullish().transform((items) => items ?? []);
+
 /** Which part of a result a message carries: its index, from 0, among `count`. */
 const PartSchema = z.object({ index: z.number().int().min(0), count: z.number().int().min(1) }).refine((part) => part.index < part.count, { message: "index must be lower than count", path: ["index"] });
 
@@ -149,6 +165,7 @@ export const TranscriptionCompletedSchema = EnvelopeSchema.extend({
         sha256: z.string(),
         part: PartSchema,
         segments: z.array(SegmentSchema),
+        review: ReviewRangesSchema,
     }),
     metrics: z.object({ model: z.string().nullable().optional() }).optional(),
 });
@@ -181,6 +198,7 @@ export const TranslationCompletedSchema = EnvelopeSchema.extend({
         sha256: z.string(),
         part: PartSchema,
         content: z.object({ type: z.literal("segments"), items: z.array(SegmentSchema) }),
+        review: ReviewItemsSchema,
     }),
 });
 
@@ -205,7 +223,7 @@ export const CaptioningCursorSchema = z.object({ created_at: z.iso.datetime({ of
 
 /** The filters of `GET /v1/captionings`. */
 export const CaptioningListQuerySchema = PageQuerySchema.extend({
-    status: z.enum(["waiting", "transcription_requested", "transcribing", "transcribed", "translation_requested", "translating", "publishing", "completed", "completed_with_failures", "failed", "canceled"]).optional(),
+    status: z.enum(["waiting", "transcription_requested", "transcribing", "transcribed", "translation_requested", "translating", "publishing", "needs_review", "completed", "completed_with_failures", "failed", "canceled"]).optional(),
     reference: ReferenceSchema.optional(),
     file_uuid: z.uuid().optional(),
 }).strict();

@@ -132,7 +132,7 @@ export default class Failures {
     }
 
     /** Every stage, the longest names first so that `file_manager` is not read as another. */
-    private static readonly STAGES: readonly FailureStage[] = ["file_manager", "transcription", "translation", "publication", "captioning", "request"];
+    private static readonly STAGES: readonly FailureStage[] = ["file_manager", "transcription", "translation", "publication", "captioning", "request", "review"];
 
     /**
      * The stage of a service, as it is named in failures.

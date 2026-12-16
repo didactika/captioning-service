@@ -20,6 +20,8 @@ The three services are documented on this portal: the file manager service, the 
 | 6. Translated tracks | Writes each language as WebVTT and stores it | The file manager stores `en-auto`, `pt-auto`… | `translating`, then `publishing` once every text is ready |
 | 7. End | Closes the captioning when every track has ended | Nothing | `completed`, `completed_with_failures`, `failed` |
 
+When the transcription service reports stretches it left out of the transcript, or the translation service segments it left without translation, the tracks concerned are held instead of stored in steps 4 and 6, and once every text is ready the captioning waits in `needs_review`, with no deadline, until a person approves it, sends it back to step 3 or rejects it; see [Review a captioning](page:guides/review-a-captioning).
+
 Besides its status, a captioning says what it waits for in `waiting_on` and until when in `deadline_at`; see [Deadlines](#deadlines) below.
 
 ## 1. A medium is available

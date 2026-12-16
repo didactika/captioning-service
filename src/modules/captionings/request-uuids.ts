@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 
 /**
  * The `request.uuid` a captioning sends to transcription and translation,
- * derived from the captioning, the stage and the renewal of its read grant
- * (a UUID version 5). Asking twice for the same work, because a call timed out
- * after the other service had taken it or because a job ran again, sends the
- * same uuid, and the other service creates no new work: a retry never pays
- * twice for one transcription. A captioning whose grant is renewed asks for a
- * new transcription, so the renewal is part of the name.
+ * derived from the captioning, the stage, the renewal of its read grant and
+ * the times a review asked to transcribe it again (a UUID version 5). Asking
+ * twice for the same work, because a call timed out after the other service
+ * had taken it or because a job ran again, sends the same uuid, and the other
+ * service creates no new work: a retry never pays twice for one
+ * transcription. A captioning whose grant is renewed, or that a review sends
+ * back to the transcription, asks for new work, so both are part of the name.
  */
 export default class RequestUuids {
     /** The namespace of the names, a uuid of this service. */
@@ -19,11 +20,13 @@ export default class RequestUuids {
      * @param captioningUuid - The captioning.
      * @param stage - `transcription` or `translation`.
      * @param renewal - How many times its read grant was renewed.
-     * @returns The uuid, the same for the same three.
+     * @param retranscription - How many times a review asked to transcribe it again; 0 keeps the names given before reviews existed.
+     * @returns The uuid, the same for the same four.
      */
-    public static of(captioningUuid: string, stage: "transcription" | "translation", renewal: number): string {
+    public static of(captioningUuid: string, stage: "transcription" | "translation", renewal: number, retranscription = 0): string {
         const namespace = Buffer.from(RequestUuids.NAMESPACE.replace(/-/g, ""), "hex");
-        const bytes = createHash("sha1").update(namespace).update(`${captioningUuid}:${stage}:${renewal}`).digest().subarray(0, 16);
+        const name = `${captioningUuid}:${stage}:${renewal}${retranscription > 0 ? `:retranscription:${retranscription}` : ""}`;
+        const bytes = createHash("sha1").update(namespace).update(name).digest().subarray(0, 16);
 
         bytes[6] = (bytes[6]! & 0x0f) | 0x50;
         bytes[8] = (bytes[8]! & 0x3f) | 0x80;
