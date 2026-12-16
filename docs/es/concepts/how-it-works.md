@@ -166,7 +166,8 @@ Una orden `cancel_captioning` puede llegar antes que la orden `caption_file` que
 | Un idioma no se puede traducir | Solo falla su pista; las demás continúan |
 | Un resultado llega dos veces o desordenado | Cada mensaje se aplica una sola vez a través de la bandeja de entrada, y cada parte una sola vez por su índice; se llega al mismo estado en cualquier orden |
 | Llega un resultado para un subtitulado que ya ha avanzado | Se ignora |
-| Un worker muere | Sus trabajos quedan reservados hasta que caduca su reserva, cinco minutos después de la última renovación; entonces los toma otro worker |
+| Un worker muere | Sus trabajos siguen reservados hasta que caduca su *reserva* (cinco minutos con los ajustes predeterminados); entonces los toma otro worker, y la ejecución perdida cuenta como intento, así que un trabajo que tumba una y otra vez a su worker falla al llegar a `WORKER_MAX_ATTEMPTS`. Un resultado tardío del worker muerto se descarta: solo puede escribirlo el worker que tiene la reserva |
+| Un trabajo no deja de esperar | Cada espera cuenta desde la primera; tras seis horas esperando el trabajo falla y dice qué esperaba |
 | Se detiene un worker | Da diez segundos a los trabajos en curso para terminar y devuelve el resto a la cola |
 | Dos pistas terminan en el mismo instante | La fila del subtitulado se bloquea antes de cerrarlo, así que exactamente una de las dos lo cierra |
 | El bus de mensajes no está disponible | Los eventos y las órdenes esperan en la bandeja de salida; los mensajes para este servicio esperan en el broker de mensajes. No se pierde nada |

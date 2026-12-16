@@ -166,7 +166,8 @@ An order `cancel_captioning` may arrive before the order `caption_file` it cance
 | One language cannot be translated | Only its track fails; the others go on |
 | A result arrives twice, or out of order | Each message is applied once through the inbox, and each part once by its index; the same state is reached in any order |
 | A result arrives for a captioning that moved on | It is ignored |
-| A worker dies | Its jobs stay reserved until their lease expires, five minutes after the last renewal; then another worker takes them |
+| A worker dies | Its jobs stay reserved until their *lease* (the reservation, five minutes with the default settings) expires; another worker then takes them, and the lost run counts as an attempt, so a job that keeps stopping its worker fails at `WORKER_MAX_ATTEMPTS`. A late result of the dead worker is discarded: only the worker that holds the lease can write it |
+| A job keeps waiting | Every wait is counted from the first one; after six hours of waits the job fails and says what it was waiting for |
 | A worker is stopped | It gives the jobs in flight ten seconds to finish and hands the rest back to the queue |
 | Two tracks end at the same moment | The row of the captioning is locked before it is closed, so exactly one closes it |
 | The message bus is down | Events and orders wait in the outbox; messages for this service wait in the broker. Nothing is lost |

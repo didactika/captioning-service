@@ -8,6 +8,16 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
+- Worker: the result of a job is written only while its worker still holds the lease, in the
+  same statement that checks it; a worker whose lease expired, or that handed its work back on
+  shutdown, has its result and everything written with it discarded (`LeaseLostError`). Recovering
+  an expired lease counts the lost run as an attempt, so a job that keeps stopping its worker fails
+  at `WORKER_MAX_ATTEMPTS` instead of running for ever. A job that keeps waiting fails after six
+  hours of waits (or `maxWaits` waits without a time given) with what it was waiting for. Skipped jobs
+  release their dedupe key. Leases, retries and waits use the database clock. The pass no longer
+  waits for every job in flight when a claim or a write fails, counts the queue at most once a
+  minute for its log line, and stops at the end of the shutdown grace. New indexes for the claim
+  (type, status, priority, available_at, id) and for retention (status, updated_at).
 - The worker looks at the queue every second or so while work runs, not only when a process
   finishes: a long process (a medium being downloaded, a library being synchronised) no longer
   keeps other kinds of work from starting, and the periodic sweeps and the recovery of expired

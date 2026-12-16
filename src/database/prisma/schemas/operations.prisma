@@ -46,8 +46,9 @@ model ProcessQueue {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([dedupeKey])
-  @@index([type, status, availableAt, priority])
+  @@index([type, status, priority, availableAt, id])
   @@index([status, lockedAt])
+  @@index([status, updatedAt])
   @@map("process_queue")
   @@schema("operations")
 }
