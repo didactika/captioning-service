@@ -6,6 +6,7 @@ import { CaptioningLedger, WORKING_STATUSES } from "../captionings/captioning-le
 import Failures from "../captionings/failures";
 import { FileManagerClient } from "../clients/file-manager.client";
 import { ServiceError } from "../clients/service.error";
+import { EventTooLargeError } from "../events/event-too-large.error";
 import { FileManagerOrders } from "./file-manager-orders";
 import TrackNaming from "../tracks/track-naming";
 import { ServiceOutcomes } from "./service-outcomes";
@@ -25,7 +26,9 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
  * while the captioning is in progress, in the transaction that checks it. A
  * store that changed under it is tried again, through the API as by the bus;
  * a file that no longer exists fails the captioning, a caption the file
- * manager does not accept fails the track.
+ * manager does not accept fails the track. A caption whose order would be
+ * larger than `EVENT_MAX_BYTES` fails its track with
+ * `publication_caption_too_large`: sending it again gives the same size.
  */
 @Injectable()
 export class TrackPublicationRunner implements ProcessRunner {
@@ -68,9 +71,21 @@ export class TrackPublicationRunner implements ProcessRunner {
         const label = TrackNaming.label(language, this.labelTemplate);
 
         if (this.fileManagerByBus) {
-            const sent = await this.ledger.trackStoring(captioningUuid, language, async (current, storing) => {
-                await this.fileManager.storeCaption(current.uuid, current.fileUuid, { key, label, language, content: storing.content ?? "" });
-            });
+            let sent: boolean;
+
+            try {
+                sent = await this.ledger.trackStoring(captioningUuid, language, async (current, storing) => {
+                    await this.fileManager.storeCaption(current.uuid, current.fileUuid, { key, label, language, content: storing.content ?? "" });
+                });
+            } catch (error) {
+                if (!(error instanceof EventTooLargeError)) throw error;
+
+                const failure = Failures.of("publication", "caption_too_large", `The caption takes ${error.size} bytes in store_attachment, over EVENT_MAX_BYTES (${error.limit}); it cannot be sent by the bus.`, false);
+
+                await this.ledger.trackFailed(captioningUuid, language, failure);
+
+                return { id: process.id, result: "skipped", reason: failure.reason_code };
+            }
 
             return sent ? { id: process.id, result: "succeeded", reason: `${key} sent to the file manager` } : { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
         }

@@ -4,6 +4,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { CaptioningLedger, TRANSCRIPTION_STATUSES } from "../captionings/captioning-ledger";
 import Failures from "../captionings/failures";
 import { ManualCaptionAnswers } from "../captionings/manual-caption-answers";
+import { EventTooLargeError } from "../events/event-too-large.error";
 import SubtitleFormats from "../tracks/subtitle-formats";
 import { Dispatcher } from "./dispatcher";
 import { ManualCaptions } from "./manual-captions";
@@ -35,7 +36,10 @@ const TRANSCRIBED_STATUSES: readonly CaptioningStatus[] = [...TRANSCRIPTION_STAT
  * with no tracks.
  *
  * Through the API of the translation service the `request.uuid` is written
- * before the call, derived from the captioning, as for the transcription.
+ * before the call, derived from the captioning, as for the transcription. A
+ * text whose order would be larger than `EVENT_MAX_BYTES` is not sent: its
+ * translated tracks fail with `translation_content_too_large` in the same
+ * transaction, and the original track is stored all the same.
  */
 @Injectable()
 export class TranscriptReadyRunner implements ProcessRunner {
@@ -136,7 +140,15 @@ export class TranscriptReadyRunner implements ProcessRunner {
             targets,
             ...(text.captionKey ? { reason: "manual_caption" } : {}),
         }, async (current) => {
-            if (order) await this.dispatcher.record(order, current.uuid, current.priority);
+            if (!order) return;
+
+            try {
+                await this.dispatcher.record(order, current.uuid, current.priority);
+            } catch (error) {
+                if (!(error instanceof EventTooLargeError)) throw error;
+
+                await this.ledger.translationFailed(order.body.request.uuid, null, Failures.of("translation", "content_too_large", `The text to translate takes ${error.size} bytes in translate_content, over EVENT_MAX_BYTES (${error.limit}); it cannot be sent by the bus.`, false));
+            }
         });
 
         if (!moved) {
