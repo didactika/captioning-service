@@ -52,3 +52,54 @@ El repositorio no contiene un script para esta medición. Para repetirla:
 3. Para la ejecución en paralelo, configure `AUTO_CAPTION=true` y `DEFAULT_TARGET_LANGUAGES=en,fr`, y suba diez audios a la vez al gestor de archivos.
 4. Tome los tiempos de los propios subtitulados: `created_at` y `finished_at` de cada uno en `GET /v1/captionings`, o el `fired_at` de `captioning_started` y `captioning_completed` en el bus.
 5. Lea la memoria de cada contenedor del servicio de subtitulado una vez terminada la ejecución, por ejemplo con `docker stats --no-stream`.
+
+## Un lote de subtitulados, sin los modelos
+
+Medido el 16 de diciembre de 2026, para saber lo que cuesta el servicio cuando se piden miles de subtitulados a la vez, como hace un script masivo (unos 2 000 subtitulados más 1 050 de archivos cuya voz ya tiene un subtítulo escrito por una persona).
+
+| Aspecto | Configuración |
+|---|---|
+| Máquina | Una estación de trabajo; PostgreSQL 17, RabbitMQ 4, los tres procesos del servicio (`worker`, `publisher`, `subscriber`) y los sustitutos, todos en los mismos cuatro núcleos |
+| Sustitutos | `tools/bench-flow.mjs` responde a cada orden del bus como lo harían el gestor de archivos, el servicio de transcripción y el de traducción, al momento, con 20 ms entre los eventos de una respuesta |
+| Trabajo | Cada subtitulado con tres idiomas de destino; los que tienen un subtítulo escrito por una persona lo traducen en lugar de transcribir |
+| Base de datos | Un commit cuesta 12 ms en esta máquina (medido), mucho más que en una base de datos gestionada, así que las cifras muestran en qué se gastan los commits |
+
+| Ejecución | Antes | Después |
+|---|---|---|
+| 450 subtitulados (150 con subtítulo escrito por una persona) | 174 s (y, sin la corrección del grupo de conexiones, ningún avance: ver abajo) | 110 s |
+| Commits por subtitulado | 209 | 84 |
+| Reconexiones al broker (errores de heartbeat) | 136 | 0 |
+| Mensajes recibidos dos veces | 4 300 | 0 |
+| 3 050 subtitulados (1 050 con subtítulo escrito por una persona) | No se vaciaba: 121 terminados en cinco minutos | 809 s, todos completados, 11 150 pistas guardadas |
+| Memoria residente máxima, 3 050 subtitulados | | `subscriber` 396 MiB, `worker` 348 MiB, `publisher` 283 MiB |
+| CPU, 3 050 subtitulados | | `subscriber` 237 s, `worker` 202 s, `publisher` 25 s |
+| Tiempo medio hasta completar, por prioridad (3 050) | | `high` 96 s, `normal` 448 s, `low` 752 s |
+
+### Qué encontró la medición y qué cambió
+
+- **El suscriptor se bloqueaba ante una ráfaga de órdenes.** El manejador de la orden comprobaba si la orden ya se conocía con el cliente compartido dentro de su propia transacción: cada orden ocupaba una conexión y esperaba una segunda. Con 16 órdenes a la vez (`ORDER_PREFETCH`) y 10 conexiones, todas esperaban hasta que sus transacciones caducaban a los 300 s. Las lecturas dentro de una transacción pasan ahora por ella; `tests/integration/connection-pool.spec.ts` envía 12 órdenes a la vez a un grupo de 2.
+- **El grupo de conexiones ignoraba su configuración.** `DB_CONNECTION_LIMIT` y `DB_POOL_TIMEOUT` estaban documentadas y nunca llegaban al grupo, que mantenía 10 conexiones y esperaba una sin límite. Ahora se aplican.
+- **Cada mensaje que nadie escuchaba reconectaba al publicador.** La biblioteca de mensajería responde a cualquier publicación fallida cerrando su conexión, y el broker devuelve un mensaje cuya clave de enrutamiento no tiene cola. El publicador solo se reconecta ahora cuando su conexión está caída (`SteadyEventPublisher`).
+- **Dos commits por mensaje en el outbox.** El conector reclamaba cada mensaje con su propia sentencia y escribía cada publicación confirmada con otra. Ahora un lote se reclama con una sentencia y las publicaciones confirmadas juntas se escriben juntas (`BatchedOutbox`).
+- **Un commit por evento de métricas.** Los eventos de métricas del bus se escriben en lotes de hasta 500, como mucho un segundo después (`BatchedMetricsSink`).
+- **Una reclamación por tipo de trabajo.** El worker reclamaba cada uno de sus nueve tipos de trabajo con su propia sentencia cada vez que terminaba un trabajo; ahora los reclama en una sentencia y escribe juntos, en otra, los trabajos que terminaron.
+- **Los subtitulados que esperan un subtítulo escrito por una persona miraban cada dos segundos.** Mil de ellos llenaban el carril de los inicios. Ahora la respuesta del gestor de archivos despierta el trabajo, que solo vuelve a mirar cada 15 segundos.
+
+El tiempo de un subtitulado en esta ejecución es el de la cola en que espera, no el de su propio trabajo: se respetan las prioridades (`high` primero) y todos los subtitulados avanzaron; la espera más larga sin que terminara ninguno, 61 s, fue al principio, antes de que los primeros llegaran a sus pistas.
+
+### Las sentencias de la base de datos
+
+`tools/bench-database.mjs` siembra 2 000 o 20 000 subtitulados con sus pistas, historial y permisos, 146 000 trabajos, 120 000 mensajes en el outbox, 160 000 en el inbox y 400 000 eventos de métricas, y cronometra cada sentencia caliente con `EXPLAIN (ANALYZE, BUFFERS)`. Con 20 000 subtitulados, todas las lecturas de la API, el barrido, las reclamaciones y el espejo tardan menos de 2 ms por un índice. La retención lee tablas enteras (cola de procesos 16 ms, outbox 21 ms, inbox 25 ms, métricas 47 ms, subtitulados 234 ms por un lote de 5 000 con sus pistas), una vez por hora; un índice para cada una costaría una escritura en cada mensaje para ahorrar eso, así que no se añadió ninguno.
+
+### Configuración recomendada
+
+- `DB_CONNECTION_LIMIT`: 10 basta para el `subscriber` y el `publisher`; dé 20 al `worker` cuando `WORKER_CONCURRENCY` siga en 8.
+- Memoria: con un lote, el `subscriber` y el `publisher` llegaron a 300-400 MiB en esta máquina, por encima del límite de 256 MiB de la base de Kubernetes; deles 512 MiB.
+- `WORKER_PLAN_CONCURRENCY` 8 en lugar de 2 acortó la ejecución de 450 solo un 8 %: la limitan las colas de los otros servicios y los commits, así que el valor predeterminado se mantiene.
+
+### Cómo repetirlo
+
+1. `npm run build`, y una base de datos PostgreSQL y un RabbitMQ propios, nunca los de un despliegue.
+2. `DATABASE_URL=<base de datos> npx prisma migrate deploy`.
+3. `BENCH_DATABASE_URL=<base de datos> BENCH_RABBITMQ_URL=<broker> BENCH_CAPTIONINGS=2000 BENCH_MANUAL=1050 node tools/bench-flow.mjs`. La base de datos se vacía, así que su nombre debe contener `bench`. `BENCH_LATENCY_MS` retrasa cada respuesta de los sustitutos, `BENCH_STAGGER_MS` separa los eventos de una respuesta y, con `pg_stat_statements` instalado, también se imprimen las sentencias más usadas.
+4. `BENCH_DATABASE_URL=<base de datos> BENCH_CAPTIONINGS=20000 node tools/bench-database.mjs` para las sentencias.

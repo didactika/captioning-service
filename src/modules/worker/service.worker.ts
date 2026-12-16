@@ -139,8 +139,7 @@ export class ServiceWorker extends RoutedWorker {
      * @param update - What to write.
      */
     protected override async saveResult(process: ProcessQueue, update: ProcessUpdate): Promise<void> {
-        const ended = update.status !== ProcessStatus.PENDING && update.status !== ProcessStatus.RETRYING;
-        const written = ended && update.details ? { ...update, details: GrantVault.scrubbed(update.details) } : ended ? { ...update, details: GrantVault.scrubbed(process.details as unknown as NonNullable<ProcessUpdate["details"]>) } : update;
+        const written = ServiceWorker.scrubbed(process, update);
 
         if (update.status !== ProcessStatus.FAILED) {
             await super.saveResult(process, written);
@@ -178,6 +177,34 @@ export class ServiceWorker extends RoutedWorker {
                 },
             });
         });
+    }
+
+    /**
+     * A job that did not fail is written with the others that ended with it,
+     * without the address of a read grant once it ended; a failed job is
+     * written on its own, in the transaction that fails what it belongs to.
+     *
+     * @param process - The job.
+     * @param update - What its run decided.
+     * @returns The update to write with the others, or null for a failed job.
+     */
+    protected override writtenWithOthers(process: ProcessQueue, update: ProcessUpdate): ProcessUpdate | null {
+        return update.status === ProcessStatus.FAILED ? null : ServiceWorker.scrubbed(process, update);
+    }
+
+    /**
+     * The update of a job that ended, without the address of a read grant it carried.
+     *
+     * @param process - The job.
+     * @param update - What its run decided.
+     * @returns The update to write.
+     */
+    private static scrubbed(process: ProcessQueue, update: ProcessUpdate): ProcessUpdate {
+        const ended = update.status !== ProcessStatus.PENDING && update.status !== ProcessStatus.RETRYING;
+
+        if (!ended) return update;
+
+        return { ...update, details: GrantVault.scrubbed(update.details ?? process.details as unknown as NonNullable<ProcessUpdate["details"]>) };
     }
 
     /**

@@ -342,7 +342,8 @@ export class CaptioningLedger {
     }
 
     /**
-     * The file manager answered about the caption a person wrote: the job that waits for it goes on.
+     * The file manager answered about the caption a person wrote: the job that
+     * waits for it goes on, now rather than at its next look.
      *
      * @param uuid - The captioning.
      * @returns Whether the captioning was waiting for it.
@@ -354,6 +355,8 @@ export class CaptioningLedger {
             if (!captioning?.manualCaptionAskedAt) return false;
 
             await this.touch(uuid, captioning.status === CaptioningStatus.WAITING || captioning.status === CaptioningStatus.TRANSCRIBED ? "captioning.job" : undefined);
+            await this.queue.wake(ProcessType.CAPTIONING_START, { captioningUuid: uuid });
+            await this.queue.wake(ProcessType.TRANSCRIPT_READY, { captioningUuid: uuid });
 
             return true;
         });

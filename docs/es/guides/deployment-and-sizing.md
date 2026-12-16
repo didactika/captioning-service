@@ -57,7 +57,7 @@ Un trabajo de inicio es corto: con el gestor de archivos en el bus, escribe una 
 
 ### La base de datos
 
-Cada proceso abre hasta `DB_CONNECTION_LIMIT` conexiones (10) cuando la dirección se construye a partir de las variables `DB_*`; con `DATABASE_URL`, fije `connection_limit` en la dirección. Con los valores predeterminados, un worker puede ejecutar hasta 39 trabajos a la vez (2 inicios, 8 de cada una de las dos consultas periódicas, de las publicaciones y de las cancelaciones remotas, 2 de cada uno de los dos trabajos de resultado y 1 de retención), y cada uno de ellos usa la base de datos. Suba el límite de conexiones del `worker` cuando suba `WORKER_CONCURRENCY`, y compruebe que el servidor acepta las conexiones de todos los procesos juntos.
+Cada proceso abre hasta `DB_CONNECTION_LIMIT` conexiones (10), o si no el `connection_limit` de `DATABASE_URL`, y una consulta espera hasta `DB_POOL_TIMEOUT` segundos (20) a que una quede libre antes de fallar. Una transacción nunca necesita una segunda conexión, así que un grupo menor que el trabajo simultáneo hace esperar al trabajo, nunca lo bloquea. Con los valores predeterminados, un worker puede ejecutar hasta 39 trabajos a la vez (2 inicios, 8 de cada una de las dos consultas periódicas, de las publicaciones y de las cancelaciones remotas, 2 de cada uno de los dos trabajos de resultado y 1 de retención), y cada uno de ellos usa la base de datos. Suba el límite de conexiones del `worker` cuando suba `WORKER_CONCURRENCY`, y compruebe que el servidor acepta las conexiones de todos los procesos juntos.
 
 ### Permisos y consulta periódica
 

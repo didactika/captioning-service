@@ -1,8 +1,10 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import path from "node:path";
-import type { PrismaEventStores } from "@resilientmq/prisma-connector";
 import { PrismaService } from "../../database/prisma.service";
+import { BatchedMetricsSink } from "./batched-metrics-sink";
+import { BatchedOutbox } from "./batched-outbox";
+import type { ServiceEventStores } from "../../types/events/event-stores.types";
 
 /**
  * Loads the connector, which ships as ES modules only.
@@ -44,7 +46,7 @@ function loadConnector(): typeof import("@resilientmq/prisma-connector") {
 export class EventStores {
     private readonly logger = new Logger(EventStores.name);
 
-    private stores: Promise<PrismaEventStores> | null = null;
+    private stores: Promise<ServiceEventStores> | null = null;
 
     public constructor(
         private readonly config: ConfigService,
@@ -57,7 +59,7 @@ export class EventStores {
      * @returns The inbox store and, when metrics are on, the sink it writes
      *          through.
      */
-    public load(): Promise<PrismaEventStores> {
+    public load(): Promise<ServiceEventStores> {
         this.stores ??= this.build();
 
         return this.stores;
@@ -87,19 +89,26 @@ export class EventStores {
     }
 
     /**
-     * Resolves the connector's delegates against the shared Prisma client.
+     * Resolves the connector's delegates against the shared Prisma client,
+     * with the outbox claimed and completed in batches (`BatchedOutbox`) and
+     * the metric events written in batches (`BatchedMetricsSink`).
      *
      * @returns The stores, ready to hand to a consumer or a publisher.
      */
-    private async build(): Promise<PrismaEventStores> {
+    private async build(): Promise<ServiceEventStores> {
         const { PrismaEventStoreFactory } = loadConnector();
         const publisher = process.env.RUNTIME_NAME === "publisher" || process.env.RUNTIME_NAME === "subscriber";
         const enabled = publisher && this.config.get<boolean>("RESILIENTMQ_METRICS_ENABLED") === true;
 
-        return new PrismaEventStoreFactory({
-            client: this.prisma,
-            namespace: this.config.getOrThrow<string>("EVENT_NAMESPACE"),
-            metrics: enabled ? { bufferCapacity: 10_000, batchSize: 200 } : false,
-        }).createEventStores();
+        const namespace = this.config.getOrThrow<string>("EVENT_NAMESPACE");
+        const { consumer, publisher: outbox } = new PrismaEventStoreFactory({ client: this.prisma, namespace, metrics: false }).createEventStores();
+        const metricsSink = enabled ? new BatchedMetricsSink(this.prisma, namespace) : undefined;
+        const sink = metricsSink ? { metricsSink } : {};
+
+        return {
+            ...sink,
+            consumerOptions: { store: consumer, ...sink },
+            publisherOptions: { store: BatchedOutbox.over(outbox, this.prisma, namespace), ...sink },
+        };
     }
 }

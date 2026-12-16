@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { CaptioningSource, CaptioningStatus, type Captioning, type Prisma, type Track } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
-import { runTransaction } from "../../database/transaction-context";
+import { activeClient, runTransaction } from "../../database/transaction-context";
 import { ProblemError } from "../../shared/http/problem.error";
 import CursorUtils from "../../shared/utils/cursor.utils";
 import CaptionChoice from "../tracks/caption-choice";
@@ -68,6 +68,12 @@ export class CaptioningsService {
     /**
      * Asks for the captioning of a file through the API.
      *
+     * The same request sent several times at once is answered by the
+     * captioning the first one created: when the file is found busy, the
+     * `request.uuid` is looked for again, since the captioning that keeps
+     * the file busy may be the one this request asked for, committed by
+     * another of its copies after it was first looked for.
+     *
      * @param requester - Who asks.
      * @param body - The request.
      * @returns The captioning and whether it is new.
@@ -91,7 +97,9 @@ export class CaptioningsService {
                 if (known) return known;
 
                 const refusal = await this.policy.refusal(data.fileUuid, targets.length, body.force);
+                const meanwhile = refusal?.code === "captioning_in_progress" ? await this.known(requester, data.uuid) : undefined;
 
+                if (meanwhile) return meanwhile;
                 if (refusal) throw CaptioningsService.problemOf(refusal);
 
                 return { captioning: await this.ledger.opened(requester, data, null), created: true };
@@ -241,7 +249,7 @@ export class CaptioningsService {
     }
 
     private async endAll(fileUuid: string, end: (uuid: string) => Promise<boolean>): Promise<number> {
-        const active = await this.prisma.captioning.findMany({ where: { fileUuid, status: { in: [...ACTIVE_STATUSES] } }, select: { uuid: true } });
+        const active = await activeClient(this.prisma).captioning.findMany({ where: { fileUuid, status: { in: [...ACTIVE_STATUSES] } }, select: { uuid: true } });
         let ended = 0;
 
         for (const one of active) if (await end(one.uuid)) ended += 1;
@@ -276,7 +284,7 @@ export class CaptioningsService {
      */
     public async cancelOrder(uuid: string): Promise<void> {
         await runTransaction(async () => {
-            if (await this.prisma.captioningTombstone.findUnique({ where: { uuid } })) return;
+            if (await activeClient(this.prisma).captioningTombstone.findUnique({ where: { uuid } })) return;
             if (!await this.ledger.canceledBeforeArrival(uuid, ORDER_REQUESTER)) await this.ledger.cancel(uuid);
         });
     }
@@ -370,7 +378,7 @@ export class CaptioningsService {
      * @throws ProblemError 409 when, through the API, the captioning belongs to another requester (whatever its scopes) or was removed.
      */
     private async known(requester: Requester, uuid: string): Promise<Submission | null | undefined> {
-        const existing = await this.prisma.captioning.findUnique({ where: { uuid } });
+        const existing = await activeClient(this.prisma).captioning.findUnique({ where: { uuid } });
 
         if (existing) {
             if (requester.source === CaptioningSource.api && existing.owner !== requester.subject) throw ProblemError.conflict("request_uuid_taken", "Another requester already used this request.uuid.");
@@ -378,7 +386,7 @@ export class CaptioningsService {
             return { captioning: existing, created: false };
         }
 
-        if (!await this.prisma.captioningTombstone.findUnique({ where: { uuid } })) return undefined;
+        if (!await activeClient(this.prisma).captioningTombstone.findUnique({ where: { uuid } })) return undefined;
 
         if (requester.source === CaptioningSource.api) throw ProblemError.conflict("request_uuid_taken", "This request.uuid was used by a captioning that ended and was removed.");
 
@@ -388,7 +396,7 @@ export class CaptioningsService {
     }
 
     private async visible(requester: Requester, uuid: string): Promise<Captioning> {
-        const captioning = await this.prisma.captioning.findUnique({ where: { uuid } });
+        const captioning = await activeClient(this.prisma).captioning.findUnique({ where: { uuid } });
 
         if (!captioning || (!requester.seesAll && captioning.owner !== requester.subject)) throw ProblemError.notFound("Captioning");
 
@@ -396,6 +404,6 @@ export class CaptioningsService {
     }
 
     private async tracksOf(uuid: string): Promise<Track[]> {
-        return await this.prisma.track.findMany({ where: { captioningUuid: uuid }, orderBy: [{ kind: "asc" }, { language: "asc" }] });
+        return await activeClient(this.prisma).track.findMany({ where: { captioningUuid: uuid }, orderBy: [{ kind: "asc" }, { language: "asc" }] });
     }
 }

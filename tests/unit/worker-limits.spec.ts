@@ -42,8 +42,8 @@ async function onePass(process: ProcessQueue, answer: (process: ProcessQueue) =>
     const pending = [process];
     const written: ProcessUpdate[] = [];
     const queue = {
-        claim: async (): Promise<ProcessQueue[]> => await Promise.resolve(pending.splice(0)),
-        saveResults: async (updates: readonly ProcessUpdate[]): Promise<void> => { written.push(...updates); await Promise.resolve(); },
+        claimEach: async (): Promise<ProcessQueue[]> => await Promise.resolve(pending.splice(0)),
+        saveMany: async (updates: readonly ProcessUpdate[]): Promise<Set<number>> => { written.push(...updates); return await Promise.resolve(new Set(updates.map((update) => update.id))); },
         countByType: async (): Promise<number> => await Promise.resolve(0),
         extendLease: async (): Promise<number> => await Promise.resolve(0),
         release: async (): Promise<number> => await Promise.resolve(0),
@@ -102,8 +102,8 @@ describe("the runtime of a process", () => {
         const pending = [claimed(0)];
         const written: ProcessUpdate[] = [];
         const queue = {
-            claim: async (): Promise<ProcessQueue[]> => await Promise.resolve(pending.splice(0)),
-            saveResults: async (updates: readonly ProcessUpdate[]): Promise<void> => { written.push(...updates); await Promise.resolve(); },
+            claimEach: async (): Promise<ProcessQueue[]> => await Promise.resolve(pending.splice(0)),
+            saveMany: async (updates: readonly ProcessUpdate[]): Promise<Set<number>> => { written.push(...updates); return await Promise.resolve(new Set(updates.map((update) => update.id))); },
             countByType: async (): Promise<number> => await Promise.resolve(0),
             extendLease: async (): Promise<number> => await Promise.resolve(0),
             release: async (): Promise<number> => await Promise.resolve(0),

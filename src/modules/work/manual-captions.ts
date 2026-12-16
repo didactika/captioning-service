@@ -9,6 +9,16 @@ import { FileManagerOrders } from "./file-manager-orders";
 import type { ManualCaptionAnswer } from "../../types/captionings/manual-caption.types";
 
 /**
+ * How long a job that waits for the answer of the file manager about the
+ * caption a person wrote waits before it looks again, in milliseconds. The
+ * answer wakes the job when it arrives; this only covers an answer that
+ * arrived while the job was looking. It looked every two seconds before, and
+ * a thousand captionings waiting at once then filled the lane of the starts
+ * with looks that found nothing.
+ */
+export const MANUAL_CAPTION_LOOK_MS = 15_000;
+
+/**
  * Finds the caption a person wrote in the language of the speech of a file,
  * so that the captioning translates from it instead of from a transcription
  * and writes no automatic track in that language

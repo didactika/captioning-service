@@ -16,6 +16,26 @@ import { createTestApplication, resetDatabase } from "../support/test-applicatio
 const BROKER = process.env.TEST_RABBITMQ_URL ?? "amqp://guest:guest@127.0.0.1:58772";
 const FILE = "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e";
 
+/**
+ * Waits until a condition holds, for at most thirty seconds. The subscriber
+ * writes the captioning in the transaction of its handler and marks the line of
+ * the message in the inbox as done only after the handler returned, in a
+ * statement of its own; under load the second can come well after the first,
+ * so the test waits for both instead of reading the inbox the moment the
+ * captioning appears.
+ *
+ * @param check - The condition.
+ */
+async function until(check: () => Promise<boolean>): Promise<void> {
+    for (const deadline = Date.now() + 30_000; Date.now() < deadline;) {
+        if (await check()) return;
+
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    throw new Error("The condition was not met in time");
+}
+
 describe("the replay of the dead-letter queue", () => {
     let app: NestFastifyApplication;
     let subscriber: OrderSubscriberService;
@@ -70,11 +90,11 @@ describe("the replay of the dead-letter queue", () => {
         channel.sendToQueue(`${queue}.dead`, Buffer.from(JSON.stringify(payload)), { messageId, type: "captioning.caption_file", contentType: "application/json", headers: deaths });
         channel.sendToQueue(`${queue}.dead`, Buffer.from(JSON.stringify({ ...payload, uuid: other })), { messageId: other, type: "file-manager.file_deleted", contentType: "application/json", headers: deaths });
 
-        for (let wait = 0; wait < 50 && (await channel.checkQueue(`${queue}.dead`)).messageCount < 2; wait++) await new Promise((resolve) => setTimeout(resolve, 100));
+        await until(async () => (await channel.checkQueue(`${queue}.dead`)).messageCount === 2);
 
         const report = await new DeadLetterReplay(config, prisma).replay({ limit: 10, type: "captioning.caption_file" });
 
-        for (let wait = 0; wait < 50 && await prisma.captioning.count({ where: { uuid: order } }) === 0; wait++) await new Promise((resolve) => setTimeout(resolve, 100));
+        await until(async () => await prisma.captioning.count({ where: { uuid: order } }) === 1 && await prisma.resilientMqInboxEvent.count({ where: { messageId, status: "DONE" } }) === 1);
 
         expect(report).toEqual({ replayed: 1, left: 1 });
         expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: order } })).toMatchObject({ status: "WAITING", fileUuid: FILE });

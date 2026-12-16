@@ -36,9 +36,9 @@ Cada proceso fija `RUNTIME_NAME` por sí mismo al arrancar, en `api`, `worker`, 
 | `DB_NAME` | `captioning` | Todos, `migrate` | Texto | Nombre de la base de datos; solo se usa cuando `DATABASE_URL` no está configurada |
 | `DB_USERNAME` | `postgres` | Todos, `migrate` | Texto | Usuario; solo se usa cuando `DATABASE_URL` no está configurada |
 | `DB_PASSWORD` | `postgres` | Todos, `migrate` | Texto | Contraseña; solo se usa cuando `DATABASE_URL` no está configurada. Cámbiela siempre |
-| `DB_CONNECTION_LIMIT` | `10` | Todos, `migrate` | Número entero | Conexiones que puede abrir cada proceso; solo se usa cuando `DATABASE_URL` no está configurada. Súbala para un `worker` con un `WORKER_CONCURRENCY` alto; con `DATABASE_URL`, escriba en su lugar `connection_limit` en la dirección |
-| `DB_POOL_TIMEOUT` | `20` | Todos, `migrate` | Segundos | Cuánto espera una consulta a que haya una conexión libre; solo se usa cuando `DATABASE_URL` no está configurada |
 | `DB_PGBOUNCER` | Sin configurar | Todos, `migrate` | `true` | Configúrela cuando `DB_HOST` sea un PgBouncer en modo transacción. Solo se usa cuando `DATABASE_URL` no está configurada |
+| `DB_CONNECTION_LIMIT` | `10` | Todos, `migrate` | Número entero, al menos 1 | El número máximo de conexiones del grupo de cada proceso. Se toma de esta variable, si no de `connection_limit` en `DATABASE_URL` y, si no, es 10. Súbalo para un `worker` con un `WORKER_CONCURRENCY` alto. También se escribe en la dirección compuesta, que usa la migración |
+| `DB_POOL_TIMEOUT` | `20` | Todos, `migrate` | Segundos, al menos 0 | Cuánto espera una consulta a una conexión libre del grupo; `0` espera sin límite. Se toma de esta variable, si no de `pool_timeout` en `DATABASE_URL` y, si no, es 20. También se escribe en la dirección compuesta |
 | `DB_TRANSACTION_MAX_WAIT_MS` | `30000` | Todos | Número entero, al menos 1 | Espera máxima para iniciar una transacción de base de datos |
 | `DB_TRANSACTION_TIMEOUT_MS` | `300000` | Todos | Número entero, al menos 1 | Duración máxima de una transacción de base de datos |
 
