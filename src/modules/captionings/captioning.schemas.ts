@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PageQuerySchema } from "../../types/api/api.schemas";
+import { PageQuerySchema } from "../../shared/http/page-query.schema";
 
 /** A language code as the catalogues write it: ISO 639-1 or 639-3, with an optional region. */
 export const LanguageCodeSchema = z.string().trim().toLowerCase().regex(/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/, "must be a language code such as es or pt-br");

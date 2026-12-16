@@ -3,7 +3,7 @@ import { Prisma, ProcessStatus, type ProcessQueue, type ProcessType } from "@pri
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { LeaseLostError } from "./lease-lost.error";
-import { ProcessQueueService } from "./process-queue.service";
+import type { ProcessQueueService } from "./process-queue.service";
 import RetryBackoffUtils from "../../shared/utils/retry-backoff.utils";
 import type {
     FinishedProcess,

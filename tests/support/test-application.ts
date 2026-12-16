@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { PrismaService } from "../../src/database/prisma.service";
 import ServiceKeyFormat from "../../src/modules/auth/service-key.format";
-import { SCOPES } from "../../src/types/auth/identity.types";
+import { SCOPES } from "../../src/modules/auth/scopes";
 import type { KeySpec, TestKey } from "./types/test-application.types";
 
 /**

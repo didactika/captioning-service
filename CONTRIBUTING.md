@@ -14,6 +14,10 @@ extension module, not in the core.
 
 - One folder per feature under `src/modules`, one class per file named after the class.
   No layers (`domain/`, `infrastructure/`…).
+- Every `interface` and `type` lives in a declaration file `src/types/<feature>/<name>.types.d.ts`
+  (tests: `tests/support/types/<name>.types.d.ts`), imported with `import type`. Runtime values
+  such as Zod schemas and constants stay in their module; `npm run typecheck` checks the
+  declaration files too.
 - TSDoc on every class and every public member, in English. No other comments, except a
   short reason above raw SQL.
 - Every input from outside is validated with Zod; every error leaves as
