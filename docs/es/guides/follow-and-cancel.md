@@ -132,7 +132,7 @@ Para leer una lista que sigue creciendo sin saltarse ni repetir subtitulados, l�
 curl -H "$AUTH" -X DELETE $CP/v1/captionings/5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
 ```
 
-Necesita `captionings:write`, y el subtitulado debe ser suyo, o necesita `captionings:read_all`. La respuesta es `202 Accepted` con el subtitulado después de la cancelación:
+Necesita `captionings:write`, y el subtitulado debe ser suyo, tenga los ámbitos que tenga: `captionings:read_all` permite leer los subtitulados de otros, no cancelarlos (`404`). Un subtitulado iniciado por una orden o por un archivo nuevo se cancela con la orden `cancel_captioning`. La respuesta es `202 Accepted` con el subtitulado después de la cancelación:
 
 ```json
 {

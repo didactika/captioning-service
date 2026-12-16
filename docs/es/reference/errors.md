@@ -49,10 +49,10 @@ Un problema nunca lleva una traza de pila ni datos internos.
 
 | Estado | `code` | Significado | Reintentar | Qué hacer |
 |---|---|---|---|---|
-| 400 | `invalid_request` | Un cuerpo, una ruta o una consulta no se ajusta al contrato, contiene un campo que no figura en él, un cursor no lo escribió el servicio, `page` o `limit` no está escrito con cifras decimales, un texto contiene el carácter NUL, o `file.uuid` es el uuid nulo. `detail` indica el primer problema, como `file.uuid: Invalid UUID` | No | Corrija la llamada |
+| 400 | `invalid_request` | Un cuerpo, una ruta o una consulta no se ajusta al contrato, contiene un campo que no figura en él, un cursor no lo escribió el servicio, `page` o `limit` no está escrito con cifras decimales, un texto contiene un carácter NUL o UTF-16 roto, o `file.uuid` es el uuid nulo. `detail` indica el primer problema, como `file.uuid: Invalid UUID` | No | Corrija la llamada |
 | 401 | `unauthorized` | No hay credencial, o la clave o el token no es válido, se ha revocado o ha caducado. Una petición con cuerpo recibe esta respuesta antes de que se lea su cuerpo | No | Use una credencial válida |
 | 403 | `insufficient_scope` | A la credencial le falta el ámbito de la ruta; `detail` lo indica, como `This operation needs the scope captionings:write.` | No | Use una credencial con ese ámbito |
-| 404 | `not_found` | El subtitulado no existe o pertenece a otro solicitante; o la ruta no existe | No | Compruebe el `uuid`, o use una clave con `captionings:read_all` |
+| 404 | `not_found` | El subtitulado no existe o pertenece a otro solicitante (para cancelar, tenga los ámbitos que tenga); o la ruta no existe | No | Compruebe el `uuid`, o use una clave con `captionings:read_all` |
 | 405 | `method_not_allowed` | La ruta no admite ese método | No | Corrija el método |
 | 409 | `request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid` | No | Use otro uuid |
 | 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` | Sí, cuando haya terminado | Espere a que termine o cancélelo |

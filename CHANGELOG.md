@@ -72,6 +72,27 @@ Every change that matters to whoever deploys or calls the service. The format fo
   in the language of the speech.
 - AsyncAPI: the limits above, and that the transcription service takes only https grant addresses.
 - The tests build the HTTP application with the same adapter and request handling as the API.
+- API: `captionings:read_all` let a caller cancel the captionings of others (also those started by
+  orders or new files) and take their `request.uuid` (`200` with someone else's captioning). Cancel
+  now needs ownership (`404` otherwise; others are canceled with the order `cancel_captioning`),
+  and a `request.uuid` of another owner is `409 request_uuid_taken` whatever the scopes.
+- API: the rate limit ran as a separate guard counting by address, so callers behind one address
+  shared one budget and a valid key could get `429` for the failures of others. The limit now
+  lives in the authentication (`RequestLimiter`, the same as the transcription service): per
+  identity once its credential is checked, failed authentications per address, an address past
+  that refused before any credential is checked, the health routes not limited.
+  `@nestjs/throttler` is no longer a dependency.
+- API: broken UTF-16 (a lone surrogate) in a `request.reference` is refused with `400` like the
+  NUL character; it used to be stored changed to U+FFFD.
+- Bus: a message with a NUL character or broken UTF-16 anywhere could not be recorded in the
+  inbox (`jsonb`), and the library put it back in the queue for ever. The inbox now records a
+  copy with those characters written as U+FFFD (`StorableInbox`), and the handler sets the
+  message aside as off its schema, so nothing derived from it is ever sent on.
+- Bus: `caption_file` with an unknown field inside `request` was set aside; orders are read
+  tolerantly at every level, as the AsyncAPI allows.
+- Bus: of several `language_detected` for one transcription the first to arrive stayed; the
+  newest by `fired_at` counts now (`captioning.language_detected_at`, migration
+  `20261216233000_captioning_language_detected_at`, a new nullable column).
 
 - Worker: a kind of work may have a maximum runtime (`maxRuntimeMsFor`); a run past it has its
   signal aborted, so work that can stop does, and counts as a failed attempt, so a stuck call never

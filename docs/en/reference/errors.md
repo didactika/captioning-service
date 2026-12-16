@@ -49,10 +49,10 @@ A problem never carries a stack trace or internal data.
 
 | Status | `code` | Meaning | Try again? | What to do |
 |---|---|---|---|---|
-| 400 | `invalid_request` | A body, path or query does not match the contract, holds a field that is not in it, a cursor was not written by the service, `page` or `limit` is not written in decimal digits, a text holds the NUL character, or `file.uuid` is the nil uuid. `detail` names the first problem, such as `file.uuid: Invalid UUID` | No | Correct the call |
+| 400 | `invalid_request` | A body, path or query does not match the contract, holds a field that is not in it, a cursor was not written by the service, `page` or `limit` is not written in decimal digits, a text holds a NUL character or broken UTF-16, or `file.uuid` is the nil uuid. `detail` names the first problem, such as `file.uuid: Invalid UUID` | No | Correct the call |
 | 401 | `unauthorized` | No credential, or the key or token is not valid, is revoked or has expired. A request with a body is answered this before its body is read | No | Use a valid credential |
 | 403 | `insufficient_scope` | The credential lacks the scope of the route; `detail` names it, such as `This operation needs the scope captionings:write.` | No | Use a credential with that scope |
-| 404 | `not_found` | The captioning does not exist, or belongs to another requester; or the route does not exist | No | Check the `uuid`, or use a key with `captionings:read_all` |
+| 404 | `not_found` | The captioning does not exist, or belongs to another requester (to cancel, whatever the scopes); or the route does not exist | No | Check the `uuid`, or use a key with `captionings:read_all` |
 | 405 | `method_not_allowed` | The route does not take that method | No | Correct the method |
 | 409 | `request_uuid_taken` | Another requester already used this `request.uuid` | No | Use another uuid |
 | 409 | `captioning_in_progress` | The file already has a captioning `waiting`, `transcribing` or `translating`; `detail` says `The file already has a captioning in progress; cancel it or wait for it to end.` | Yes, once it has ended | Wait for it to end, or cancel it |

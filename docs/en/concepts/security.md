@@ -56,7 +56,7 @@ Every captioning belongs to the identity that started it: `key:<id>` for a servi
 
 ## Limits on requests
 
-Every identity may make `RATE_LIMIT_PER_MINUTE` requests per minute (600 by default). Calls without a credential, such as the health routes, are counted by address. Above the limit the API answers `429 rate_limited`.
+Every identity may make `RATE_LIMIT_PER_MINUTE` requests per minute (600 by default), counted by its subject once its credential is checked, so callers behind one address do not share a budget. Failed authentications are counted by address, as many per minute; an address past that is answered `429 rate_limited` before any credential is checked, so trying keys costs nothing. The health routes are not limited. The counts live in each replica of the API.
 
 With `TRUST_PROXY=true`, the address of the client is read from the headers a reverse proxy adds. Set it only when the API is behind a proxy you control; otherwise callers could forge their address.
 

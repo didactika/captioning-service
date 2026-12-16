@@ -56,7 +56,7 @@ Cada subtitulado pertenece a la identidad que lo inició: `key:<id>` para una cl
 
 ## Límites de peticiones
 
-Cada identidad puede hacer `RATE_LIMIT_PER_MINUTE` peticiones por minuto (600 por defecto). Las llamadas sin credencial, como las rutas de estado de salud, se cuentan por dirección. Por encima del límite, la API responde `429 rate_limited`.
+Cada identidad puede hacer `RATE_LIMIT_PER_MINUTE` peticiones por minuto (600 por defecto), contadas por su sujeto una vez comprobada su credencial, de modo que quienes llaman desde una misma dirección no comparten presupuesto. Las autenticaciones fallidas se cuentan por dirección, las mismas por minuto; una dirección que las supera recibe `429 rate_limited` antes de comprobar ninguna credencial, así que probar claves no cuesta nada. Las rutas de estado de salud no se limitan. Los contadores viven en cada réplica de la API.
 
 Con `TRUST_PROXY=true`, la dirección del cliente se lee de las cabeceras que añade un proxy inverso. Actívelo solo cuando la API esté detrás de un proxy que usted controle; de lo contrario, quien llama podría falsificar su dirección.
 

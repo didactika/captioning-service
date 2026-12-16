@@ -35,7 +35,7 @@ The HTTP API is version 1. Every path starts with `/v1`, except the health route
 | `GET` | `/health/live` | None | The process is up |
 | `GET` | `/health/ready` | None | The process can serve: the database answers |
 
-With `captionings:read_all`, the routes of captionings see the captionings of every requester, also those started by orders or by new files; without it, only the own ones.
+With `captionings:read_all`, the routes of captionings read the captionings of every requester, also those started by orders or by new files; without it, only the own ones. It never lets a requester cancel the captioning of another (`404`) nor take its `request.uuid` (`409 request_uuid_taken`).
 
 ## Captionings
 

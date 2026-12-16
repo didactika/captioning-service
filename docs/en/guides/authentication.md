@@ -62,10 +62,9 @@ The API reads the file again when it changes, at most every `AUTH_KEYS_RELOAD_SE
 |---|---|
 | An application that asks for captionings and follows its own | `captionings:read`, `captionings:write` |
 | A dashboard that shows every captioning, including automatic ones | `captionings:read`, `captionings:read_all` |
-| An operator who may also cancel any captioning | `captionings:read`, `captionings:write`, `captionings:read_all` |
 | Monitoring | `operations:read` |
 
-A key sees only the captionings asked for with it. Captionings started by orders belong to `order` and those started by new files to `file-manager`; only `captionings:read_all` shows them.
+A key sees only the captionings asked for with it. Captionings started by orders belong to `order` and those started by new files to `file-manager`; only `captionings:read_all` shows them. A key cancels only its own captionings, whatever its scopes; any other is canceled with the order `cancel_captioning` on the bus.
 
 ## Rotate a key
 

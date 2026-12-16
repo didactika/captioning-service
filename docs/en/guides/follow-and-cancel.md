@@ -132,7 +132,7 @@ To read a list that keeps growing without skipping or repeating captionings, rea
 curl -H "$AUTH" -X DELETE $CP/v1/captionings/5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
 ```
 
-It needs `captionings:write`, and the captioning must be one of yours, or you need `captionings:read_all`. The answer is `202 Accepted` with the captioning after the cancellation:
+It needs `captionings:write`, and the captioning must be one of yours, whatever your scopes: `captionings:read_all` lets you read the captionings of others, not cancel them (`404`). A captioning started by an order or by a new file is canceled with the order `cancel_captioning`. The answer is `202 Accepted` with the captioning after the cancellation:
 
 ```json
 {

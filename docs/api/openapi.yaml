@@ -12,8 +12,11 @@ info:
     **Access.** Every route asks for `Authorization: Bearer`, with scopes by action; the only
     exceptions are the health routes. A request that carries a body has its credential checked
     before the body is read: without a valid one it is answered `401` whatever the body. Requests
-    are limited by identity (`429`). A requester sees only its own captionings unless it has
-    `captionings:read_all`.
+    are limited to `RATE_LIMIT_PER_MINUTE` per identity once its credential is checked, and failed
+    authentications to as many per address; an address past that is answered `429` before any
+    credential is checked. A requester sees only its own captionings unless it has
+    `captionings:read_all`, which lets it read those of others, never take their `request.uuid`
+    nor cancel them.
 
     **Bodies.** A body is JSON (`Content-Type: application/json`) of at most `BODY_LIMIT_BYTES`
     (`413` beyond it); any other type is answered `415`. An empty body with
@@ -104,7 +107,7 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '409':
-          description: Another requester already used this `request.uuid`, the file already has a captioning in progress, or it already has automatic captions and `EXISTING_AUTO_CAPTIONS` is `keep`.
+          description: Another requester already used this `request.uuid` (whatever the scopes of the caller), the file already has a captioning in progress, or it already has automatic captions and `EXISTING_AUTO_CAPTIONS` is `keep`.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -217,7 +220,7 @@ paths:
       tags: [captionings]
       operationId: cancelCaptioning
       summary: Cancel a captioning in progress, and the work asked of the other services
-      description: The same as the order `cancel_captioning`. A captioning that has ended stays as it is.
+      description: 'The same as the order `cancel_captioning`. A captioning that has ended stays as it is. Only its own requester may cancel it, whatever its scopes: one of another requester (also one started by an order or a new file) answers `404`, and is canceled with the order `cancel_captioning`.'
       security: [{bearer: ['captionings:write']}]
       responses:
         '202':
@@ -435,7 +438,7 @@ components:
 
         - `captionings:read`: read the own captionings.
         - `captionings:write`: ask for and cancel captionings.
-        - `captionings:read_all`: read the captionings of every requester, also those started by orders or by new files.
+        - `captionings:read_all`: read the captionings of every requester, also those started by orders or by new files; not cancel them nor take their `request.uuid`.
         - `operations:read`: read the queue and the metrics.
   parameters:
     Limit:
@@ -621,7 +624,7 @@ components:
                 detail: Unsupported Media Type
                 code: unsupported_media_type
     RateLimited:
-      description: Too many requests from this identity or address.
+      description: 'Too many requests from this identity, or too many failed authentications from this address.'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

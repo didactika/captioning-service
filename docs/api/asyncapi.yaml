@@ -54,12 +54,15 @@ info:
     before its captioning leaves it canceled.
 
     **Validation.** A message that does not follow its schema is acknowledged, logged and set
-    aside, never retried. That includes what the service could not store: text with the NUL
-    character, the nil uuid as a file, a file name over 1024 characters, a library provider over
+    aside, never retried. That includes what the service could not store: a NUL character or
+    broken UTF-16 anywhere in the message (the inbox records it with those characters written as
+    U+FFFD, so recording it never fails), the nil uuid as a file, a file name over 1024 characters, a library provider over
     40 or an `external_id` over 255, a language over 16 characters, a part whose `index` is not
     lower than its `count`, a negative time. An answer of the file manager whose
     `request.reference` names no captioning of this service is ignored. A `failure.reason_code`
-    of `file_failed` longer than 80 characters is kept cut to 80.
+    of `file_failed` longer than 80 characters is kept cut to 80. Every message is read
+    tolerantly: a field this version does not know, at any level, is dropped. Of several
+    `language_detected` for one transcription, the newest by `fired_at` counts.
 
     **Size.** No order is larger than `EVENT_MAX_BYTES`. A `translate_content` that would be is
     not sent, and the translated tracks fail with `translation_content_too_large`; a

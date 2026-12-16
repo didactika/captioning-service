@@ -35,7 +35,7 @@ La API HTTP es la versión 1. Todas las rutas empiezan por `/v1`, salvo las ruta
 | `GET` | `/health/live` | Ninguno | El proceso está activo |
 | `GET` | `/health/ready` | Ninguno | El proceso puede atender: la base de datos responde |
 
-Con `captionings:read_all`, las rutas de subtitulados ven los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos; sin él, solo los propios.
+Con `captionings:read_all`, las rutas de subtitulados leen los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos; sin él, solo los propios. Nunca permite cancelar el subtitulado de otro (`404`) ni usar su `request.uuid` (`409 request_uuid_taken`).
 
 ## Subtitulados
 
