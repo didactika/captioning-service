@@ -20,6 +20,8 @@ export interface ProcessUpdate {
     details?: ProcessDetails;
     /** Earliest instant the process may run again. */
     availableAt?: Date;
+    /** How long from now, by the database clock, before the process may run again; wins over `availableAt`. */
+    delayMs?: number;
     /** Error of the last run, as a single line. Null clears it. */
     lastError?: string | null;
 }

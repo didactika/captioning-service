@@ -58,7 +58,7 @@ describe("the background work", () => {
 
         await prisma.captioning.create({ data: { uuid: CAPTIONING, reference: "example-100001", source: "api", owner: "writer", fileUuid: FILE, targets: ["en"], status: "TRANSLATING", history: [], tracks: { createMany: { data: [{ language: "es", kind: "original", status: "STORED", key: "es-auto" }, { language: "en", kind: "translated", status: "READY", content: "WEBVTT\n" }] } } } });
 
-        const job = await prisma.processQueue.create({ data: { type: ProcessType.TRACK_PUBLICATION, status: ProcessStatus.PROCESSING, details: { captioningUuid: CAPTIONING, language: "en", failureCode: "file_manager_unavailable" } } });
+        const job = await prisma.processQueue.create({ data: { type: ProcessType.TRACK_PUBLICATION, status: ProcessStatus.PROCESSING, lockedBy: (app.get(ServiceWorker) as unknown as { workerId: string }).workerId, details: { captioningUuid: CAPTIONING, language: "en", failureCode: "file_manager_unavailable" } } });
 
         await (app.get(ServiceWorker) as unknown as { saveResult(process: unknown, update: unknown): Promise<void> }).saveResult(job, { id: job.id, status: ProcessStatus.FAILED, attempts: 6, details: job.details });
 
@@ -74,7 +74,7 @@ describe("the background work", () => {
 
         await prisma.captioning.create({ data: { uuid: CAPTIONING, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "WAITING", history: [] } });
 
-        const job = await prisma.processQueue.create({ data: { type: ProcessType.CAPTIONING_START, status: ProcessStatus.PROCESSING, details: { captioningUuid: CAPTIONING } } });
+        const job = await prisma.processQueue.create({ data: { type: ProcessType.CAPTIONING_START, status: ProcessStatus.PROCESSING, lockedBy: (app.get(ServiceWorker) as unknown as { workerId: string }).workerId, details: { captioningUuid: CAPTIONING } } });
 
         await (app.get(ServiceWorker) as unknown as { saveResult(process: unknown, update: unknown): Promise<void> }).saveResult(job, { id: job.id, status: ProcessStatus.FAILED, attempts: 6, details: job.details });
 

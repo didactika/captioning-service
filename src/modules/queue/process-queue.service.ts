@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { activeClient, runTransaction } from "../../database/transaction-context";
 import type { DatabaseClient } from "../../types/database/transaction-context.types";
 import { PrismaService } from "../../database/prisma.service";
+import { LeaseLostError } from "./lease-lost.error";
 import { PROCESS_IDENTITY_RESOLVER } from "./process-identity.token";
 import type { IProcessQueue } from "../../types/queue/process-queue.interface";
 import type { ProcessDetailsByType } from "../../types/queue/process-details.types";
@@ -32,6 +33,11 @@ export class ProcessQueueService {
     /**
      * Statuses that release the dedupe key when a process reaches them.
      *
+     * `SKIPPED` releases it too: work deliberately not done is over, and the same
+     * work asked for later (a notice that arrives once the record is known, a
+     * medium asked for again) must be queued rather than refused by a row that
+     * will never run again.
+     *
      * The key is held for as long as a second request for the same work must be
      * refused: while the work is coming, and after `MISSING_INFORMATION`, which
      * is the answer that what the work is about does not exist. Without the
@@ -43,6 +49,7 @@ export class ProcessQueueService {
         ProcessStatus.COMPLETED,
         ProcessStatus.FAILED,
         ProcessStatus.CANCELED,
+        ProcessStatus.SKIPPED,
     ];
 
     /**
@@ -248,16 +255,12 @@ export class ProcessQueueService {
     public async extendLease(ids: readonly number[], workerId: string): Promise<number> {
         if (ids.length === 0) return 0;
 
-        const { count } = await this.client.processQueue.updateMany({
-            where: {
-                id: { in: [...ids] },
-                status: ProcessStatus.PROCESSING,
-                lockedBy: workerId,
-            },
-            data: { lockedAt: new Date() },
-        });
-
-        return count;
+        return await this.client.$executeRaw(Prisma.sql`
+            UPDATE "operations"."process_queue"
+            SET "locked_at" = NOW()
+            WHERE "id" IN (${Prisma.join([...ids])})
+              AND "status" = ${ProcessStatus.PROCESSING}::"operations"."ProcessStatus"
+              AND "locked_by" = ${workerId}`);
     }
 
     /**
@@ -289,57 +292,80 @@ export class ProcessQueueService {
      * Writes the result of finished processes, clearing their leases and
      * releasing the dedupe key of those that may be queued again.
      *
+     * Raw SQL for correctness: when the writer names itself, the row is written
+     * only while that writer still holds its lease, in the same statement that
+     * checks it, and the next run time is set by the database clock. A worker
+     * whose lease expired, or that handed its work back on shutdown, must not
+     * overwrite the row of the worker that took it over.
+     *
      * @param updates - What to write for each process.
+     * @param workerId - The worker writing, which must still hold every lease;
+     *                   omitted, the rows are written whoever holds them.
      * @returns Resolves once every row is written.
+     * @throws LeaseLostError when the worker no longer holds the lease of one of
+     *         them; inside a transaction, nothing of it is written.
      */
-    public async saveResults(updates: readonly ProcessUpdate[]): Promise<void> {
+    public async saveResults(updates: readonly ProcessUpdate[], workerId?: string): Promise<void> {
         if (updates.length === 0) return;
 
         await runTransaction(async (tx) => {
             for (const update of updates) {
-                await tx.processQueue.update({
-                    where: { id: update.id },
-                    data: {
-                        status: update.status,
-                        attempts: update.attempts,
-                        lockedBy: null,
-                        lockedAt: null,
-                        lastError: update.lastError ?? null,
-                        ...(ProcessQueueService.KEY_RELEASING_STATUSES.includes(update.status)
-                            ? { dedupeKey: null }
-                            : {}),
-                        ...(update.availableAt ? { availableAt: update.availableAt } : {}),
-                        ...(update.details ? { details: update.details as unknown as Prisma.InputJsonValue } : {}),
-                    },
-                });
+                const releases = ProcessQueueService.KEY_RELEASING_STATUSES.includes(update.status);
+                const details = update.details ? JSON.stringify(update.details) : null;
+                const availableAt = update.availableAt ?? null;
+                const delayMs = update.delayMs === undefined ? null : Math.max(0, Math.round(update.delayMs));
+                const writer = workerId ?? null;
+                const written = await tx.$executeRaw(Prisma.sql`
+                    UPDATE "operations"."process_queue"
+                    SET "status" = ${update.status}::"operations"."ProcessStatus",
+                        "attempts" = ${update.attempts},
+                        "locked_by" = NULL,
+                        "locked_at" = NULL,
+                        "last_error" = ${update.lastError ?? null},
+                        "dedupe_key" = CASE WHEN ${releases} THEN NULL ELSE "dedupe_key" END,
+                        "available_at" = COALESCE(NOW() + (${delayMs}::bigint * INTERVAL '1 millisecond'), ${availableAt}::timestamptz, "available_at"),
+                        "details" = COALESCE(${details}::jsonb, "details"),
+                        "updated_at" = NOW()
+                    WHERE "id" = ${update.id}
+                      AND (${writer}::text IS NULL
+                           OR ("status" = ${ProcessStatus.PROCESSING}::"operations"."ProcessStatus" AND "locked_by" = ${writer}::text))`);
+
+                if (written === 0 && writer !== null) throw new LeaseLostError(update.id);
             }
         });
     }
 
     /**
-     * Returns to the queue work whose lease has expired.
+     * Returns to the queue work whose lease has expired, counting the run that
+     * was lost as an attempt.
      *
      * A replica that stops mid-run leaves rows in `PROCESSING` that no claim
-     * would ever look at again.
+     * would ever look at again. The lost run counts, so work that keeps killing
+     * the worker that runs it (memory, a crash) reaches the attempt ceiling and
+     * fails instead of being picked up for ever. Raw SQL for correctness: the
+     * lease is judged by the database clock, the one that wrote it.
      *
      * @param types - Kinds of work to check.
-     * @param expiredBefore - Leases not extended since this instant are expired.
+     * @param expiryMs - Leases not extended for this long are expired.
      * @returns How many processes were returned to the queue.
      */
     public async recoverExpiredLeases(
         types: readonly ProcessType[],
-        expiredBefore: Date,
+        expiryMs: number,
     ): Promise<number> {
-        const { count } = await this.client.processQueue.updateMany({
-            where: {
-                status: ProcessStatus.PROCESSING,
-                type: { in: [...types] },
-                lockedAt: { lte: expiredBefore },
-            },
-            data: { status: ProcessStatus.PENDING, lockedBy: null, lockedAt: null },
-        });
+        if (types.length === 0) return 0;
 
-        return count;
+        return await this.client.$executeRaw(Prisma.sql`
+            UPDATE "operations"."process_queue"
+            SET "status" = ${ProcessStatus.PENDING}::"operations"."ProcessStatus",
+                "attempts" = "attempts" + 1,
+                "last_error" = 'LeaseExpired: the worker running it stopped answering',
+                "locked_by" = NULL,
+                "locked_at" = NULL,
+                "updated_at" = NOW()
+            WHERE "status" = ${ProcessStatus.PROCESSING}::"operations"."ProcessStatus"
+              AND "type" = ANY(${[...types]}::"operations"."ProcessType"[])
+              AND "locked_at" <= NOW() - (${Math.round(expiryMs)}::bigint * INTERVAL '1 millisecond')`);
     }
 
     /**
@@ -354,6 +380,8 @@ export class ProcessQueueService {
      * @param details - One payload per row, already deduplicated within the batch.
      * @param options - Priority and earliest run time.
      * @returns The rows that were inserted, excluding the ones already queued.
+     * "Now" is the database clock, the one the claim compares against: stamped
+     * with this host's clock, a row would not be claimable until the two agree.
      */
     private async insertUnlessQueued<T extends ProcessType>(
         type: T,
@@ -373,7 +401,6 @@ export class ProcessQueueService {
         const priority = options.priority ?? ProcessQueueService.DEFAULT_PRIORITY;
         const availableAt = options.availableAt ?? null;
 
-        // "Now" must be the database clock, the one the claim compares against, not this host's.
         return this.client.$queryRaw<ProcessQueue[]>`
             INSERT INTO "operations"."process_queue" (
                 "type", "status", "details", "dedupe_key",
