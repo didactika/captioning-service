@@ -13,6 +13,14 @@ export interface LibraryReference {
     readonly external_id: string;
 }
 
+/**
+ * Where a file is in its life, as the file manager tells it: `pending_upload`
+ * waits for its content until `expires_at`, `processing` has it and its
+ * provider prepares it, `available` can be read, `failed` was refused or
+ * given up by the provider, `expired` never got its content in time.
+ */
+export type ManagedFileStatus = "pending_upload" | "processing" | "available" | "failed" | "expired";
+
 /** A file, with its renditions and the references of its attachments. */
 export interface ManagedFile {
     readonly uuid: string;
@@ -20,7 +28,9 @@ export interface ManagedFile {
     readonly library: LibraryReference;
     readonly name: string;
     readonly media_type: string;
-    readonly status: string;
+    readonly status: ManagedFileStatus;
+    /** Only while `failed`: why. */
+    readonly failure_reason?: string | null;
     readonly renditions?: Rendition[];
 }
 

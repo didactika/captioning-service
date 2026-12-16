@@ -114,6 +114,7 @@ Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se canc
 | `language` | texto o `null` | El idioma de la voz tal como lo encontró la transcripción |
 | `target_languages` | lista | Los idiomas de destino pedidos |
 | `transcription.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de transcripción |
+| `transcription.finished_at` | date-time o `null` | Cuándo llegó la transcripción entera, según el reloj de la base de datos |
 | `translation.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de traducción |
 | `tracks` | lista | Las pistas, primero la original y después por idioma |
 | `failure` | objeto o `null` | `reason_code`, `message`, `retryable`, cuando falló |

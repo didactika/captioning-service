@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Captioning } from "@prisma/client";
+import DatabaseClock from "../../database/database-clock";
 import { CaptioningLedger } from "../captionings/captioning-ledger";
 import { ManualCaptionAnswers } from "../captionings/manual-caption-answers";
 import { FileManagerClient } from "../clients/file-manager.client";
@@ -70,7 +71,7 @@ export class ManualCaptions {
             return "waiting";
         }
 
-        if (Date.now() - captioning.manualCaptionAskedAt.getTime() < this.waitMs) return "waiting";
+        if ((await DatabaseClock.now()).getTime() - captioning.manualCaptionAskedAt.getTime() < this.waitMs) return "waiting";
 
         return await this.answers.keep(captioning.uuid, { found: false, reason: "no_answer" });
     }

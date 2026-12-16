@@ -182,7 +182,7 @@ describe("stores and grants with the file manager on the bus", () => {
         expect(((waiting.details as Json).grant as Json).url).toMatch(/^sealed:v1:/);
     });
 
-    it("revokes its read grants through the API of the file manager once it ends", async () => {
+    it("revokes its read grants through the API of the file manager once it ends, while FILE_MANAGER_REVOKES_BY_BUS is off", async () => {
         const captioningUuid = await storing();
 
         services.grants.set(grantUuid, { revoked: false });
@@ -193,5 +193,6 @@ describe("stores and grants with the file manager on the bus", () => {
         await drainQueue(app, [ProcessType.REMOTE_CANCELLATION]);
 
         expect(services.grants.get(grantUuid)).toEqual({ revoked: true });
+        expect((await outboxEvents(app)).map((event) => event.name)).not.toContain("revoke_read_grant");
     });
 });

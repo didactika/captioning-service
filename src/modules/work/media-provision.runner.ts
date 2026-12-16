@@ -11,7 +11,6 @@ import { ServiceOutcomes } from "./service-outcomes";
 import type { MediaFacts } from "../../types/captionings/captioning-ledger.types";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
-import type { GrantJobDetails } from "../../types/work/remote-cleanup.types";
 
 /**
  * `MEDIA_PROVISION`: the transcription service reached the turn of a
@@ -60,7 +59,7 @@ export class MediaProvisionRunner implements ProcessRunner {
     }
 
     private async provide(process: ProcessQueue): Promise<ProcessOutcome> {
-        const { captioningUuid, grant } = process.details as unknown as GrantJobDetails;
+        const { captioningUuid, grant } = process.details as unknown as CaptioningJobDetails;
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
         if (!captioning || !TRANSCRIPTION_STATUSES.includes(captioning.status) || !captioning.transcriptionUuid) {

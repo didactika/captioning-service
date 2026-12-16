@@ -74,7 +74,9 @@ export class TranslationPollRunner implements ProcessRunner {
             }
 
             if (["completed", "partially_completed", "failed"].includes(remote.status)) {
-                await this.inbound.translationEnded(requestUuid, remote.targets.map((target) => ({ language: target.language, status: target.status === "done" ? "done" as const : "failed" as const, ...(target.failure ? { reason_code: target.failure.reason_code } : {}) })));
+                const failure = remote.status === "failed" && remote.failure ? { reason_code: remote.failure.reason_code, message: remote.failure.message, retryable: remote.failure.retryable ?? false } : null;
+
+                await this.inbound.translationEnded(requestUuid, remote.targets.map((target) => ({ language: target.language, status: target.status === "done" ? "done" as const : "failed" as const, ...(target.failure ? { reason_code: target.failure.reason_code } : {}) })), failure);
 
                 return { id: process.id, result: "succeeded", reason: `the translation is ${remote.status}` };
             }

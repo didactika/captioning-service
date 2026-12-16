@@ -15,6 +15,20 @@ export interface ProcessDetailsBase {
     waitingSince?: string;
 }
 
+/**
+ * A read grant as a job keeps it: its uuid, to revoke it later, and its
+ * address only until the job is done, sealed for this service when it has an
+ * `EVENT_ENCRYPTION_KEY_FILE`.
+ */
+export interface KeptGrant {
+    /** The grant, when the file manager told it. */
+    uuid?: string;
+    /** The rendition it reads. */
+    rendition: string;
+    /** Its address, sealed when possible; removed once the job is done. */
+    url?: string;
+}
+
 /** A job about one captioning. */
 export interface CaptioningJobDetails extends ProcessDetailsBase {
     /** The captioning. */
@@ -22,7 +36,7 @@ export interface CaptioningJobDetails extends ProcessDetailsBase {
     /** The failure code the captioning gets if the job runs out of attempts. */
     failureCode?: string;
     /** The read grant the file manager gave by the bus, when it came that way. */
-    grant?: { url: string; rendition: string };
+    grant?: KeptGrant;
 }
 
 /** A job about one track of a captioning. */
@@ -31,12 +45,20 @@ export interface TrackJobDetails extends CaptioningJobDetails {
     language: string;
 }
 
-/** The requests a canceled captioning had asked of transcription and translation through their API. */
+/**
+ * What the other services must be told through their API once a captioning
+ * ended: the requests of transcription and translation still running, and the
+ * read grants to revoke.
+ */
 export interface RemoteCancellationDetails extends CaptioningJobDetails {
     /** The `request.uuid` of its transcription, when it was still running. */
     transcriptionUuid?: string;
     /** The `request.uuid` of its translation, when it was still running. */
     translationUuid?: string;
+    /** The uuids of the read grants of the captioning, revoked through the API of the file manager. */
+    grantUuids?: string[];
+    /** How many rounds failed so far; each waits longer than the one before. */
+    rounds?: number;
 }
 
 /** One target swept past its retention. */

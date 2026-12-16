@@ -10,7 +10,10 @@ export const FAKE_SERVICES_PORT = 58590;
  * Stand-ins for the file manager (`/fm`), the transcription service (`/tr`)
  * and the translation service (`/tl`), with the same routes the captioning
  * calls. Transcriptions complete on the first read with the segments a test
- * sets; translations write the target language before each text.
+ * sets; translations write the target language before each text. A file
+ * answers its status (`available` unless a test sets another); a read grant of
+ * a file that is not available is refused with `409 file_not_available`, and
+ * a file deleted answers `410 file_deleted` with its reason.
  */
 export class FakeServices {
     public readonly files = new Map<string, FakeFile>();
@@ -143,7 +146,12 @@ export class FakeServices {
             const known = file ? this.files.get(file[1]!) : undefined;
 
             if (!file || !known) return send(404, { code: "not_found", detail: "File not found." });
-            if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: known.media_type, status: "available", renditions: known.renditions });
+
+            const status = known.status ?? "available";
+
+            if (status === "deleted") return send(410, { type: "https://files.example.org/problems/file-deleted", title: "Gone", status: 410, detail: "The file was deleted.", code: "file_deleted", reason: "deleted" });
+            if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: known.media_type, status, failure_reason: status === "failed" ? known.failure_reason ?? "provider_processing_failed" : null, renditions: status === "available" ? known.renditions : [] });
+            if (method === "POST" && file[2] === "/grants" && status !== "available") return send(409, { type: "https://files.example.org/problems/file-not-available", title: "Conflict", status: 409, detail: "The content of the file is not available.", code: "file_not_available" });
             if (method === "POST" && file[2] === "/grants") {
                 const asked = String(body?.rendition);
                 const withAudio = known.renditions.filter((one) => one.has_audio);

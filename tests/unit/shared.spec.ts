@@ -24,6 +24,12 @@ describe("the transports", () => {
         expect(() => EnvironmentValidator.validate("worker", { ...database, EVENTS_ENABLED: "false" })).toThrow("EVENTS_ENABLED=false");
         expect(EnvironmentValidator.validate("worker", { ...database, EVENTS_ENABLED: "false", SERVICES_TRANSPORT: "api", FILE_MANAGER_TRANSPORT: "api", FILE_MANAGER_URL: "https://files.example.org", TRANSCRIPTION_URL: "https://transcription.example.org", TRANSLATION_URL: "https://translation.example.org" })).toMatchObject({ SERVICES_TRANSPORT: "api" });
     });
+
+    it("revokes grants by the bus only when asked, and only when the file manager is reached by the bus", () => {
+        expect(EnvironmentValidator.validate("subscriber", { ...database, RABBITMQ_URL: "amqps://u:p@broker.example.org/vhost" })).toMatchObject({ FILE_MANAGER_REVOKES_BY_BUS: false });
+        expect(EnvironmentValidator.validate("worker", { ...database, FILE_MANAGER_REVOKES_BY_BUS: "true" })).toMatchObject({ FILE_MANAGER_REVOKES_BY_BUS: true, FILE_MANAGER_TRANSPORT: "bus" });
+        expect(() => EnvironmentValidator.validate("worker", { ...database, FILE_MANAGER_REVOKES_BY_BUS: "true", FILE_MANAGER_TRANSPORT: "api", FILE_MANAGER_URL: "https://files.example.org" })).toThrow("FILE_MANAGER_REVOKES_BY_BUS needs FILE_MANAGER_TRANSPORT=bus");
+    });
 });
 
 describe("the environment", () => {

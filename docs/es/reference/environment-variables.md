@@ -98,6 +98,7 @@ Estas variables las validan `api`, `worker` y `subscriber`; dé a los tres proce
 | Variable | Valor predeterminado | Lo leen | Valores | Qué hace |
 |---|---|---|---|---|
 | `SERVICES_TRANSPORT` | `bus` | `api`, `worker`, `subscriber` | `bus`, `api`, `both` | Cómo se llega a los servicios de transcripción y de traducción: órdenes y eventos, su API con consulta periódica, u órdenes con la API como alternativa. Véase [Transportes](page:concepts/transports). Con `api` o `both`, el `worker` necesita `TRANSCRIPTION_URL` y `TRANSLATION_URL` |
+| `FILE_MANAGER_REVOKES_BY_BUS` | `false` | `api`, `worker`, `subscriber` | `true`, `false` | Con `FILE_MANAGER_TRANSPORT=bus`, revoca los permisos de lectura de un subtitulado que terminó con la orden `revoke_read_grant`, en la misma transacción que lo termina. Actívela solo cuando el gestor de archivos ya acepte esa orden: uno que no la acepta la aparta como desconocida. Desactivada, los permisos se revocan por la API del gestor de archivos cuando hay `FILE_MANAGER_URL` y, si no, caducan tras `MEDIA_GRANT_SECONDS` |
 | `FILE_MANAGER_TRANSPORT` | `bus` | `api`, `worker`, `subscriber` | `bus`, `api` | Cómo se llega al gestor de archivos: las órdenes `issue_read_grant` y `store_attachment` en el bus, o su API. El `subscriber` solo se vincula a las respuestas del gestor de archivos con `bus`. Con `api`, el `worker` necesita `FILE_MANAGER_URL` |
 | `FILE_MANAGER_EVENT_NAMESPACE` | `file-manager` | `api`, `worker`, `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | El espacio de nombres del gestor de archivos en el bus: las claves de enrutamiento de sus eventos y de las órdenes que se le envían. Debe ser igual a su `EVENT_NAMESPACE` |
 | `TRANSCRIPTION_EVENT_NAMESPACE` | `transcription` | `api`, `worker`, `subscriber` | Igual | El espacio de nombres del servicio de transcripción. También es el espacio de nombres cuya clave de destinatario sella `media.url` |
@@ -108,6 +109,7 @@ Estas variables las validan `api`, `worker` y `subscriber`; dé a los tres proce
 El `worker` comprueba estas variables al arrancar, junto con los transportes y `EVENTS_ENABLED`, y no arranca cuando:
 
 - `FILE_MANAGER_TRANSPORT=api` y falta `FILE_MANAGER_URL`;
+- `FILE_MANAGER_REVOKES_BY_BUS=true` y `FILE_MANAGER_TRANSPORT` no es `bus`;
 - `SERVICES_TRANSPORT` es `api` o `both` y falta `TRANSCRIPTION_URL` o `TRANSLATION_URL`;
 - `EVENTS_ENABLED=false` mientras `SERVICES_TRANSPORT` no es `api` o `FILE_MANAGER_TRANSPORT` no es `api`.
 

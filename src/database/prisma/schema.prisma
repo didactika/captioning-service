@@ -4,5 +4,5 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  schemas  = ["captioning", "operations", "resilientmq"]
+  schemas  = ["captioning", "mirror_file_manager", "operations", "resilientmq"]
 }

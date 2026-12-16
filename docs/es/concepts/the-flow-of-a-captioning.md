@@ -32,6 +32,8 @@ Un subtitulado pedido a través de `POST /v1/captionings` o de la orden `caption
 
 Este servicio guarda: el subtitulado, en `waiting`, con el archivo, la variante cuando se conoce, el idioma pedido y los idiomas de destino.
 
+Antes de enviar nada, su inicio comprueba que el archivo esté disponible. El estado de cada archivo se refleja desde los eventos del gestor de archivos (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), ordenados por `fired_at`; por su API, en cambio, se lee el archivo. Mientras el contenido no ha llegado (`pending_upload`) o el proveedor lo prepara (`processing`), el subtitulado espera (`waiting_on: file_manager.file`) y vuelve a mirar cada treinta segundos, hasta su plazo. Un archivo que falló, caducó o se borró lo hace fallar con `file_manager_file_failed`, `file_manager_file_expired` o `file_manager_file_deleted`, y un archivo que falla o caduca después hace fallar todos sus subtitulados en curso. Un archivo que el espejo no conoce puede empezar.
+
 ## 2. Permiso de lectura: cómo llega el audio a la transcripción
 
 El servicio de subtitulado nunca lee, copia ni reenvía los medios. Entrega al servicio de transcripción una dirección, un *permiso de lectura*, que el gestor de archivos crea para una variante de un archivo y que solo funciona hasta que caduca. El permiso se crea justo antes de pedir la transcripción, nunca cuando se guarda el subtitulado, de modo que no caduca mientras el subtitulado espera en la cola.

@@ -15,4 +15,6 @@ export interface ReceivedFailure {
     readonly reason_code: string;
     readonly message: string;
     readonly retryable: boolean;
+    /** Who has to act, when the other service tells it: `requester` when it rejected what this service sent, `service` when it could not finish. */
+    readonly side?: "requester" | "service";
 }

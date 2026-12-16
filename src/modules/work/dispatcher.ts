@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ProcessType } from "@prisma/client";
+import DatabaseClock from "../../database/database-clock";
 import { TranscriptionClient } from "../clients/transcription.client";
 import { TranslationClient } from "../clients/translation.client";
 import { QUEUE_PRIORITY } from "../captionings/captioning-ledger";
@@ -82,7 +83,7 @@ export class Dispatcher {
 
         const poll = order.name === "transcribe_media" ? ProcessType.TRANSCRIPTION_POLL : ProcessType.TRANSLATION_POLL;
 
-        await this.queue.enqueue(poll, { captioningUuid }, { priority: QUEUE_PRIORITY[priority], availableAt: new Date(Date.now() + (this.transport === "api" ? this.pollMs : this.fallbackMs)) });
+        await this.queue.enqueue(poll, { captioningUuid }, { priority: QUEUE_PRIORITY[priority], availableAt: await DatabaseClock.after(this.transport === "api" ? this.pollMs : this.fallbackMs) });
     }
 
     /**

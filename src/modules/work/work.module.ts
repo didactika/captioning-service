@@ -4,6 +4,7 @@ import { ClientsModule } from "../clients/clients.module";
 import { EventsModule } from "../events/events.module";
 import { QueueModule } from "../queue/queue.module";
 import { Dispatcher } from "./dispatcher";
+import { FileAvailability } from "./file-availability";
 import { FileManagerOrders } from "./file-manager-orders";
 import { ManualCaptions } from "./manual-captions";
 import { OrderResender } from "./order-resender";
@@ -23,7 +24,7 @@ const RUNNERS = [StartRunner, MediaProvisionRunner, TranscriptionPollRunner, Tra
 /** The jobs of a captioning: start, polls, results and the publication of each track. */
 @Module({
     imports: [CaptioningsModule, ClientsModule, EventsModule, QueueModule],
-    providers: [Dispatcher, FileManagerOrders, ManualCaptions, OrderResender, ResultParts, ServiceOutcomes, ...RUNNERS],
+    providers: [Dispatcher, FileAvailability, FileManagerOrders, ManualCaptions, OrderResender, ResultParts, ServiceOutcomes, ...RUNNERS],
     exports: [...RUNNERS, CaptioningsModule, FileManagerOrders, OrderResender],
 })
 export class WorkModule {}

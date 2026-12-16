@@ -8,15 +8,14 @@ PENDING --> PROCESSING : a worker claims it and holds a lease
 RETRYING --> PROCESSING : available again
 PROCESSING --> COMPLETED : done
 PROCESSING --> RETRYING : retry later, one attempt spent
-PROCESSING --> PENDING : another service is busy or no room in flight,\nno attempt spent
-PROCESSING --> PROCESSING : the lease expired, another worker takes it
+PROCESSING --> PENDING : another service is busy, the file is not\navailable yet or no room in flight,\nno attempt spent
+PROCESSING --> PROCESSING : the lease expired, another worker takes it,\none attempt spent
 PROCESSING --> FAILED : attempts run out, or a refusal that cannot pass
-PROCESSING --> SKIPPED : the captioning was canceled or closed
-PROCESSING --> MISSING_INFORMATION : the captioning is gone
-PENDING --> CANCELED : superseded
+PROCESSING --> SKIPPED : the captioning was canceled, closed or is gone
+PROCESSING --> CANCELED : a kind of work no route of the worker knows
 COMPLETED --> [*]
 FAILED --> [*]
 SKIPPED --> [*]
 CANCELED --> [*]
-MISSING_INFORMATION --> [*]
+note "MISSING_INFORMATION exists in the shared queue\nbut no job of a captioning ever ends in it." as N1
 @enduml

@@ -14,8 +14,10 @@ sourceOfTruth: code
 | Message | tablas | `src/database/prisma/schemas/resilientmq.prisma` | sí |
 | Entrada y lectura de subtitulados | clase | `src/modules/captionings/captionings.service.ts` | sí |
 | Cambios de estado de un subtitulado | clase | `src/modules/captionings/captioning-ledger.ts` | sí |
-| Fin de la publicación de una pista | clase | `src/modules/captionings/track-ledger.ts` | sí |
 | Lo que dicen los demás servicios | clase | `src/modules/captionings/inbound.service.ts` | sí |
+| Espejo del estado de los archivos | tabla, clase | `src/database/prisma/schemas/mirror-file-manager.prisma`, `src/modules/captionings/file-mirror.ts` | sí |
+| Si un archivo puede subtitularse | clase | `src/modules/work/file-availability.ts` | sí |
+| Reloj de la base de datos | clase | `src/database/database-clock.ts` | sí |
 | API HTTP | controladores | `src/modules/captionings/captionings.controller.ts`, `src/modules/operations/operations.controller.ts` | sí |
 | Órdenes y eventos recibidos | clase | `src/modules/orders/order-subscriber.service.ts` | sí |
 | Ejecutores de un subtitulado | clases | `src/modules/work/` | sí |

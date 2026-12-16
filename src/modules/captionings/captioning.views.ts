@@ -27,7 +27,7 @@ export default class CaptioningViews {
             source_language: captioning.sourceLanguage,
             language: captioning.language,
             target_languages: captioning.targets as unknown as string[],
-            transcription: { uuid: captioning.transcriptionUuid },
+            transcription: { uuid: captioning.transcriptionUuid, finished_at: captioning.transcribedAt?.toISOString() ?? null },
             translation: { uuid: captioning.translationUuid },
             tracks: tracks.map((track) => ({
                 language: track.language,

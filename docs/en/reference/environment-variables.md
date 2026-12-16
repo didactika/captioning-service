@@ -98,6 +98,7 @@ These are validated by `api`, `worker` and `subscriber`; give the three processe
 | Variable | Default | Read by | Values | What it does |
 |---|---|---|---|---|
 | `SERVICES_TRANSPORT` | `bus` | `api`, `worker`, `subscriber` | `bus`, `api`, `both` | How the transcription and translation services are reached: orders and events, their API with polling, or orders with the API as a fallback. See [Transports](page:concepts/transports). With `api` or `both` the worker needs `TRANSCRIPTION_URL` and `TRANSLATION_URL` |
+| `FILE_MANAGER_REVOKES_BY_BUS` | `false` | `api`, `worker`, `subscriber` | `true`, `false` | With `FILE_MANAGER_TRANSPORT=bus`, revoke the read grants of a captioning that ended with the order `revoke_read_grant`, in the transaction that ends it. Turn it on only once the file manager takes that order: one that does not sets it aside as unknown. Off, the grants are revoked through the API of the file manager when `FILE_MANAGER_URL` is set, and otherwise expire after `MEDIA_GRANT_SECONDS` |
 | `FILE_MANAGER_TRANSPORT` | `bus` | `api`, `worker`, `subscriber` | `bus`, `api` | How the file manager is reached: the orders `issue_read_grant` and `store_attachment` on the bus, or its API. The subscriber binds the answers of the file manager only with `bus`. With `api` the worker needs `FILE_MANAGER_URL` |
 | `FILE_MANAGER_EVENT_NAMESPACE` | `file-manager` | `api`, `worker`, `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | The namespace of the file manager on the bus: the routing keys of its events and of the orders sent to it. Must equal its `EVENT_NAMESPACE` |
 | `TRANSCRIPTION_EVENT_NAMESPACE` | `transcription` | `api`, `worker`, `subscriber` | Same | The namespace of the transcription service. Also the namespace whose recipient key seals `media.url` |
@@ -108,6 +109,7 @@ These are validated by `api`, `worker` and `subscriber`; give the three processe
 The worker checks these when it starts, together with the transports and `EVENTS_ENABLED`, and does not start when:
 
 - `FILE_MANAGER_TRANSPORT=api` and `FILE_MANAGER_URL` is missing;
+- `FILE_MANAGER_REVOKES_BY_BUS=true` and `FILE_MANAGER_TRANSPORT` is not `bus`;
 - `SERVICES_TRANSPORT` is `api` or `both` and `TRANSCRIPTION_URL` or `TRANSLATION_URL` is missing;
 - `EVENTS_ENABLED=false` while `SERVICES_TRANSPORT` is not `api` or `FILE_MANAGER_TRANSPORT` is not `api`.
 
