@@ -1,11 +1,13 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { CaptioningStatus, ProcessType } from "@prisma/client";
+import DatabaseClock from "../../database/database-clock";
 import { PrismaService } from "../../database/prisma.service";
 import { GrantVault } from "../events/security/grant-vault";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { CaptioningLedger, QUEUE_PRIORITY, TRANSCRIPTION_STATUSES } from "./captioning-ledger";
 import Failures from "./failures";
+import { FileMirror } from "./file-mirror";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
 import type { EndedTarget } from "../../types/captionings/captioning-ledger.types";
 import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbound.types";
@@ -23,6 +25,8 @@ import type { CaptionContent } from "../../types/captionings/manual-caption.type
  */
 @Injectable()
 export class InboundService {
+    private readonly logger = new Logger(InboundService.name);
+
     private readonly grantRenewals: number;
 
     private readonly namespace: string;
@@ -34,6 +38,7 @@ export class InboundService {
         private readonly queue: ProcessQueueService,
         private readonly manualCaptions: ManualCaptionAnswers,
         private readonly vault: GrantVault,
+        private readonly files: FileMirror,
     ) {
         this.grantRenewals = config.getOrThrow<number>("MEDIA_GRANT_RENEWALS");
         this.namespace = config.getOrThrow<string>("EVENT_NAMESPACE");
@@ -93,10 +98,12 @@ export class InboundService {
     }
 
     /**
-     * The file manager refused the read grant. A file whose content has not
-     * arrived yet is asked for again a minute later, up to
+     * The file manager refused the read grant. A refusal it calls retryable is
+     * asked for again a minute later, by the clock of the database, up to
      * `MEDIA_GRANT_RENEWALS` times; anything else fails the captioning with
-     * `file_manager_<code>`.
+     * `file_manager_<code>`. A file that is not available fails it with
+     * `file_manager_file_failed` or `file_manager_file_expired` when the
+     * events of the file manager told which, and `file_manager_file_not_available` otherwise.
      *
      * @param captioningUuid - The captioning, from `request.reference`.
      * @param failure - Why.
@@ -110,8 +117,16 @@ export class InboundService {
             await this.ledger.grantRenewed(captioningUuid, async (current) => {
                 const next = current.status === CaptioningStatus.WAITING ? ProcessType.CAPTIONING_START : ProcessType.MEDIA_PROVISION;
 
-                await this.queue.enqueue(next, { captioningUuid }, { priority: QUEUE_PRIORITY[current.priority], availableAt: new Date(Date.now() + 60_000) });
+                await this.queue.enqueue(next, { captioningUuid }, { priority: QUEUE_PRIORITY[current.priority], availableAt: await DatabaseClock.after(60_000) });
             });
+
+            return;
+        }
+
+        const known = failure.reason_code === "file_not_available" ? await this.files.of(captioning.fileUuid) : null;
+
+        if (known?.status === "failed" || known?.status === "expired") {
+            await this.ledger.fail(captioningUuid, Failures.ofFile(known.status, known.failureReason));
 
             return;
         }
@@ -132,15 +147,22 @@ export class InboundService {
      * @returns Whether a captioning was waiting for it.
      */
     public async manualCaptionAnswered(captioningUuid: string, caption: CaptionContent | null, reason?: string): Promise<boolean> {
-        const captioning = await this.prisma.captioning.findFirst({
-            where: { uuid: captioningUuid, status: { in: [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED] }, manualCaptionAskedAt: { not: null } },
-        });
+        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, manualCaptionAskedAt: { not: null } } });
 
         if (!captioning) return false;
 
-        await this.manualCaptions.keep(captioningUuid, caption ? ManualCaptionAnswers.from(caption) : { found: false, reason: reason ?? "none" });
+        const given = caption ? ManualCaptionAnswers.from(caption) : { found: false as const, reason: reason ?? "none" };
+        const waits = [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED].includes(captioning.status);
+        const standing = waits ? await this.manualCaptions.keep(captioningUuid, given) : await this.manualCaptions.of(captioningUuid);
 
-        return await this.ledger.manualCaptionAnswered(captioningUuid);
+        if (given.found && !(standing?.found && standing.key === given.key)) {
+            const why = `the caption ${given.key} written by a person arrived after the captioning ${standing?.found === false ? `had gone on without one (${standing.reason})` : "had moved on"}; it was not used`;
+
+            this.logger.warn(`Captioning ${captioningUuid}: ${why}`);
+            await this.ledger.answerIgnored(captioningUuid, why);
+        }
+
+        return waits ? await this.ledger.manualCaptionAnswered(captioningUuid) : false;
     }
 
     /**
@@ -256,13 +278,16 @@ export class InboundService {
     }
 
     /**
-     * Every target language of a translation has ended.
+     * Every target language of a translation has ended: `completed`,
+     * `partially_completed` (some done, some failed) or `failed` (none
+     * done, with the failure of the whole request).
      *
      * @param requestUuid - The `request.uuid` of the translation.
      * @param targets - How each target language ended.
+     * @param failure - Why the whole request failed, when none was done.
      */
-    public async translationEnded(requestUuid: string, targets: readonly EndedTarget[]): Promise<void> {
-        await this.ledger.translationEnded(requestUuid, targets);
+    public async translationEnded(requestUuid: string, targets: readonly EndedTarget[], failure: ReceivedFailure | null = null): Promise<void> {
+        await this.ledger.translationEnded(requestUuid, targets, failure ? Failures.remote("translation", failure) : null);
     }
 
     /**

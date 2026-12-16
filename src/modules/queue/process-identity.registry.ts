@@ -17,7 +17,7 @@ export class ProcessIdentityRegistry implements ProcessIdentityResolver {
     private static readonly READERS: ProcessIdentityReaders = {
         [ProcessType.CAPTIONING_START]: ({ captioningUuid, grant }) => [captioningUuid, grant ? "granted" : "start"],
         [ProcessType.MEDIA_PROVISION]: ({ captioningUuid, grant }) => [captioningUuid, grant ? "granted" : "ask"],
-        [ProcessType.REMOTE_CANCELLATION]: ({ captioningUuid }) => [captioningUuid],
+        [ProcessType.REMOTE_CANCELLATION]: ({ captioningUuid, grantUuids }) => [captioningUuid, ...(grantUuids ?? [])],
         [ProcessType.TRANSCRIPTION_POLL]: ({ captioningUuid }) => [captioningUuid],
         [ProcessType.TRANSCRIPT_READY]: ({ captioningUuid }) => [captioningUuid],
         [ProcessType.TRANSLATION_POLL]: ({ captioningUuid }) => [captioningUuid],

@@ -120,10 +120,26 @@ describe("the publisher", () => {
         })).rejects.toThrow("over EVENT_MAX_BYTES");
     });
 
+    it("refuses to write a fact outside the transaction of its change, unless it stands alone", async () => {
+        const before = await prisma.resilientMqOutboxEvent.count();
+        const event = { name: "notification_generated" as const, body: { notification: { kind: "service_access_denied" as const, severity: "error" as const, details_version: 1, details: { service: "file-manager" } } } };
+
+        await expect(outbox(config).record([event])).rejects.toThrow("runs in the transaction of the change");
+        expect(await prisma.resilientMqOutboxEvent.count()).toBe(before);
+
+        await outbox(config).recordAlone([event]);
+
+        const [row] = await prisma.resilientMqOutboxEvent.findMany({ orderBy: { createdAt: "desc" }, take: 1 });
+        const [clock] = await prisma.$queryRaw<{ now: Date }[]>`SELECT now() AS "now"`;
+
+        expect(Math.abs(Date.parse((row!.payloadJson as { fired_at: string }).fired_at) - clock!.now.getTime())).toBeLessThan(5_000);
+        expect(await prisma.resilientMqOutboxEvent.count()).toBe(before + 1);
+    });
+
     it("writes nothing when events are turned off", async () => {
         const before = await prisma.resilientMqOutboxEvent.count();
 
-        await outbox(new ConfigService({ EVENTS_ENABLED: false })).record([{ name: "captioning_canceled", body: { captioning: { uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, file: { uuid: "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091" } } }]);
+        await outbox(new ConfigService({ EVENTS_ENABLED: false })).recordAlone([{ name: "captioning_canceled", body: { captioning: { uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, file: { uuid: "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091" } } }]);
 
         expect(await prisma.resilientMqOutboxEvent.count()).toBe(before);
     });

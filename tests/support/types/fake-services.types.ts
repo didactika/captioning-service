@@ -5,6 +5,10 @@ export interface FakeFile {
     readonly uuid: string;
     readonly media_type: string;
     readonly renditions: { key: string; kind: string; has_audio: boolean; has_video: boolean; size_bytes: number | null }[];
+    /** Where the file is in its life; `available` when left out, `deleted` for one deleted. */
+    status?: "pending_upload" | "processing" | "available" | "failed" | "expired" | "deleted";
+    /** Why it failed, while `failed`. */
+    failure_reason?: "provider_processing_failed" | "upload_rejected";
 }
 
 /** An attachment the stand-in file manager keeps. */

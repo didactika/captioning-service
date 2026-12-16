@@ -86,6 +86,7 @@ describe("the medium given on demand, with the file manager reached through its 
     it("sends every captioning at once, however many are already in the queue of the transcription service", async () => {
         const files = Array.from({ length: 12 }, () => randomUUID());
 
+        for (const file of files) services.files.set(file, { uuid: file, media_type: "video/mp4", renditions: [{ key: "audio", kind: "audio", has_audio: true, has_video: false, size_bytes: 1 }] });
         for (const file of files) await deliver("captioning.caption_file", { request: { uuid: randomUUID() }, file: { uuid: file }, target_languages: ["en"] });
         await drainQueue(app);
 

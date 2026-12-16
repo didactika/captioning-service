@@ -12,7 +12,11 @@ import {
     CancelCaptioningOrderSchema,
     CaptionFileOrderSchema,
     FileAvailableSchema,
+    FileCreatedSchema,
     FileDeletedSchema,
+    FileExpiredSchema,
+    FileFailedSchema,
+    FileImportedSchema,
     LanguageDetectedSchema,
     MediaRequestedSchema,
     WorkCanceledSchema,
@@ -31,9 +35,11 @@ import type { z } from "zod";
 
 /**
  * Reads, from `ORDER_QUEUE`, the orders of the service (`caption_file`,
- * `cancel_captioning`) and the events it works with: `file_available` and
- * `file_deleted` of the file manager (and, with `FILE_MANAGER_TRANSPORT=bus`,
- * its answers to the orders of this service), and the events of transcription and
+ * `cancel_captioning`) and the events it works with: the life of a file in
+ * the file manager (`file_created`, `file_imported`, `file_available`,
+ * `file_failed`, `file_expired`, `file_deleted`; and, with
+ * `FILE_MANAGER_TRANSPORT=bus`, its answers to the orders of this service),
+ * and the events of transcription and
  * translation (`transcription_canceled` and `translation_canceled` included), each bound to
  * `EVENT_EXCHANGE` with its exact routing key.
  * Each message is validated against its schema and applied through the inbox,
@@ -154,7 +160,11 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             on(`${namespace}.caption_file`, CaptionFileOrderSchema, async (order) => await this.captionings.submitOrder(order)),
             on(`${namespace}.cancel_captioning`, CancelCaptioningOrderSchema, async (order) => await this.captionings.cancelOrder(order.request.uuid)),
             on(`${files}.file_available`, FileAvailableSchema, async (event) => await this.captionings.fromFileAvailable(event)),
-            on(`${files}.file_deleted`, FileDeletedSchema, async (event) => await this.captionings.fromFileDeleted(event.file.uuid)),
+            on(`${files}.file_created`, FileCreatedSchema, async (event) => { await this.captionings.fromFileNoted(event); }),
+            on(`${files}.file_imported`, FileImportedSchema, async (event) => { await this.captionings.fromFileNoted(event); }),
+            on(`${files}.file_failed`, FileFailedSchema, async (event) => await this.captionings.fromFileEnded("failed", event)),
+            on(`${files}.file_expired`, FileExpiredSchema, async (event) => await this.captionings.fromFileEnded("expired", event)),
+            on(`${files}.file_deleted`, FileDeletedSchema, async (event) => await this.captionings.fromFileDeleted(event)),
             on(`${transcription}.transcription_completed`, TranscriptionCompletedSchema, async (event) => await this.inbound.transcriptionPart(event.request.uuid, {
                 index: event.transcript.part.index,
                 count: event.transcript.part.count,
@@ -178,7 +188,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
                 model: event.target.routes[0]?.model ?? null,
             })),
             on(`${translation}.translation_failed`, TranslationFailedSchema, async (event) => await this.inbound.translationFailed(event.request.uuid, event.target_language ?? null, event.failure)),
-            on(`${translation}.translation_request_completed`, TranslationRequestCompletedSchema, async (event) => await this.inbound.translationEnded(event.request.uuid, event.targets)),
+            on(`${translation}.translation_request_completed`, TranslationRequestCompletedSchema, async (event) => await this.inbound.translationEnded(event.request.uuid, event.targets, event.status === "failed" ? event.failure ?? null : null)),
             on(`${translation}.translation_canceled`, WorkCanceledSchema, async (event) => await this.inbound.translationCanceled(event.request.uuid)),
         ];
     }

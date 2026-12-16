@@ -30,6 +30,10 @@ For the messages of the other services, only the fields this service reads are d
 | `captioning.cancel_captioning` | Order | Taken | A requester cancels a captioning |
 | `file-manager.file_available` | Event | Taken | A new file is ready |
 | `file-manager.file_deleted` | Event | Taken | A file was deleted |
+| `file-manager.file_created` | Event | Taken | A file exists and its content has not arrived |
+| `file-manager.file_imported` | Event | Taken | A synchronisation adopted a file, with its status |
+| `file-manager.file_failed` | Event | Taken | The provider gave the file up |
+| `file-manager.file_expired` | Event | Taken | The content of the file did not arrive in time |
 | `file-manager.read_grant_issued` | Event | Taken, with `FILE_MANAGER_TRANSPORT=bus` | Answer to `issue_read_grant` |
 | `file-manager.read_grant_refused` | Event | Taken, with `bus` | Answer to `issue_read_grant` |
 | `file-manager.attachment_stored` | Event | Taken, with `bus` | Answer to `store_attachment` |
@@ -51,6 +55,7 @@ For the messages of the other services, only the fields this service reads are d
 | `transcription.cancel_transcription` | Order | Sent, with `bus` or `both` | A captioning that was transcribing ended or was canceled |
 | `translation.translate_content` | Order | Sent, with `bus` or `both` | A transcript is to be translated |
 | `translation.cancel_translation` | Order | Sent, with `bus` or `both` | A captioning that was translating ended or was canceled |
+| `file-manager.revoke_read_grant` | Order | Sent, with `FILE_MANAGER_TRANSPORT=bus` and `FILE_MANAGER_REVOKES_BY_BUS=true` | A captioning that had read grants ended, or a grant arrived after it ended |
 | `captioning.captioning_started` | Event | Published | A captioning was created |
 | `captioning.caption_published` | Event | Published | A track was stored or kept |
 | `captioning.captioning_completed` | Event | Published | Every track has ended |
@@ -109,10 +114,28 @@ With `AUTO_CAPTION=true`, starts the captioning of a new medium with audio and n
 
 ### `file-manager.file_deleted`
 
-Cancels every captioning of the file in progress, with the reason `file_deleted`.
+Notes the file deleted and cancels every captioning of the file in progress, with the reason `file_deleted`. A captioning asked for later fails at its start with `file_manager_file_deleted`.
 
 ```json
 { "uuid": "1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b", "fired_at": "2026-12-11T10:00:00.000Z", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" } }
+```
+
+### The life of a file: `file_created`, `file_imported`, `file_failed`, `file_expired`
+
+The status of every file is mirrored from these events, and from `file_available` and `file_deleted`, in `mirror_file_manager.file`, ordered by `fired_at`: an event older than the last one applied to the file, or than the last read of it through the API, changes nothing. Only `file.uuid`, `file.status` (of `file_imported`) and `failure.reason_code` (of `file_failed`) are read.
+
+| Event | Status noted | What happens to the captionings of the file |
+|---|---|---|
+| `file_created` | `pending_upload` | A captioning of it waits at its start (`waiting`, `waiting_on: file_manager.file`), looking again every thirty seconds, until the file is available or its deadline passes |
+| `file_imported` | Its `status` | As above while `pending_upload` or `processing`. A file imported is never captioned on its own, even `available`: a synchronisation can adopt a whole library at once |
+| `file_available` | `available` | The captionings that waited for it start; with `AUTO_CAPTION`, a new one may start (see above). An older `file_available` starts nothing |
+| `file_failed` | `failed` | Every captioning in progress fails with `file_manager_file_failed`, its message naming the reason; one asked for later fails at its start |
+| `file_expired` | `expired` | The same, with `file_manager_file_expired` |
+
+They fail rather than cancel: nobody asked to stop, and `captioning_failed` tells the requester why. A file the mirror does not know (one older than this version, or whose events were lost) may start, as before; the file manager answers for it when the grant is asked for.
+
+```json
+{ "uuid": "2f4a6c8e-0b1d-4e3f-a5b7-c9d1e3f5a7b9", "fired_at": "2026-12-11T09:20:00.000Z", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", "library": { "provider": "local", "external_id": "media" }, "name": "Lesson 01", "media_type": "video/mp4", "size_bytes": 734003200, "metadata": {} }, "failure": { "reason_code": "provider_processing_failed", "message": "The provider could not prepare the content." } }
 ```
 
 ### `file-manager.read_grant_issued`
@@ -217,7 +240,7 @@ The transcript, or one of its ordered parts. Each part is kept; when `part.count
 
 ### `transcription.transcription_failed`
 
-`media_access_denied` renews the read grant, up to `MEDIA_GRANT_RENEWALS` times; any other code, or the last renewal, fails the captioning with `transcription_<reason_code>`.
+`media_access_denied` renews the read grant, up to `MEDIA_GRANT_RENEWALS` times; any other code, or the last renewal, fails the captioning with `transcription_<reason_code>`. `failure.side` decides `retryable`: with `requester` (the transcription service rejected the medium, its address or its languages) the word of the transcription service stands, since a new request sends the same file; with `service` (it could not finish) a cause that passes, such as `retries_exhausted` or `engine_unavailable`, is retryable too. A transcription found `rejected` by polling is taken the same way.
 
 ### `transcription.transcription_canceled`
 
@@ -260,7 +283,7 @@ With `target_language`, fails that track with `translation_<reason_code>`; witho
 
 ### `translation.translation_request_completed`
 
-Fails the tracks of the languages listed as `failed`, with `translation_<reason_code>`, and those of the languages it does not list, with `translation_not_reported`; the languages `done` wait for their results.
+Fails the tracks of the languages listed as `failed`, with `translation_<reason_code>`, and those of the languages it does not list, with `translation_not_reported`, or with the `failure` of the whole request when `status` is `failed`; the languages `done` wait for their results. `status: partially_completed` therefore ends the captioning `completed_with_failures` once the languages done are stored.
 
 ```json
 { "uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fired_at": "2026-12-11T09:02:31.400Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "status": "completed", "targets": [{ "language": "en", "status": "done" }, { "language": "it", "status": "failed", "reason_code": "pair_unsupported" }] }
@@ -369,6 +392,14 @@ With `bus` or `both`, when a captioning that is `translating` fails or is cancel
 
 ```json
 { "uuid": "7638f595-8d85-483f-a109-8b2f33fc3652", "fired_at": "2026-12-11T09:03:10.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" } }
+```
+
+### `file-manager.revoke_read_grant`
+
+Only with `FILE_MANAGER_TRANSPORT=bus` and `FILE_MANAGER_REVOKES_BY_BUS=true`: one per read grant of a captioning that ended, in the transaction that ends it, and one at once for a grant issued after it ended. The answer `read_grant_revoked` is not awaited: a grant the file manager does not know counts as revoked, and every grant expires after `MEDIA_GRANT_SECONDS`. An order no queue takes is given up after `OUTBOX_ORDER_MAX_ATTEMPTS` and only logged. Off, the grants are revoked through the API (`DELETE /v1/grants/{uuid}`) by the job `REMOTE_CANCELLATION`, when `FILE_MANAGER_URL` is set.
+
+```json
+{ "uuid": "6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8a9b", "fired_at": "2026-12-11T09:40:00.000Z", "request": { "uuid": "7f8a9b0c-1d2e-4f3a-9b4c-5d6e7f8a9b0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "grant": { "uuid": "16f551b8-fd40-4468-b1b8-5e6febafb31f" } }
 ```
 
 ## Events published

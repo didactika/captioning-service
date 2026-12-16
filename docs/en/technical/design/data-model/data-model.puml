@@ -76,6 +76,23 @@ package "captioning" {
     TrackStatus: PENDING, READY, STORING, STORED, KEPT, FAILED, CANCELED.
   end note
 }
+package "mirror_file_manager" {
+  entity file {
+    * uuid : uuid
+    --
+    status : FileStatus
+    failure_reason : varchar(80)
+    last_event_fired_at : timestamptz
+    last_event_uuid : uuid
+    last_synced_at : timestamptz
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+  note bottom of file
+    Status: pending_upload, processing, available, failed, expired, deleted.
+    Applied only when newer than last_event_fired_at and last_synced_at.
+  end note
+}
 package "operations" {
   entity process_queue {
     * id : int

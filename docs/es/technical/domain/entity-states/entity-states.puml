@@ -3,21 +3,37 @@
 skinparam linetype polyline
 hide empty description
 
-[*] --> waiting : stored
+[*] --> waiting : stored, start queued
 [*] --> failed : order refused
 [*] --> canceled : cancellation before its order
-waiting --> transcribing : read grant,\ntranscription asked
+waiting --> waiting : file pending_upload or processing\n(waiting_on file_manager.file),\nread grant or caption of a person awaited
+waiting --> transcription_requested : file available,\ntranscribe_media sent
+transcription_requested --> transcribing : transcription_started,\nor the poll sees it running
+transcription_requested --> waiting : address stopped working,\nrenewals left
 transcribing --> waiting : address stopped working,\nrenewals left
-transcribing --> translating : original track written,\ntranslation asked
-transcribing --> completed : no speech, or only\nthe original track ended
-translating --> completed : every track ended,\none stored or kept
-waiting --> failed : no audio, file refused,\nattempts run out
-transcribing --> failed : transcription failed,\nparts mismatch, no track stored
-translating --> failed : no track stored or kept
-waiting --> canceled
+transcribing --> transcribed : every part of the result kept
+waiting --> transcribed : caption of a person found
+transcribed --> translation_requested : original track written,\ntranslate_content sent
+transcribed --> publishing : no target language
+transcribed --> completed : no speech
+translation_requested --> translating : translation_started,\nor a language done
+translation_requested --> publishing : every language ended
+translating --> publishing : every language ended\n(completed or partially_completed)
+publishing --> completed : every track stored or kept
+publishing --> completed_with_failures : some stored or kept,\nsome failed
+publishing --> failed : no track stored or kept
+waiting --> failed : file failed, expired or deleted,\nno audio, deadline passed twice
+transcription_requested --> failed : transcription rejected or failed,\nfile failed or expired, deadline
+transcribing --> failed : transcription failed,\nparts mismatch, deadline
+waiting --> canceled : cancel, file_deleted
+transcription_requested --> canceled
 transcribing --> canceled
+transcribed --> canceled
+translation_requested --> canceled
 translating --> canceled
+publishing --> canceled
 completed --> [*]
+completed_with_failures --> [*]
 failed --> [*]
 canceled --> [*]
 @enduml

@@ -114,6 +114,7 @@ Cancel a captioning in progress, the same as the order `cancel_captioning`. Its 
 | `language` | text or `null` | The language of the speech as the transcription found it |
 | `target_languages` | list | The target languages asked for |
 | `transcription.uuid` | uuid or `null` | The `request.uuid` sent to the transcription service |
+| `transcription.finished_at` | date-time or `null` | When the whole transcript arrived, by the clock of the database |
 | `translation.uuid` | uuid or `null` | The `request.uuid` sent to the translation service |
 | `tracks` | list | The tracks, original first, then by language |
 | `failure` | object or `null` | `reason_code`, `message`, `retryable`, when it failed |

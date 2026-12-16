@@ -6,12 +6,46 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- The life of a file in the file manager: `file_created`, `file_imported`, `file_failed` and
+  `file_expired` are taken besides `file_available` and `file_deleted`, and the status of every
+  file is mirrored in `mirror_file_manager.file`, ordered by `fired_at` (an older event changes
+  nothing). A captioning is never sent anywhere while its file is `pending_upload` or
+  `processing`: it waits (`waiting_on: file_manager.file`, a new value), looking again every
+  thirty seconds, until the file is available or its deadline passes. A file that fails or
+  expires fails every captioning of it in progress with `file_manager_file_failed` or
+  `file_manager_file_expired` (not retryable); one asked for later fails at its start, and a
+  file deleted before the start fails it with `file_manager_file_deleted`. A file imported is
+  never captioned on its own. Through the API, the start reads the status of the file once, and a
+  grant refused with `409 file_not_available` waits instead of spending an attempt.
+- `FILE_MANAGER_REVOKES_BY_BUS` (default `false`): with `FILE_MANAGER_TRANSPORT=bus`, the read grants
+  of a captioning that ended are revoked with the order `revoke_read_grant`, in the transaction
+  that ends it. Turn it on once the file manager takes that order. A grant issued after its
+  captioning ended is now revoked at once, by the bus or through the API.
+- `transcription.finished_at` in the API: when the whole transcript arrived.
+
 ### Fixed
 
 - Worker: a kind of work may have a maximum runtime (`maxRuntimeMsFor`); a run past it has its
   signal aborted, so work that can stop does, and counts as a failed attempt, so a stuck call never
   holds a slot for ever. Runners receive the signal. Queueing takes a delay measured by the database
   clock (`delayMs`). A kind with no runner fails instead of being reported as canceled.
+- Every instant the service writes is read from the clock of the database: `finished_at`,
+  `started_at`, `stored_at`, `transcribed_at`, the history of a new captioning, the `fired_at` of
+  every event and order, and the delays of the jobs it queues (a refused grant, a refused store,
+  the first poll).
+- The outbox refuses to write an event outside the transaction of the change it tells about; an
+  alert that tells of no change is written on its own.
+- `transcription_failed` reads `failure.side`: with `requester` its `retryable` stands; with
+  `service` a cause that passes is retryable too. `translation_request_completed` with
+  `status: failed` fails the languages it does not name with the failure of the whole request
+  rather than `translation_not_reported`.
+- A caption written by a person that arrives after the captioning went on without it is noted in
+  its history instead of being dropped without a trace.
+- A file manager that answers `410 file_deleted` is no longer taken as a missing file
+  (`file_manager_not_found`) but as `file_manager_file_deleted`.
+
 - `created_at` and `updated_at` are stamped by the database clock: triggers set `created_at` on
   every insert and `updated_at` on every insert and update, for every table of the service (the
   tables of the bus library excepted), with `clock_timestamp()` so rows of one transaction keep

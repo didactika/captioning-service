@@ -3,17 +3,19 @@ import { ConfigService } from "@nestjs/config";
 import { CaptioningStatus, ProcessType, type Captioning, type ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { CaptioningLedger, QUEUE_PRIORITY } from "../captionings/captioning-ledger";
+import Failures from "../captionings/failures";
 import { FileManagerClient } from "../clients/file-manager.client";
 import { GrantVault } from "../events/security/grant-vault";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { Dispatcher } from "./dispatcher";
+import { FILE_WAIT_MS, FileAvailability } from "./file-availability";
 import { FileManagerOrders } from "./file-manager-orders";
 import { ManualCaptions } from "./manual-captions";
 import { ServiceOutcomes } from "./service-outcomes";
 import type { MediaFacts } from "../../types/captionings/captioning-ledger.types";
+import type { FileCheck } from "../../types/files/file-mirror.types";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
-import type { GrantJobDetails } from "../../types/work/remote-cleanup.types";
 
 /**
  * `CAPTIONING_START`: sends the captioning to the transcription service at
@@ -35,7 +37,15 @@ import type { GrantJobDetails } from "../../types/work/remote-cleanup.types";
  * again sends the same one and no transcription is paid twice, and a
  * cancellation while the call is on its way knows what to cancel.
  *
- * Before any of that, when the request tells the language of the speech and
+ * Before anything is sent, the file must be available ({@link FileAvailability}):
+ * while its content has not arrived (`pending_upload`) or its provider
+ * prepares it (`processing`), the captioning waits for it, looking again every
+ * thirty seconds, until its deadline; a file the file manager gave up
+ * (`failed`) or whose upload closed empty (`expired`) fails the captioning
+ * with `file_manager_file_failed` or `file_manager_file_expired`, and a file
+ * deleted with `file_manager_file_deleted`.
+ *
+ * Then, when the request tells the language of the speech and
  * `EXISTING_MANUAL_CAPTIONS=use`, the caption a person wrote in that language
  * is looked for: when the file has one, nothing is transcribed and
  * `TRANSCRIPT_READY` is queued to translate from it.
@@ -57,6 +67,7 @@ export class StartRunner implements ProcessRunner {
         private readonly queue: ProcessQueueService,
         private readonly outcomes: ServiceOutcomes,
         private readonly vault: GrantVault,
+        private readonly availability: FileAvailability,
     ) {
         this.grantSeconds = config.getOrThrow<number>("MEDIA_GRANT_SECONDS");
         this.fileManagerByBus = config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus";
@@ -73,10 +84,25 @@ export class StartRunner implements ProcessRunner {
     }
 
     private async start(process: ProcessQueue): Promise<ProcessOutcome> {
-        const { captioningUuid, grant } = process.details as unknown as GrantJobDetails;
+        const { captioningUuid, grant } = process.details as unknown as CaptioningJobDetails;
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
         if (!captioning || captioning.status !== CaptioningStatus.WAITING) return { id: process.id, result: "skipped", reason: `the captioning is ${captioning?.status.toLowerCase() ?? "gone"}` };
+
+        let file: FileCheck = { status: null, failureReason: null, facts: {} };
+
+        if (!grant) {
+            try {
+                file = await this.availability.check(captioning);
+            } catch (error) {
+                return await this.handle(process, captioning.uuid, error);
+            }
+
+            const unavailable = await this.unavailable(process, captioning, file);
+
+            if (unavailable) return unavailable;
+        }
+
         if (captioning.sourceLanguage && !grant) {
             let caption: Awaited<ReturnType<ManualCaptions["find"]>>;
 
@@ -97,7 +123,7 @@ export class StartRunner implements ProcessRunner {
             }
         }
 
-        if (this.dispatcher.mediaOnDemand && !grant) return await this.send(process, captioning, {});
+        if (this.dispatcher.mediaOnDemand && !grant) return await this.send(process, captioning, file.facts);
 
         if (this.fileManagerByBus && !grant) {
             const asked = await this.ledger.grantAsked(captioningUuid, async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid, captioning.rendition ?? "audio"));
@@ -116,11 +142,7 @@ export class StartRunner implements ProcessRunner {
 
                 url = opened;
             } else {
-                if (!captioning.libraryProvider) {
-                    const file = await this.files.file(captioning.fileUuid);
-
-                    media = { ...media, libraryProvider: file.library.provider, libraryExternalId: file.library.external_id, fileName: file.name };
-                }
+                if (!captioning.libraryProvider) media = { ...media, ...file.facts };
 
                 const issued = await this.files.grant(captioning.fileUuid, media.rendition ?? "audio", this.grantSeconds);
 
@@ -173,6 +195,32 @@ export class StartRunner implements ProcessRunner {
         await this.ledger.dispatchAbandoned(captioning.uuid, { transcriptionUuid });
 
         return { id: process.id, result: "skipped", reason: "the captioning ended while the transcription was asked" };
+    }
+
+    /**
+     * What the start does when the file of the captioning is not available.
+     *
+     * @param process - The job.
+     * @param captioning - The captioning, waiting.
+     * @param file - Where the file is.
+     * @returns How the job ends, or `null` when the file may be read.
+     */
+    private async unavailable(process: ProcessQueue, captioning: Captioning, file: FileCheck): Promise<ProcessOutcome | null> {
+        switch (file.status) {
+            case "pending_upload":
+            case "processing":
+                return await this.ledger.fileAwaited(captioning.uuid)
+                    ? { id: process.id, result: "notYet", reason: `the file is ${file.status}`, retryAfterMs: FILE_WAIT_MS }
+                    : { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
+            case "failed":
+            case "expired":
+            case "deleted":
+                await this.ledger.fail(captioning.uuid, Failures.ofFile(file.status, file.failureReason));
+
+                return { id: process.id, result: "skipped", reason: `the file is ${file.status}` };
+            default:
+                return null;
+        }
     }
 
     private async handle(process: ProcessQueue, uuid: string, error: unknown): Promise<ProcessOutcome> {

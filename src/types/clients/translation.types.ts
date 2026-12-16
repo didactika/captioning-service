@@ -5,7 +5,8 @@ export interface RemoteTranslation {
     readonly uuid: string;
     readonly status: "queued" | "planning" | "translating" | "completed" | "partially_completed" | "failed" | "canceled";
     readonly targets: { language: string; status: string; routes: { model: string }[]; failure: { reason_code: string; message: string } | null }[];
-    readonly failure: { reason_code: string; message: string } | null;
+    /** With `failed`: why no language could be translated. */
+    readonly failure: { reason_code: string; message: string; retryable?: boolean } | null;
     /** When the translation service took it. */
     readonly created_at?: string;
 }

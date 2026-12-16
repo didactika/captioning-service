@@ -72,4 +72,5 @@ export type ServiceEvent =
     | { name: "cancel_translation"; namespace: string; body: { request: { uuid: string } } }
     | { name: "issue_read_grant"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; rendition: string; expires_in_seconds: number } }
     | { name: "read_attachment"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; attachment: { kind: string; language: string; origin: "manual" } } }
-    | { name: "store_attachment"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; attachment: { kind: string; key: string; label: string; language: string; origin: "generated"; media_type: string; content: string }; replace: "generated_only" } };
+    | { name: "store_attachment"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; attachment: { kind: string; key: string; label: string; language: string; origin: "generated"; media_type: string; content: string }; replace: "generated_only" } }
+    | { name: "revoke_read_grant"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; grant: { uuid: string } } };

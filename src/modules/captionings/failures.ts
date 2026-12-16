@@ -49,14 +49,39 @@ export default class Failures {
     }
 
     /**
-     * A failure another service told: its code under the stage, and its own word on whether asking again can work.
+     * A failure another service told: its code under the stage, and whether
+     * asking again can work. When it says the request was rejected
+     * (`side: requester`: the medium, its address or its languages were not
+     * acceptable), its own word stands, since a new request sends the same
+     * file; when it could not finish (`side: service`) or does not say, a
+     * cause that passes is retryable too.
      *
      * @param stage - The stage of that service.
      * @param failure - What it told.
      * @returns The failure.
      */
     public static remote(stage: FailureStage, failure: ReceivedFailure): FailureBody {
-        return Failures.of(stage, failure.reason_code, failure.message, failure.retryable || Failures.TRANSIENT.has(Failures.cause(stage, failure.reason_code)));
+        const passes = failure.side !== "requester" && Failures.TRANSIENT.has(Failures.cause(stage, failure.reason_code));
+
+        return Failures.of(stage, failure.reason_code, failure.message, failure.retryable || passes);
+    }
+
+    /**
+     * The failure of a captioning whose file will never be available: the
+     * file manager gave it up (`file_failed`), its content did not arrive
+     * before its upload closed (`file_expired`), or it was deleted before the
+     * captioning started (`file_deleted`). Not retryable: a new request for
+     * the same file meets the same file.
+     *
+     * @param status - What became of the file.
+     * @param reason - Why it failed, as the file manager tells it, when it does.
+     * @returns The failure.
+     */
+    public static ofFile(status: "failed" | "expired" | "deleted", reason: string | null): FailureBody {
+        if (status === "failed") return Failures.of("file_manager", "file_failed", `The file manager gave the file up${reason ? ` (${reason})` : ""}: its content will never be available.`, false);
+        if (status === "expired") return Failures.of("file_manager", "file_expired", "The content of the file did not arrive before the file manager closed its upload.", false);
+
+        return Failures.of("file_manager", "file_deleted", "The file was deleted before the captioning started.", false);
     }
 
     /**

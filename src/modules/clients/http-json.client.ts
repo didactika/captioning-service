@@ -79,7 +79,10 @@ export abstract class HttpJsonClient {
 
         this.log(operation, path, ServiceCallStatus.failed, started, { status: response.status, code });
 
-        throw new ServiceError(this.endpoint.name, kind, response.status, code, (body as { detail?: string } | null)?.detail ?? `${this.endpoint.name} answered ${response.status}`);
+        const problem = body as { detail?: string; reason?: string } | null;
+        const detail = problem?.detail ?? `${this.endpoint.name} answered ${response.status}`;
+
+        throw new ServiceError(this.endpoint.name, kind, response.status, code, problem?.reason ? `${detail} (${problem.reason})` : detail);
     }
 
     private static kindOf(status: number): ServiceErrorKind {

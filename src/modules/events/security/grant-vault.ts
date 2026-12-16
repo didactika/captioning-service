@@ -2,9 +2,8 @@ import { Injectable } from "@nestjs/common";
 import { createPublicKey } from "node:crypto";
 import EventCrypto from "./event-crypto";
 import { MessageKeys } from "./message-keys";
-import type { CaptioningJobDetails } from "../../../types/queue/process-details.types";
+import type { CaptioningJobDetails, KeptGrant } from "../../../types/queue/process-details.types";
 import type { ProcessOutcome } from "../../../types/queue/process-queue.types";
-import type { GrantJobDetails, KeptGrant } from "../../../types/work/remote-cleanup.types";
 
 /** What the address of a grant is sealed with, so that it opens only as one. */
 const CONTEXT = "captioning.process_queue\ngrant.url";
@@ -59,7 +58,7 @@ export class GrantVault {
     public static settled(details: CaptioningJobDetails, outcome: ProcessOutcome): ProcessOutcome {
         if (outcome.result === "retry" || outcome.result === "notYet") return outcome;
 
-        const current = (outcome.newDetails ?? details) as unknown as GrantJobDetails;
+        const current = (outcome.newDetails ?? details) as unknown as CaptioningJobDetails;
 
         if (!current.grant?.url) return outcome;
 
@@ -75,7 +74,7 @@ export class GrantVault {
      * @returns The details without the address.
      */
     public static scrubbed<T>(details: T): T {
-        const current = details as unknown as GrantJobDetails;
+        const current = details as unknown as CaptioningJobDetails;
 
         if (!current?.grant?.url) return details;
 
