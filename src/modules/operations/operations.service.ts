@@ -3,6 +3,9 @@ import { ConfigService } from "@nestjs/config";
 import { Prisma, ProcessStatus } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 
+/** The statuses the queue is counted by: what waits, runs or failed. Finished work, most of the table, is left out, so the count reads the index of the statuses instead of the whole queue. */
+const COUNTED: readonly ProcessStatus[] = [ProcessStatus.PENDING, ProcessStatus.PROCESSING, ProcessStatus.RETRYING, ProcessStatus.FAILED];
+
 const WINDOW_SECONDS = 3600;
 
 /**
@@ -16,6 +19,8 @@ const WINDOW_SECONDS = 3600;
 export class OperationsService {
     private readonly cacheMs: number;
 
+    private readonly namespace: string;
+
     private readonly cache = new Map<string, { at: number; value: Promise<unknown> }>();
 
     public constructor(
@@ -23,6 +28,7 @@ export class OperationsService {
         private readonly prisma: PrismaService,
     ) {
         this.cacheMs = (config.get<number>("OPERATIONS_CACHE_SECONDS") ?? 15) * 1000;
+        this.namespace = config.getOrThrow<string>("EVENT_NAMESPACE");
     }
 
     /**
@@ -55,7 +61,7 @@ export class OperationsService {
     }
 
     private async countQueue(): Promise<{ types: Record<string, unknown>[] }> {
-        const rows = await this.prisma.processQueue.groupBy({ by: ["type", "status"], _count: { _all: true }, _min: { availableAt: true } });
+        const rows = await this.prisma.processQueue.groupBy({ by: ["type", "status"], where: { status: { in: [...COUNTED] } }, _count: { _all: true }, _min: { availableAt: true } });
         const types = new Map<string, { type: string; pending: number; processing: number; retrying: number; failed: number; oldest_pending_seconds: number }>();
 
         for (const row of rows) {
@@ -89,7 +95,7 @@ export class OperationsService {
     private async countMetrics(): Promise<Record<string, unknown>> {
         const since = new Date(Date.now() - WINDOW_SECONDS * 1000);
         const [metricRows, queue, calls] = await Promise.all([
-            this.prisma.resilientMqMetricEvent.groupBy({ by: ["name"], where: { timestamp: { gte: since } }, _count: { _all: true } }),
+            this.prisma.resilientMqMetricEvent.groupBy({ by: ["name"], where: { namespace: this.namespace, timestamp: { gte: since } }, _count: { _all: true } }),
             this.queue(),
             this.prisma.$queryRaw<{ service: string; total: bigint; failed: bigint; average_ms: number | null }[]>(Prisma.sql`
                 SELECT "service",

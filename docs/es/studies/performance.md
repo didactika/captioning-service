@@ -103,3 +103,15 @@ El tiempo de un subtitulado en esta ejecución es el de la cola en que espera, n
 2. `DATABASE_URL=<base de datos> npx prisma migrate deploy`.
 3. `BENCH_DATABASE_URL=<base de datos> BENCH_RABBITMQ_URL=<broker> BENCH_CAPTIONINGS=2000 BENCH_MANUAL=1050 node tools/bench-flow.mjs`. La base de datos se vacía, así que su nombre debe contener `bench`. `BENCH_LATENCY_MS` retrasa cada respuesta de los sustitutos, `BENCH_STAGGER_MS` separa los eventos de una respuesta y, con `pg_stat_statements` instalado, también se imprimen las sentencias más usadas.
 4. `BENCH_DATABASE_URL=<base de datos> BENCH_CAPTIONINGS=20000 node tools/bench-database.mjs` para las sentencias.
+
+## El worker, el grupo de conexiones y las tablas de la cola, como en los otros servicios
+
+Medido el 16 de diciembre de 2026 del mismo modo, después de que los servicios de transcripción y de traducción encontraran esto en sus propias colas: `jit=off` en cada conexión, la reclamación de todos los tipos actualizando sus filas por un array de ids, los tipos encontrados vacíos omitidos durante un segundo salvo que termine un trabajo que los alimenta, un único resultado escrito sin transacción, las operaciones contando solo los trabajos abiertos y las cifras del bus de su espacio de nombres, y umbrales de autovacuum para las tablas más activas.
+
+| Sentencia, 20 000 subtitulados y 3 050 inicios esperando | Antes (ms) | Después (ms) |
+|---|---|---|
+| Reclamación de todos los tipos | 3,9 (unida al conjunto elegido) | 4,6 (por un array de ids) |
+| Recuentos de la cola de las operaciones | 26,9 | 1,5 |
+| Cifras del bus de la última hora | 4,1 | 0,5 |
+
+Las reclamaciones de este servicio son lo bastante baratas para que PostgreSQL nunca las compilara (con JIT o sin él tardan lo mismo) y el planificador unía las filas elegidas por la clave primaria, así que ninguno de los dos cambios las mueve aquí; se mantienen para que una cola mayor o una estimación peor no las convierta en los planes lentos que encontraron los otros servicios. Un lote de 450 subtitulados se vació en 95 s de media antes y después (84, 92 y 110 s antes; 97, 91 y 98 s después), con las mismas sentencias y commits: casi todos los trabajos de este servicio los encola el suscriptor, no otro trabajo, así que un tipo encontrado vacío se vuelve a pedir como mucho un segundo después, algo que esta ejecución no mostró.

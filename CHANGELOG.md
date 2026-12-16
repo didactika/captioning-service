@@ -35,6 +35,13 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Changed
 
+- The worker, the pool and the queue tables work as in the transcription and translation
+  services: every connection opens with `jit=off` (not behind PgBouncer, where it is set for the
+  role); the claim of every kind updates the rows it picked by an array of ids, so the planner
+  never reads the whole queue to join them; a kind the queue had none of is not asked for again
+  for a second unless a job that feeds it ends (`feeds` of each route); a single result is written
+  in one statement without a transaction around it; the queue counts of the operations read only
+  the open jobs, and the bus figures only those of the namespace of the service. The process queue, the captionings, their tracks and result parts, and the outbox and inbox are analyzed after 2 % of their rows change and vacuumed after 5 % (migration `20261217100000_autovacuum_for_queues`, storage settings only). Measured with 20 000 captionings: the queue counts 27 ms → 1.6 ms, the bus figures 4.1 ms → 0.5 ms; a bulk of 450 drains in the same time as before (95 s on average of three runs each).
 - Fewer commits for the same work, measured with 450 captionings through stand-ins of the other
   services (`tools/bench-flow.mjs`): 209 commits per captioning before, 84 now, and the run
   drained in 110 s instead of 174 s. The outbox claims a batch in one statement and writes the

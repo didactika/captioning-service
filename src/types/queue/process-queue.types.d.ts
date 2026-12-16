@@ -125,6 +125,11 @@ export interface ProcessRoute {
     runner: ProcessRunner;
     /** How many of it run at once. Zero leaves it queued and unclaimed. */
     concurrency: number;
+    /**
+     * The kinds of work a run of it may queue, which the worker looks for again
+     * as soon as it finishes rather than at its next look at the queue.
+     */
+    feeds?: readonly ProcessType[];
 }
 
 /** Every kind of work a worker runs, and how. */
