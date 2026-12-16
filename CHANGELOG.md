@@ -27,6 +27,10 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
+- Worker: a kind of work may have a maximum runtime (`maxRuntimeMsFor`); a run past it has its
+  signal aborted, so work that can stop does, and counts as a failed attempt, so a stuck call never
+  holds a slot for ever. Runners receive the signal. Queueing takes a delay measured by the database
+  clock (`delayMs`). A kind with no runner fails instead of being reported as canceled.
 - Every instant the service writes is read from the clock of the database: `finished_at`,
   `started_at`, `stored_at`, `transcribed_at`, the history of a new captioning, the `fired_at` of
   every event and order, and the delays of the jobs it queues (a refused grant, a refused store,

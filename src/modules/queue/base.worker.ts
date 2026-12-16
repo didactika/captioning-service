@@ -73,6 +73,19 @@ export abstract class BaseWorker {
         return 6 * 60 * 60 * 1000;
     }
 
+    /**
+     * How long one run of a process of this kind may take before it is given
+     * up on: its signal is aborted, so work that can stop does, and the run
+     * counts as a failed attempt, so a stuck call never holds a slot for ever.
+     * No limit by default; a worker sets one per kind.
+     *
+     * @param _type - The kind of work.
+     * @returns Milliseconds, or null for no limit.
+     */
+    protected maxRuntimeMsFor(_type: ProcessType): number | null {
+        return null;
+    }
+
     /** The first wait after the queue empties. */
     protected abstract readonly minIntervalMs: number;
 
@@ -132,9 +145,10 @@ export abstract class BaseWorker {
      * one dependency that cannot be reached does not disturb the others.
      *
      * @param process - A process this worker claimed.
+     * @param signal - Aborted when the process runs past {@link BaseWorker.maxRuntimeMsFor}.
      * @returns How it went.
      */
-    protected abstract runOne(process: ProcessQueue): Promise<ProcessOutcome>;
+    protected abstract runOne(process: ProcessQueue, signal: AbortSignal): Promise<ProcessOutcome>;
 
     /**
      * Starts the worker and blocks until it is asked to stop.
@@ -341,8 +355,32 @@ export abstract class BaseWorker {
             return { process, outcome: { id: process.id, result: "failed", error }, startedAt };
         }
 
+        const controller = new AbortController();
+        const limit = this.maxRuntimeMsFor(process.type);
+        let timer: NodeJS.Timeout | undefined;
+
         try {
-            return { process, outcome: await this.runOne(process), startedAt };
+            const running = this.runOne(process, controller.signal);
+
+            running.catch(() => undefined);
+
+            const outcome = limit === null
+                ? await running
+                : await Promise.race([
+                    running,
+                    new Promise<ProcessOutcome>((resolve) => {
+                        timer = setTimeout(() => {
+                            controller.abort();
+
+                            const error = new Error(`Ran for more than ${limit} ms and was given up on`);
+
+                            error.name = "RuntimeExceeded";
+                            resolve({ id: process.id, result: "retry", error });
+                        }, limit);
+                    }),
+                ]);
+
+            return { process, outcome, startedAt };
         } catch (error) {
             return {
                 process,
@@ -353,6 +391,8 @@ export abstract class BaseWorker {
                 },
                 startedAt,
             };
+        } finally {
+            if (timer) clearTimeout(timer);
         }
     }
 

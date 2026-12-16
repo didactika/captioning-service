@@ -400,6 +400,7 @@ export class ProcessQueueService {
 
         const priority = options.priority ?? ProcessQueueService.DEFAULT_PRIORITY;
         const availableAt = options.availableAt ?? null;
+        const delayMs = options.delayMs === undefined ? null : Math.max(0, Math.round(options.delayMs));
 
         return this.client.$queryRaw<ProcessQueue[]>`
             INSERT INTO "operations"."process_queue" (
@@ -411,7 +412,7 @@ export class ProcessQueueService {
                    entry."details"::jsonb,
                    NULLIF(entry."dedupe_key", ''),
                    ${priority},
-                   COALESCE(${availableAt}::timestamptz, NOW()),
+                   COALESCE(NOW() + (${delayMs}::bigint * INTERVAL '1 millisecond'), ${availableAt}::timestamptz, NOW()),
                    NOW(),
                    NOW()
             FROM unnest(${dedupeKeys}::text[], ${payloads}::text[])

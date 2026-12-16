@@ -37,13 +37,13 @@ export abstract class RoutedWorker extends BaseWorker {
      * @param process - The claimed process.
      * @returns How it went, or a cancellation when nothing here runs its kind.
      */
-    protected async runOne(process: ProcessQueue): Promise<ProcessOutcome> {
+    protected async runOne(process: ProcessQueue, signal?: AbortSignal): Promise<ProcessOutcome> {
         const route = this.routes[process.type];
 
         if (!route) {
-            return { id: process.id, result: "canceled", reason: `nothing here runs ${process.type}` };
+            return { id: process.id, result: "failed", error: new Error(`Nothing here runs ${process.type}: the worker is not configured for it`) };
         }
 
-        return await route.runner.run(process);
+        return await route.runner.run(process, signal);
     }
 }
