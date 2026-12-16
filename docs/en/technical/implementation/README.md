@@ -19,3 +19,4 @@ This folder links the model to the code. The [code map](./code-map.md) lists eac
 | UC-006 | Cancel a captioning | [implementation](./use-cases/cancelCaptioning/README.md) |
 | UC-007 | Operate the service | [implementation](./use-cases/operateService/README.md) |
 | UC-008 | Create keys | [implementation](./use-cases/createKeys/README.md) |
+| UC-009 | Review a captioning | [implementation](./use-cases/reviewCaptioning/README.md) |

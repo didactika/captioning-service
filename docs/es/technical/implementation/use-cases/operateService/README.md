@@ -20,18 +20,18 @@ Diseño: [README](../../../design/use-cases/operateService/README.md)
 | Elemento | Tipo | Ubicación | Verificado |
 | --- | --- | --- | --- |
 | `OperationsController` | controlador | `src/modules/operations/operations.controller.ts:10` | sí |
-| `OperationsService` | servicio | `src/modules/operations/operations.service.ts:13` | sí |
-| `ServiceWorker` | worker | `src/modules/worker/service.worker.ts:44` | sí |
-| `RetentionRunner` | ejecutor | `src/modules/worker/runners/retention.runner.ts:17` | sí |
-| `ProcessQueueService` | cola | `src/modules/queue/process-queue.service.ts:24` | sí |
+| `OperationsService` | servicio | `src/modules/operations/operations.service.ts:19` | sí |
+| `ServiceWorker` | worker | `src/modules/worker/service.worker.ts:68` | sí |
+| `RetentionRunner` | ejecutor | `src/modules/worker/runners/retention.runner.ts:21` | sí |
+| `ProcessQueueService` | cola | `src/modules/queue/process-queue.service.ts:25` | sí |
 
 ## Pruebas
 
 | Prueba | Cubre | Ubicación |
 | --- | --- | --- |
 | removes what passed its retention | flujo principal | `tests/integration/worker.spec.ts:28` |
-| fails one track when its publication runs out of attempts, and closes the captioning | RN-016 | `tests/integration/worker.spec.ts:56` |
-| fails the whole captioning when its start runs out of attempts | RN-016 | `tests/integration/worker.spec.ts:72` |
-| gives up on a job that keeps asking to be tried again once it reaches the attempt ceiling | RN-016 | `tests/integration/worker.spec.ts:84` |
-| waits longer after each failed attempt, up to a ceiling | flujo principal | `tests/unit/shared.spec.ts:63` |
-| asks each runtime only for what it uses | flujo principal | `tests/unit/shared.spec.ts:45` |
+| fails one track when its publication runs out of attempts, and closes the captioning | RN-016 | `tests/integration/worker.spec.ts:62` |
+| fails the whole captioning when its start runs out of attempts | RN-016 | `tests/integration/worker.spec.ts:78` |
+| gives up on a job that keeps asking to be tried again once it reaches the attempt ceiling | RN-016 | `tests/integration/worker.spec.ts:90` |
+| waits longer after each failed attempt, up to a ceiling | flujo principal | `tests/unit/shared.spec.ts:72` |
+| asks each runtime only for what it uses | flujo principal | `tests/unit/shared.spec.ts:52` |

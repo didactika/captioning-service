@@ -41,6 +41,7 @@ Analysis: [README](../../../analysis/use-cases/cancelCaptioning/README.md)
 | Table or entity | Operation |
 | --- | --- |
 | `captioning.captioning` | update to `CANCELED` |
-| `captioning.track` | update open ones to `CANCELED` |
+| `captioning.track` | update open and held ones to `CANCELED` |
 | `operations.process_queue` | insert `REMOTE_CANCELLATION` |
-| `resilientmq.outbox_events` | insert `captioning_canceled` and cancel orders |
+| `resilientmq.outbox_events` | insert `captioning_canceled`, cancel orders and `revoke_read_grant` |
+| `operations.audit_log` | insert the cancellation through the API |

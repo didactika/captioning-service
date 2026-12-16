@@ -22,7 +22,7 @@ Requisitos: [README](../../../requirements/use-cases/followCaptioning/README.md)
 | Captionings API | boundary | Lee un subtitulado o una página. |
 | Captioning reader | control | Aplica la visibilidad y la paginación. |
 | Captioning views | control | Convierte las filas guardadas en lo que muestra la API. |
-| Captioning, Track | entity | El subtitulado y sus pistas. |
+| Captioning, Track, Review entry | entity | El subtitulado, sus pistas y lo que debe comprobar una revisión. |
 
 ## Colaboración
 
@@ -30,4 +30,4 @@ Requisitos: [README](../../../requirements/use-cases/followCaptioning/README.md)
 
 ## Notas
 
-Los subtitulados que inicia `file_available` pertenecen al propio servicio; un solicitante los ve con `captionings:read_all`.
+Los subtitulados que inicia `file_available` pertenecen al propio servicio; un solicitante los ve con `captionings:read_all`. Un revisor lista `status=needs_review` con `captionings:read_all` para encontrar todos los subtitulados que esperan una revisión.

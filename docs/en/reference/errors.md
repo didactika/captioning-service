@@ -55,7 +55,7 @@ A problem never carries a stack trace or internal data.
 | 404 | `not_found` | The captioning does not exist, or belongs to another requester (to cancel, whatever the scopes); or the route does not exist | No | Check the `uuid`, or use a key with `captionings:read_all` |
 | 405 | `method_not_allowed` | The route does not take that method | No | Correct the method |
 | 409 | `request_uuid_taken` | Another requester already used this `request.uuid` | No | Use another uuid |
-| 409 | `captioning_in_progress` | The file already has a captioning `waiting`, `transcribing` or `translating`; `detail` says `The file already has a captioning in progress; cancel it or wait for it to end.` | Yes, once it has ended | Wait for it to end, or cancel it |
+| 409 | `captioning_in_progress` | The file already has a captioning that has not ended, from `waiting` to `publishing`, or in `needs_review`; `detail` says `The file already has a captioning in progress; cancel it or wait for it to end.` | Yes, once it has ended | Wait for it to end, or cancel it |
 | 409 | `not_in_review` | A decision of a review (`approve`, `retranscribe`, `reject`) about a captioning that is not in `needs_review`, or that another decision moved first | No | Read the captioning; only one in `needs_review` takes a decision |
 | 409 | `auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and this service already stored automatic captions of the file | No | Send `"force": true` to caption it again |
 | 413 | `payload_too_large` | The body is larger than `BODY_LIMIT_BYTES` | No | Send a smaller body |
@@ -76,7 +76,7 @@ A captioning that ends `failed` has `failure`:
 
 | Field | Meaning |
 |---|---|
-| `stage` | The stage it failed in: `request`, `file_manager`, `transcription`, `translation`, `publication` or `captioning` (this service itself) |
+| `stage` | The stage it failed in: `request`, `file_manager`, `transcription`, `translation`, `publication`, `review` (a person rejected it) or `captioning` (this service itself) |
 | `reason_code` | A stable code, always `<stage>_<cause>`. Codes built from another service's code are that code under the stage, cut at 80 characters |
 | `message` | What happened, in words |
 | `retryable` | Whether asking again for the captioning of the file, with a new `request.uuid`, may succeed. Nothing is retried because of it |

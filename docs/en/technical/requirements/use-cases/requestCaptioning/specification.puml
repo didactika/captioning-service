@@ -4,22 +4,23 @@ skinparam linetype polyline
 hide empty description
 
 state "requestCaptioning" as requestCaptioning {
-  state " " as Start
+  state " " as Sent
   state " " as Checked
+  state " " as Limited
   state " " as Stored
+  state " " as Repeated
   state " " as Refused
 
-  [*] --> Start
-  Start --> Checked : Requester names a file and, optionally, the languages and a priority
-  Checked --> Refused : System refuses a second captioning of the file, too many languages or automatic captions it keeps
-  Checked --> Stored : System stores the captioning and queues its start, or returns the one already stored
+  [*] --> Sent : Requester: POST /v1/captionings
+  Sent --> Refused : System answers 401 before reading the body,\n403, 413, 415, 400 or 429
+  Sent --> Checked : System accepts credential, scope and body,\ntakes the default languages when none were given
+  Checked --> Refused : System answers 422 too_many_languages,\n409 captioning_in_progress or 409 auto_captions_exist
+  Checked --> Limited : within the limits
+  Limited --> Repeated : request.uuid already used
+  Repeated --> [*] : System answers 200 with the stored captioning,\nor 409 request_uuid_taken to another requester
+  Limited --> Stored : System stores the captioning, its start,\ncaptioning_started and the audit entry
+  Stored --> [*] : System answers 201; includes captionFile
   Refused --> [*]
-  Stored --> [*]
-
-  note on link
-    Requester: POST /v1/captionings
-    System: 201 new, 200 repeated
-  end note
 }
 
 @enduml

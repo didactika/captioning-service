@@ -22,7 +22,7 @@ Design: [README](../../../design/use-cases/createKeys/README.md)
 | `main.keys` | command | `src/main.keys.ts` | yes |
 | Service key format | security | `src/modules/auth/service-key.format.ts:8` | yes |
 | `MessageKeys` | security | `src/modules/events/security/message-keys.ts:16` | yes |
-| `ServiceKeyStore` | security | `src/modules/auth/service-key.store.ts:34` | yes |
+| `ServiceKeyStore` | security | `src/modules/auth/service-key.store.ts:35` | yes |
 
 ## Tests
 

@@ -97,7 +97,7 @@ El subtitulado se guarda y su inicio se pone en cola en una sola transacción, y
 1. El `worker` pide la transcripción enseguida: `transcription_requested`; el servicio de transcripción le da turno y pide el medio (`media_requested`), que obtiene un permiso de lectura de una hora; después `transcribing`.
 2. La transcripción pasa a ser la pista original; los demás idiomas se piden al servicio de traducción: `translating`.
 3. Cada pista se guarda en el gestor de archivos a medida que está lista.
-4. El subtitulado termina en `completed` cuando al menos una pista se guardó o se conservó.
+4. El subtitulado termina en `completed` cuando todas las pistas se guardaron o se conservaron, y en `completed_with_failures` cuando unas sí y otras fallaron. Cuando la transcripción o una traducción informaron de tramos que comprobar, espera en `needs_review` hasta que una persona decide: véase [Revisar un subtitulado](page:guides/review-a-captioning).
 
 [Seguir y cancelar](page:guides/follow-and-cancel) muestra cómo seguirlo; [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) explica cada paso.
 

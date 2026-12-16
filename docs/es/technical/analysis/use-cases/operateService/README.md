@@ -22,7 +22,8 @@ Requisitos: [README](../../../requirements/use-cases/operateService/README.md)
 | Operations API | boundary | Salud, cola y métricas. |
 | Operations reader | control | Calcula las cifras. |
 | Service worker, Retention runner | control | Ejecutan la retención y avisan de los trabajos fallidos. |
-| Job, Call log, Captioning | entity | Lo que se cuenta y se borra. |
+| Dead letter replay | control | Reenvía al suscriptor los mensajes de la cola muerta (`replay`). |
+| Job, Call log, Captioning, Message | entity | Lo que se cuenta, se borra o se reenvía. |
 
 ## Colaboración
 
@@ -30,4 +31,4 @@ Requisitos: [README](../../../requirements/use-cases/operateService/README.md)
 
 ## Notas
 
-Los subtitulados solo se borran una vez terminados, por `finished_at`.
+Los subtitulados solo se borran una vez terminados, por `finished_at`; uno en `needs_review` no ha terminado y nunca se borra.

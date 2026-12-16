@@ -9,6 +9,9 @@ class CaptioningsController {
   list()
   get()
   cancel()
+  approve()
+  retranscribe()
+  reject()
 }
 class OperationsController {
   queue()
@@ -24,9 +27,12 @@ class CaptioningsService {
   submit()
   submitOrder()
   fromFileAvailable()
+  fromFileNoted()
+  fromFileEnded()
   fromFileDeleted()
   cancel()
   cancelOrder()
+  review()
   get()
   list()
 }
@@ -56,6 +62,9 @@ class CaptioningLedger {
   trackPublished()
   trackFailed()
   settle()
+  approved()
+  retranscribed()
+  rejected()
   fail()
   cancel()
   deadlinePassed()

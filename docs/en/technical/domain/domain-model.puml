@@ -16,6 +16,7 @@ package "Level 1 - Core" <<level1>> {
     status
     history
     targets
+    review
   }
 }
 
@@ -52,6 +53,12 @@ package "Level 3 - Detail" <<level3>> {
     status
     attempts
   }
+  class "Review entry" as Review {
+    stage
+    language
+    start_ms, end_ms
+    reason
+  }
 }
 
 package "Level 4 - Support" <<level4>> {
@@ -76,6 +83,8 @@ Captioning "1" o-down- "0..2" Remote : asks
 File "1" *-down- "1..*" Rendition : has
 Remote "1" o-down- "0..*" Part : answers in
 Captioning "1" o-down- "0..*" Job : is worked by
+Captioning "1" *-down- "0..*" Review : holds its tracks for
+Remote "1" .down. "0..*" Review : reports
 Rendition "1" -down- "0..*" Grant : is read with
 Captioning "1" .down. "0..*" Message : is announced by
 @enduml

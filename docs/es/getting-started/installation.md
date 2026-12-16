@@ -68,7 +68,7 @@ El `worker` solo lee una clave cuando el transporte de su servicio usa la API: l
 
 ```bash
 docker compose run --rm --no-deps --entrypoint node api dist/main.keys.js \
-  --id admin --scopes captionings:read,captionings:write,operations:read
+  --id admin --scopes captionings:read,captionings:write,captionings:read_all,captionings:review,operations:read
 ```
 
 | Parte | Significado |
@@ -76,7 +76,7 @@ docker compose run --rm --no-deps --entrypoint node api dist/main.keys.js \
 | `docker compose run --rm --no-deps` | Ejecuta una vez un contenedor del servicio `api`, sin arrancar la base de datos, y después lo elimina |
 | `--entrypoint node api dist/main.keys.js` | Ejecuta el comando `keys` de la imagen en lugar de la API |
 | `--id admin` | El nombre de la clave. Pasa a formar parte de la clave e identifica quién hizo cada solicitud |
-| `--scopes …` | Lo que puede hacer la clave. Estos tres ámbitos permiten todas las llamadas de las guías |
+| `--scopes …` | Lo que puede hacer la clave. Estos cinco ámbitos permiten todas las llamadas de las guías: `captionings:read_all` lee los subtitulados de todos los solicitantes, y `captionings:review` decide sobre un subtitulado que espera una revisión |
 
 El comando muestra dos cosas:
 
@@ -88,7 +88,7 @@ Entry for AUTH_KEYS_FILE:
 {
   "id": "admin",
   "hash": "$argon2id$…",
-  "scopes": ["captionings:read", "captionings:write", "operations:read"]
+  "scopes": ["captionings:read", "captionings:write", "captionings:read_all", "captionings:review", "operations:read"]
 }
 ```
 
@@ -100,7 +100,7 @@ Guarde la clave: no se almacena en ningún sitio y no puede volver a mostrarse. 
     {
       "id": "admin",
       "hash": "$argon2id$…",
-      "scopes": ["captionings:read", "captionings:write", "operations:read"]
+      "scopes": ["captionings:read", "captionings:write", "captionings:read_all", "captionings:review", "operations:read"]
     }
   ]
 }

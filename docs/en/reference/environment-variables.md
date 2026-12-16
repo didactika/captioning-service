@@ -89,7 +89,7 @@ Each process sets `RUNTIME_NAME` by itself when it starts, to `api`, `worker`, `
 | `TIMEOUT_TRANSCRIBED_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 or more | How long the transcript may wait for the translation to be asked for |
 | `TIMEOUT_TRANSLATION_REQUESTED_SECONDS` | `259200` | `api`, `worker`, `subscriber` | 60 or more | How long it may wait in the queue of the translation service without progress |
 | `TIMEOUT_TRANSLATING_SECONDS` | `43200` | `api`, `worker`, `subscriber` | 60 or more | How long a translation may run without a part of a result |
-| `TIMEOUT_PUBLISHING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 or more | How long the stores of the tracks may go unanswered. Past any of these, the order of the stage is sent again once; past the next, the stage fails with `<stage>_timeout` |
+| `TIMEOUT_PUBLISHING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 or more | How long the stores of the tracks may go unanswered. Past any of these, the order of the stage is sent again once; past the next, the stage fails with `<stage>_timeout`. `needs_review` has no deadline: it waits for a person |
 
 ## Transports and namespaces
 

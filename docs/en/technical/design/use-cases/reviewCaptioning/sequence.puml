@@ -1,0 +1,51 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Reviewer" as R
+participant "TranscriptReadyRunner\nTranslationReadyRunner" as RR
+participant "CaptioningsController" as CC
+participant "CaptioningsService" as CS
+participant "CaptioningLedger" as L
+database "PostgreSQL" as D
+participant "EventOutbox" as O
+
+== While the captioning is worked (UC-004) ==
+RR -> L : transcriptReady / trackReady(uuid, language, text, review)
+L -> D : review kept, track HELD instead of READY
+L -> L : settle(uuid)
+alt some tracks HELD, every other one ended
+  L -> D : NEEDS_REVIEW, waiting_on captioning.review,\ndeadline_at null, result parts deleted, grants emptied
+  L -> O : revoke_read_grant (bus) and captioning_review_required
+end
+
+== The decision ==
+R -> CC : POST /v1/captionings/{uuid}/approve | retranscribe | reject
+CC -> CS : review(uuid, decision)
+CS -> D : find the captioning (any requester)
+alt not found
+  CC --> R : 404 not_found
+else found
+  CS -> L : approved / retranscribed / rejected(uuid)
+  L -> D : SELECT ... FOR UPDATE, status NEEDS_REVIEW?
+  alt not in NEEDS_REVIEW
+    L --> CS : false
+    CC --> R : 409 not_in_review
+  else approve
+    L -> D : PUBLISHING (review_approved), HELD tracks READY,\nTRACK_PUBLICATION per held track
+    CC --> R : 202 publishing
+  else retranscribe
+    L -> D : WAITING, retranscriptions + 1, tracks and parts deleted,\nreview emptied, CAPTIONING_START
+    CC --> R : 202 waiting
+  else reject
+    L -> D : FAILED review_rejected, HELD tracks FAILED
+    L -> O : captioning_failed, cancel orders
+    CC --> R : 200 failed
+  end
+  opt the decision was taken
+    CC -> D : audit <decision>_captioning
+  end
+end
+
+@enduml

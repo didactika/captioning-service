@@ -18,14 +18,22 @@ database "PostgreSQL" as D
 
 W -> SR : CAPTIONING_START
 SR -> D : captioning waiting?
-SR -> FM : read grant of the rendition audio (its choice)
+alt by the API, or media not on demand
+  SR -> FM : read grant of the rendition audio (its choice)
+end
 SR -> L : transcriptionDispatching(uuid)
 L -> D : lock; request.uuid derived from the captioning, written first
 SR -> DI : transcribe(grant)
 DI -> TS : transcribe_media, POST /v1/transcriptions, or both
 SR -> L : transcriptionRequested(uuid)
 L -> D : WAITING to TRANSCRIPTION_REQUESTED, deadline
-TS --> IN : transcription_started, transcription_completed in parts (event or poll)
+opt by the bus, media on demand
+  TS --> IN : media_requested
+  W -> W : MEDIA_PROVISION
+  W -> FM : read grant of MEDIA_GRANT_SECONDS
+  W -> TS : provide_media (address sealed)
+end
+TS --> IN : transcription_started, transcription_completed in parts,\nwith transcript.review (event or poll)
 IN -> L : transcriptionStarted, transcriptionPart
 L -> D : lock; TRANSCRIBING; keep each part once and count;\nthe last moves to TRANSCRIBED and queues TRANSCRIPT_READY
 W -> TR : TRANSCRIPT_READY
@@ -37,14 +45,19 @@ end
 TR -> DI : translate the other languages (at once)
 DI -> TL : translate_content, POST /v1/translations, or both
 TR -> L : transcribed(uuid)
-L -> D : original track READY, TRACK_PUBLICATION;\nTRANSLATION_REQUESTED with one PENDING track per language,\nor PUBLISHING when there is nothing to translate
+L -> D : original track READY and TRACK_PUBLICATION,\nor HELD with the review when the transcript reported stretches;\nTRANSLATION_REQUESTED with one PENDING track per language,\nor PUBLISHING when there is nothing to translate
 loop each language, in any order
   TL --> IN : translation_completed in parts, translation_failed,\ntranslation_request_completed or translation_canceled
   IN -> L : translationPart, translationEnded…
   L -> D : lock; keep each part once; the last queues TRANSLATION_READY
   W -> LR : TRANSLATION_READY
-  LR -> L : trackReady(uuid, language)
-  L -> D : track READY, TRACK_PUBLICATION;\nPUBLISHING once no track waits for its text
+  LR -> L : trackReady(uuid, language, text, review)
+  alt the language or the transcript reported something
+    L -> D : track HELD, review kept
+  else
+    L -> D : track READY, TRACK_PUBLICATION
+  end
+  L -> D : PUBLISHING once no track waits for its text
 end
 loop each track
   W -> PR : TRACK_PUBLICATION
@@ -56,6 +69,9 @@ loop each track
     PR -> L : trackPublished(stored), on the answer
   end
   L -> D : lock the captioning; track STORED or KEPT, caption_published;\nonce every track ended: COMPLETED, COMPLETED_WITH_FAILURES or FAILED,\ncaptioning_completed or captioning_failed
+end
+opt some tracks HELD, every other one ended
+  L -> D : NEEDS_REVIEW, no deadline, grants revoked,\ncaptioning_review_required (see reviewCaptioning)
 end
 
 @enduml

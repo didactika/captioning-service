@@ -22,6 +22,13 @@ translating --> publishing : every language ended\n(completed or partially_compl
 publishing --> completed : every track stored or kept
 publishing --> completed_with_failures : some stored or kept,\nsome failed
 publishing --> failed : no track stored or kept
+transcribed --> needs_review : tracks held for a review,\nevery other track ended
+translation_requested --> needs_review : tracks held for a review,\nevery other track ended
+translating --> needs_review : tracks held for a review,\nevery other track ended
+publishing --> needs_review : tracks held for a review,\nevery other track ended
+needs_review --> publishing : approve,\nheld tracks queued for their store
+needs_review --> waiting : retranscribe, tracks and review\ndiscarded, new requests
+needs_review --> failed : reject (review_rejected)
 waiting --> failed : file failed, expired or deleted,\nno audio, deadline passed twice
 transcription_requested --> failed : transcription rejected or failed,\nfile failed or expired, deadline
 transcribing --> failed : transcription failed,\nparts mismatch, deadline
@@ -32,6 +39,7 @@ transcribed --> canceled
 translation_requested --> canceled
 translating --> canceled
 publishing --> canceled
+needs_review --> canceled : cancel, file_deleted
 completed --> [*]
 completed_with_failures --> [*]
 failed --> [*]

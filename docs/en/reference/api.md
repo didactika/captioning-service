@@ -180,7 +180,7 @@ The four routes ask for the scope `captionings:read`: whoever may read from the 
 
 ### `GET /v1/operations/queue`
 
-`200` with `types`: for each job type present, `type`, `pending`, `processing`, `retrying`, `failed` and `oldest_pending_seconds`. The job types are `CAPTIONING_START`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION` and `RETENTION_CLEANUP`. See [Operations](page:guides/operations).
+`200` with `types`: for each job type present, `type`, `pending`, `processing`, `retrying`, `failed` and `oldest_pending_seconds`. The job types are `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION` and `RETENTION_CLEANUP`. See [Operations](page:guides/operations).
 
 ### `GET /v1/operations/metrics`
 

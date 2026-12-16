@@ -14,6 +14,10 @@ sourceOfTruth: code
 | Message | tables | `src/database/prisma/schemas/resilientmq.prisma` | yes |
 | Intake and reading of captionings | class | `src/modules/captionings/captionings.service.ts` | yes |
 | Status changes of a captioning | class | `src/modules/captionings/captioning-ledger.ts` | yes |
+| Status sets (timed, active, final; open, unended, final tracks) | constants | `src/modules/captionings/captioning-statuses.ts` | yes |
+| Review of a captioning: what is reported, held tracks, decisions | types, class | `src/types/captionings/review.types.d.ts`, `src/modules/captionings/captioning-ledger.ts` (`trackReady`, `reviewRequired`, `approved`, `retranscribed`, `rejected`) | yes |
+| Names of the requests to the other services | class | `src/modules/captionings/request-uuids.ts` | yes |
+| Deadlines of a captioning | class | `src/modules/worker/captioning-sweeper.ts` | yes |
 | What the other services tell | class | `src/modules/captionings/inbound.service.ts` | yes |
 | File status mirror | table, class | `src/database/prisma/schemas/mirror-file-manager.prisma`, `src/modules/captionings/file-mirror.ts` | yes |
 | Marks of mirrored records deleted | table, class | `src/database/prisma/schemas/operations.prisma` (`deleted_record`), `src/modules/captionings/deleted-record.service.ts` | yes |

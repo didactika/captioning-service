@@ -12,7 +12,7 @@ Postman is a desktop and web application for sending HTTP requests by hand. The 
 |---|---|
 | The collection | [Postman collection](asset:postman/captioning-service.postman_collection.json), or `docs/_assets/postman/captioning-service.postman_collection.json` in the repository |
 | The address of the service | For a local installation, `http://localhost:3000` |
-| A service key | See [Authentication](page:guides/authentication). For every request of this guide it needs `captionings:read`, `captionings:write` and `operations:read` |
+| A service key | See [Authentication](page:guides/authentication). For every request of this guide it needs `captionings:read`, `captionings:write` and `operations:read`; the three requests of a review also need `captionings:review` |
 | The `uuid` of a file | An audio or video of the file manager the service is connected to |
 
 The collection is written by `tools/build-postman.mjs` from `docs/api/openapi.yaml`. It holds one folder per group of operations of the contract, one request per operation and per example body, and every example answer of the contract saved with its request.
@@ -45,6 +45,9 @@ The collection already uses **Bearer Token** authorization with `{{key}}` as the
 | `captionings` | List captionings, newest first | `GET /v1/captionings` | `captionings:read` |
 | `captionings` | Read a captioning: status, tracks, the requests sent to the other services and its history | `GET /v1/captionings/:uuid` | `captionings:read` |
 | `captionings` | Cancel a captioning in progress, and the work asked of the other services | `DELETE /v1/captionings/:uuid` | `captionings:write` |
+| `captionings` | Approve a captioning that waits for a review: its held tracks are stored | `POST /v1/captionings/:uuid/approve` | `captionings:review` |
+| `captionings` | Send a captioning that waits for a review back to the transcription | `POST /v1/captionings/:uuid/retranscribe` | `captionings:review` |
+| `captionings` | Reject a captioning that waits for a review: it fails and nothing is stored | `POST /v1/captionings/:uuid/reject` | `captionings:review` |
 | `contracts` | The contract of this HTTP API, as JSON | `GET /v1/openapi.json` | `captionings:read` |
 | `contracts` | The contract of this HTTP API, as YAML | `GET /v1/openapi.yaml` | `captionings:read` |
 | `contracts` | The contract of the messages of the service, as JSON | `GET /v1/asyncapi.json` | `captionings:read` |

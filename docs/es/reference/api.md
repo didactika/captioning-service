@@ -180,7 +180,7 @@ Las cuatro rutas piden el permiso `captionings:read`: quien puede leer del servi
 
 ### `GET /v1/operations/queue`
 
-`200` con `types`: para cada tipo de trabajo presente, `type`, `pending`, `processing`, `retrying`, `failed` y `oldest_pending_seconds`. Los tipos de trabajo son `CAPTIONING_START`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION` y `RETENTION_CLEANUP`. Véase [Operación](page:guides/operations).
+`200` con `types`: para cada tipo de trabajo presente, `type`, `pending`, `processing`, `retrying`, `failed` y `oldest_pending_seconds`. Los tipos de trabajo son `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION` y `RETENTION_CLEANUP`. Véase [Operación](page:guides/operations).
 
 ### `GET /v1/operations/metrics`
 

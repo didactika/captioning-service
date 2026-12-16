@@ -23,11 +23,13 @@ Requisitos: [README](../../../requirements/use-cases/captionFile/README.md)
 | Start runner | control | Consigue el permiso y pide la transcripción. |
 | Dispatcher | control | Envía trabajo a transcripción y traducción por el bus, la API o ambos. |
 | Inbound | control | Recoge lo que dicen los demás servicios, sin llamar a la red. |
-| Transcript ready runner, Translation ready runner | control | Unen las partes y escriben las pistas. |
+| Transcript ready runner, Translation ready runner | control | Unen las partes, escriben las pistas y las retienen, con las entradas de revisión, cuando el otro servicio informó de tramos. |
+| Media provision runner | control | Da al servicio de transcripción un permiso de lectura corto cuando pide el medio. |
 | Track publication runner | control | Guarda una pista con una condición. |
-| Captioning ledger | control | Hace fallar o cierra el subtitulado. |
+| Captioning ledger | control | Mueve, hace fallar o cierra el subtitulado, o lo deja esperando en `needs_review` cuando hay pistas retenidas. |
+| Captioning sweeper | control | Vuelve a enviar la orden de una etapa pasado su plazo, y la hace fallar pasado el siguiente. |
 | File manager, Transcription service, Translation service | boundary | Los servicios que hacen cada paso. |
-| Captioning, Track, Result part | entity | Lo que se guarda en cada paso. |
+| Captioning, Track, Result part, Review entry | entity | Lo que se guarda en cada paso. |
 
 ## Colaboración
 
@@ -35,4 +37,4 @@ Requisitos: [README](../../../requirements/use-cases/captionFile/README.md)
 
 ## Notas
 
-Una respuesta tardía se asocia por el `request.uuid` que envió el subtitulado, o por su `request.reference` en el caso del gestor de archivos, y se ignora si el subtitulado ya avanzó. El servicio nunca lee el medio él mismo.
+Una respuesta tardía se asocia por el `request.uuid` que envió el subtitulado, o por su `request.reference` en el caso del gestor de archivos, y se ignora si el subtitulado ya avanzó. El servicio nunca lee el medio él mismo. Lo que pasa cuando un subtitulado entra en `needs_review` se realiza en [Revisar un subtitulado](../reviewCaptioning/README.md).

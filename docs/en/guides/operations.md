@@ -34,7 +34,7 @@ It needs `operations:read`.
 
 | Field | Meaning |
 |---|---|
-| `type` | The job type: `CAPTIONING_START`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
+| `type` | The job type: `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
 | `pending` | Waiting for a worker, including jobs that wait for the in-flight limits or for the next poll |
 | `processing` | Being run now |
 | `retrying` | Failed at least once and waiting for their next attempt |
@@ -142,7 +142,8 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 |---|---|---|
 | `notification_generated` | The bus, routing key `captioning.notification_generated` | By `notification.kind`: `captioning_job_failed`, a job ran out of attempts and failed a track or a captioning (`details` says which job, which captioning, which language and why); `remote_cancel_undelivered`, the other services could not be told, through their API, that a captioning ended, after about a day of rounds (its transcription or translation may still run, its read grants may still work until they expire); `service_access_denied`, another service answers `401` or `403` to the key of this one, at most every fifteen minutes per process |
 | Captionings `failed` | `GET /v1/captionings?status=failed` | Read `failure.reason_code` of each |
-| `oldest_pending_seconds` of `CAPTIONING_START` | The queue | How long captionings wait for room under the transcription limit |
+| `oldest_pending_seconds` of `CAPTIONING_START` | The queue | How long captionings wait for a worker to start them; they are sent to the transcription service at once, which keeps its own queue |
+| Captionings in `needs_review` | `GET /v1/captionings?status=needs_review` with `captionings:read_all`, or the event `captioning_review_required` | Captionings whose tracks are held until a person decides; they have no deadline and wait for ever. See [Review a captioning](page:guides/review-a-captioning) |
 | `deadline_at` and `waiting_on` of the captionings in progress | `GET /v1/captionings/{uuid}`, or the list by status | What each one waits for and until when. Past its deadline the worker sends the order of the stage again once, and then fails it with `<stage>_timeout`; the log of the worker says `Swept:` with how many were sent again, timed out, reconciled and given up |
 | Captionings failed with `<stage>_timeout` or `<stage>_order_undelivered` | The list by status | A service that stopped answering, a lost message, or a receiver with no queue bound |
 | `service_calls[].failed` | The metrics | Another service fails through its API |
@@ -158,6 +159,7 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 | Captionings failing | More `captioning_failed` than usual in an hour |
 | Work stuck | Captionings failing with `<stage>_timeout`, or a captioning in progress whose `deadline_at` passed more than `SWEEP_INTERVAL_MS` ago (the worker is not sweeping) |
 | Key refused | Any `notification_generated` with `service_access_denied` |
+| Reviews waiting | Captionings in `needs_review` for longer than your team agreed to review them in |
 | Dead messages | `service_messages_dead_lettered_last_hour` above zero, or messages in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default) |
 | Another service failing | `service_calls_failed_last_hour` growing |
 | API down | `/health/ready` not `200` |

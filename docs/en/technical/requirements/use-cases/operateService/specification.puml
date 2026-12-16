@@ -5,20 +5,26 @@ hide empty description
 
 state "operateService" as operateService {
   state " " as Watching
-  state " " as Cleaning
-  state " " as Alerting
+  state " " as Figures
+  state " " as Unready
+  state " " as Refused
+  state " " as Housekeeping
+  state " " as Alerted
+  state " " as Replayed
 
-  [*] --> Watching
-  Watching --> Watching : Operator reads health, queue and metrics
-  Watching --> Cleaning : System deletes what passed its retention, every RETENTION_INTERVAL_MS
-  Watching --> Alerting : System fails a track or a captioning whose job ran out of attempts
-  Cleaning --> [*]
-  Alerting --> [*]
-
-  note on link
-    Operator: /health/*, /v1/operations/*
-    System: notification_generated
-  end note
+  [*] --> Watching : Operator or probe reads health and operations
+  Watching --> Figures : System answers live, ready, the queue, the metrics\n(JSON or Prometheus) and the captionings in needs_review
+  Watching --> Unready : database down: System answers 503
+  Watching --> Refused : System answers 401 or 403 on the operations routes
+  [*] --> Housekeeping : every RETENTION_INTERVAL_MS
+  Housekeeping --> [*] : System deletes what passed its retention, in batches
+  [*] --> Alerted : a job runs out of attempts, or a cancellation\ncannot be delivered
+  Alerted --> [*] : System fails the track or the captioning\nand publishes notification_generated
+  [*] --> Replayed : Operator runs replay once the cause is fixed
+  Replayed --> [*] : System sends the dead messages back to its queue\nand applies them
+  Figures --> [*]
+  Unready --> [*]
+  Refused --> [*]
 }
 
 @enduml

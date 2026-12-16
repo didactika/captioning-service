@@ -5,20 +5,23 @@ hide empty description
 
 state "cancelCaptioning" as cancelCaptioning {
   state " " as Asked
+  state " " as Found
   state " " as Canceled
+  state " " as Told
   state " " as Unchanged
+  state " " as Refused
 
-  [*] --> Asked
-  Asked --> Unchanged : System leaves a captioning that has ended as it is
-  Asked --> Canceled : System cancels the captioning, its open tracks and the work it asked for
-  Unchanged --> [*]
+  [*] --> Asked : Requester: DELETE /v1/captionings/{uuid};\nOrdering service: cancel_captioning;\nFile manager: file_deleted
+  Asked --> Refused : System answers 401, 403 or 404,\nor acknowledges an unreadable order
+  Asked --> Canceled : cancel_captioning before its caption_file:\nSystem stores a canceled placeholder
+  Asked --> Found : System locks the captioning
+  Found --> Unchanged : the captioning has ended: System answers it as it is
+  Found --> Canceled : System cancels it with its open and held tracks,\npublishes captioning_canceled, revokes the grants
+  Canceled --> Told : System tells the other services by the bus,\nor REMOTE_CANCELLATION through their API
+  Told --> [*] : 404 counts as canceled; out of attempts,\nnotification_generated
   Canceled --> [*]
-
-  note on link
-    Requester: DELETE /v1/captionings/{uuid}
-    Ordering service: cancel_captioning
-    File manager: file_deleted
-  end note
+  Unchanged --> [*]
+  Refused --> [*]
 }
 
 @enduml

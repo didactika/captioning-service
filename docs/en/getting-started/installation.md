@@ -68,7 +68,7 @@ The worker reads a key only when the transport of its service uses the API: the 
 
 ```bash
 docker compose run --rm --no-deps --entrypoint node api dist/main.keys.js \
-  --id admin --scopes captionings:read,captionings:write,operations:read
+  --id admin --scopes captionings:read,captionings:write,captionings:read_all,captionings:review,operations:read
 ```
 
 | Part | Meaning |
@@ -76,7 +76,7 @@ docker compose run --rm --no-deps --entrypoint node api dist/main.keys.js \
 | `docker compose run --rm --no-deps` | Runs one container of the `api` service once, without starting the database, and removes it afterwards |
 | `--entrypoint node api dist/main.keys.js` | Runs the `keys` command of the image instead of the API |
 | `--id admin` | The name of the key. It becomes part of the key and identifies who made each request |
-| `--scopes …` | What the key may do. These three scopes allow every call of the guides |
+| `--scopes …` | What the key may do. These five scopes allow every call of the guides: `captionings:read_all` reads the captionings of every requester, and `captionings:review` decides about a captioning that waits for a review |
 
 The command prints two things:
 
@@ -88,7 +88,7 @@ Entry for AUTH_KEYS_FILE:
 {
   "id": "admin",
   "hash": "$argon2id$…",
-  "scopes": ["captionings:read", "captionings:write", "operations:read"]
+  "scopes": ["captionings:read", "captionings:write", "captionings:read_all", "captionings:review", "operations:read"]
 }
 ```
 
@@ -100,7 +100,7 @@ Keep the key: it is not stored anywhere and cannot be shown again. Write the ent
     {
       "id": "admin",
       "hash": "$argon2id$…",
-      "scopes": ["captionings:read", "captionings:write", "operations:read"]
+      "scopes": ["captionings:read", "captionings:write", "captionings:read_all", "captionings:review", "operations:read"]
     }
   ]
 }

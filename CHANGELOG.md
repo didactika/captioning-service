@@ -54,6 +54,18 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Changed
 
+- The technical documentation (`docs/en|es/technical`) follows the code again. The lifecycles of a
+  captioning and of a track show `needs_review` and `held`; the domain has the review entry and
+  the rules RN-020 to RN-025; there are RF-014, RF-015, RNF-010 and the actor Reviewer; and the new
+  use case UC-009 "Review a captioning" extends "Caption a file" with its analysis, design and
+  implementation. Every use-case card now carries the RUP sections that were missing: secondary
+  actors, trigger, stakeholders, exception flows, special requirements, extension points and
+  scenarios mapped to their tests. The data model gains `language_detected_at`, `review` and
+  `retranscriptions`, and the design lists the `replay` process and `captioning_tombstone`.
+  The `file:line` references of the implementation cards point at the code again. The guides
+  list `captioning_review_required`, the review requests of the Postman collection, the job
+  `MEDIA_PROVISION`, the failure stage `review` and the admin key with `captionings:review`.
+
 - The worker, the pool and the queue tables work as in the transcription and translation
   services: every connection opens with `jit=off` (not behind PgBouncer, where it is set for the
   role); the claim of every kind updates the rows it picked by an array of ids, so the planner

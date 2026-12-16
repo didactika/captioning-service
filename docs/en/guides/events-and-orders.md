@@ -31,6 +31,7 @@ Every message travels on the exchange with the routing key `<namespace>.<name>`,
 | `captioning.cancel_captioning` | Order | You | You no longer want a captioning |
 | `captioning.captioning_started` | Event | The service | A captioning was created |
 | `captioning.caption_published` | Event | The service | A track was stored, or a caption of a person was kept |
+| `captioning.captioning_review_required` | Event | The service | Every text is ready and the transcription or a translation reported stretches to check; the tracks concerned are held until a person decides ([Review a captioning](page:guides/review-a-captioning)) |
 | `captioning.captioning_completed` | Event | The service | Every track has ended, at least one stored or kept, or the medium had no speech |
 | `captioning.captioning_failed` | Event | The service | The captioning cannot be completed |
 | `captioning.captioning_canceled` | Event | The service | It was canceled, by request or because its file was deleted |
@@ -104,6 +105,8 @@ A captioning into English and Portuguese that completes publishes:
 2. `caption_published` for each track, as each one is stored or kept;
 3. `captioning_completed`, once, when every track has ended.
 
+When the transcription or a translation reports stretches it could not do well, `captioning_review_required` comes before the end, and the end waits for a person: approved, the held tracks are published and `captioning_completed` follows; rejected, `captioning_failed` with `review_rejected`; sent back to the transcription, the same captioning starts again and publishes its events anew. Bind `captioning.captioning_review_required` too if someone of yours reviews.
+
 ```json
 {
   "uuid": "6523de1d-ec46-4049-9547-3da874e4b5b6",
@@ -143,7 +146,7 @@ A captioning into English and Portuguese that completes publishes:
 }
 ```
 
-`language` is the language of the speech, or `null` when the medium had none, in which case `tracks` is empty. A track that failed carries its `reason_code`. The captioning is still `completed` when at least one track is stored or kept.
+`language` is the language of the speech, or `null` when the medium had none, in which case `tracks` is empty. A track that failed carries its `reason_code`. With every track stored or kept, `status` is `completed`; with some failed, `completed_with_failures`.
 
 ### A failed captioning
 
@@ -175,7 +178,7 @@ It is published whether the cancellation came from the API, an order or the dele
 ## Ordering and repetition
 
 - **No order between messages is agreed.** Events may arrive in another order than they happened; a `caption_published` may arrive after the `captioning_completed` of its captioning. Keep the state of each captioning by `captioning.uuid` and of each track by its `language`.
-- **One ending per captioning.** A captioning ends with exactly one of `captioning_completed`, `captioning_failed` or `captioning_canceled`, except a cancellation that arrived before its order, which publishes nothing.
+- **One ending per captioning.** A captioning ends with exactly one of `captioning_completed`, `captioning_failed` or `captioning_canceled`, except a cancellation that arrived before its order, which publishes nothing. `captioning_review_required` is not an ending: the captioning still ends with one of those three once a person decides.
 - **Orders in any order.** A cancellation that arrives before its order leaves the captioning canceled.
 - **Repetition.** An event may be delivered more than once. Its `uuid` identifies it: skip one you have already handled. A repeated order creates no new work.
 - **An event exists if and only if its change was saved.** Events are written to an outbox in the same transaction as the change, and the publisher sends them afterwards. If the broker is down, they wait in the outbox.

@@ -19,8 +19,8 @@ Design: [README](../../../design/use-cases/captionNewMedium/README.md)
 
 | Element | Kind | Location | Verified |
 | --- | --- | --- | --- |
-| `OrderSubscriberService.handlers` | consumer | `src/modules/orders/order-subscriber.service.ts:121` | yes |
-| `CaptioningsService.fromFileAvailable` | service | `src/modules/captionings/captionings.service.ts:166` | yes |
+| `OrderSubscriberService.handlers` | consumer | `src/modules/orders/order-subscriber.service.ts:140` | yes |
+| `CaptioningsService.fromFileAvailable` | service | `src/modules/captionings/captionings.service.ts:176` | yes |
 | `FileAvailableSchema` | schema | `src/modules/captionings/captioning.schemas.ts` | yes |
 
 ## Tests
@@ -28,5 +28,5 @@ Design: [README](../../../design/use-cases/captionNewMedium/README.md)
 | Test | Covers | Location |
 | --- | --- | --- |
 | captions a new medium: transcribes it, translates it into the default languages and stores every track | main flow | `tests/integration/captionings.spec.ts:84` |
-| ignores files it should not caption: other media types, no audio, or one already in progress | RN-001, RN-003 | `tests/integration/captionings.spec.ts:221` |
-| leaves alone a medium announced again, and captions one never captioned | RN-005 | `tests/integration/existing-captions.spec.ts:77` |
+| ignores files it should not caption: other media types, no audio, or one already in progress | RN-001, RN-003 | `tests/integration/captionings.spec.ts:223` |
+| leaves alone a medium announced again, and captions one never captioned | RN-005 | `tests/integration/existing-captions.spec.ts:79` |

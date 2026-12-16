@@ -89,7 +89,7 @@ Cada proceso fija `RUNTIME_NAME` por sí mismo al arrancar, en `api`, `worker`, 
 | `TIMEOUT_TRANSCRIBED_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede esperar la transcripción a que se pida la traducción |
 | `TIMEOUT_TRANSLATION_REQUESTED_SECONDS` | `259200` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede esperar en la cola del servicio de traducción sin avanzar |
 | `TIMEOUT_TRANSLATING_SECONDS` | `43200` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede durar una traducción sin una parte de un resultado |
-| `TIMEOUT_PUBLISHING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 o más | Cuánto pueden quedar sin respuesta los guardados de las pistas. Pasado cualquiera de estos plazos, la orden de la etapa se vuelve a enviar una vez; pasado el siguiente, la etapa falla con `<etapa>_timeout` |
+| `TIMEOUT_PUBLISHING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 o más | Cuánto pueden quedar sin respuesta los guardados de las pistas. Pasado cualquiera de estos plazos, la orden de la etapa se vuelve a enviar una vez; pasado el siguiente, la etapa falla con `<etapa>_timeout`. `needs_review` no tiene plazo: espera a una persona |
 
 ## Transportes y espacios de nombres
 

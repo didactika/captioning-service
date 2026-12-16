@@ -31,8 +31,8 @@ Análisis: [README](../../../analysis/use-cases/followCaptioning/README.md)
 
 | Operación | Entrada | Salida | Errores |
 | --- | --- | --- | --- |
-| `GET /v1/captionings/{uuid}` | uuid | `200` el subtitulado con sus pistas y su historial | `401`, `403`, `404` |
-| `GET /v1/captionings` | `status`, `reference`, `file_uuid`, `page`, `limit`, `cursor` | `200` HAL: `data`, `pagination`, `_links` | `400`, `401`, `403` |
+| `GET /v1/captionings/{uuid}` | uuid | `200` el subtitulado con sus pistas, historial, peticiones enviadas, plazo y `review` | `401`, `403`, `404`, `429` |
+| `GET /v1/captionings` | `status` (también `needs_review`), `reference`, `file_uuid`, `page`, `limit`, `cursor` | `200` HAL: `data`, `pagination`, `_links` | `400`, `401`, `403`, `429` |
 
 ## Datos que toca
 

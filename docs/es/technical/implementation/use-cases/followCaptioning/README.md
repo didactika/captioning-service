@@ -19,14 +19,14 @@ Diseño: [README](../../../design/use-cases/followCaptioning/README.md)
 
 | Elemento | Tipo | Ubicación | Verificado |
 | --- | --- | --- | --- |
-| `CaptioningsController.get`, `list` | controlador | `src/modules/captionings/captionings.controller.ts:60`, `:47` | sí |
-| `CaptioningsService.get`, `list` | servicio | `src/modules/captionings/captionings.service.ts:262`, `:275` | sí |
-| `CaptioningViews` | vista | `src/modules/captionings/captioning.views.ts:7` | sí |
+| `CaptioningsController.get`, `list` | controlador | `src/modules/captionings/captionings.controller.ts:66`, `:53` | sí |
+| `CaptioningsService.get`, `list` | servicio | `src/modules/captionings/captionings.service.ts:324`, `:340` | sí |
+| `CaptioningViews` | vista | `src/modules/captionings/captioning.views.ts:10` | sí |
 
 ## Pruebas
 
 | Prueba | Cubre | Ubicación |
 | --- | --- | --- |
-| asks for a captioning through the API, lists it and cancels it | flujo principal | `tests/integration/captionings.spec.ts:258` |
-| writes and reads cursors and refuses foreign ones | A2 | `tests/unit/shared.spec.ts:56` |
-| has every route of the service and no route the service lacks | contrato | `tests/contract/openapi.spec.ts:68` |
+| asks for a captioning through the API, lists it and cancels it | flujo principal | `tests/integration/captionings.spec.ts:260` |
+| writes and reads cursors and refuses foreign ones | A2 | `tests/unit/shared.spec.ts:63` |
+| has every route of the service and no route the service lacks | contrato | `tests/contract/openapi.spec.ts:110` |

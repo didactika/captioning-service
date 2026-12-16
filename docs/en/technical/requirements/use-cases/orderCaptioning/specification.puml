@@ -5,22 +5,24 @@ hide empty description
 
 state "orderCaptioning" as orderCaptioning {
   state " " as Received
+  state " " as Trusted
+  state " " as Taken
   state " " as Stored
-  state " " as Failed
+  state " " as Refused
   state " " as Ignored
+  state " " as Announced
 
-  [*] --> Received
-  Received --> Ignored : System acknowledges an order off its schema, badly signed or seen before
-  Received --> Failed : System stores the captioning as failed and publishes captioning_failed
-  Received --> Stored : System stores the captioning and queues its start
+  [*] --> Received : Ordering service publishes caption_file
+  Received --> Ignored : System acknowledges and logs a message off schema,\nunsigned or altered, or sets aside one it cannot store
+  Received --> Trusted : System checks the signature and opens sealed fields
+  Trusted --> Ignored : seen before, removed by the retention,\nor canceled before it arrived
+  Trusted --> Taken : System records the order in the inbox
+  Taken --> Refused : System stores a failed captioning (request_*)\nand publishes captioning_failed
+  Taken --> Stored : System stores the captioning, its start and captioning_started
+  Stored --> Announced : includes captionFile; System publishes caption_published,\ncaptioning_review_required, and the end
+  Announced --> [*]
+  Refused --> [*]
   Ignored --> [*]
-  Failed --> [*]
-  Stored --> [*]
-
-  note on link
-    Ordering service: caption_file
-    System: captioning_started ... captioning_completed
-  end note
 }
 
 @enduml

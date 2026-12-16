@@ -5,18 +5,20 @@ hide empty description
 
 state "followCaptioning" as followCaptioning {
   state " " as Asked
+  state " " as Allowed
   state " " as Shown
-  state " " as Hidden
+  state " " as Listed
+  state " " as Refused
 
-  [*] --> Asked
-  Asked --> Hidden : System answers 404 for a captioning the requester may not see
-  Asked --> Shown : System shows the captioning with its tracks, history and requests sent, or a page
-  Hidden --> [*]
+  [*] --> Asked : Requester or Reviewer: GET /v1/captionings/{uuid} or GET /v1/captionings
+  Asked --> Refused : System answers 401, 403 or 429
+  Asked --> Allowed : System accepts the credential and the scope
+  Allowed --> Refused : System answers 404 for a captioning the caller may not see,\nor 400 for a bad cursor, page or limit
+  Allowed --> Shown : System shows status, deadline, history, tracks,\nrequests sent, failure and review
+  Allowed --> Listed : System answers a page in HAL, newest first,\nfiltered by status (needs_review too), reference or file
   Shown --> [*]
-
-  note on link
-    Requester: GET /v1/captionings, GET /v1/captionings/{uuid}
-  end note
+  Listed --> [*]
+  Refused --> [*]
 }
 
 @enduml

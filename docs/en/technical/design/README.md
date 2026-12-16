@@ -15,11 +15,12 @@ The service is one image that runs as separate processes. Each one loads only th
 
 | Process | Entry point | What it does |
 | --- | --- | --- |
-| `api` | `src/main.api.ts` | Serves the HTTP API: asks for, lists, reads and cancels captionings; queue, metrics and health. |
+| `api` | `src/main.api.ts` | Serves the HTTP API: asks for, lists, reads and cancels captionings, and takes the decisions of a review; queue, metrics and health. |
 | `subscriber` | `src/main.subscriber.ts` | Consumes its orders and the events of the other three services; keeps what arrives and queues jobs, without calling the network. |
 | `worker` | `src/main.worker.ts` | Runs the jobs of the queue: starts, polls, results, publications of tracks, remote cancellations and retention. The only process that calls the other services. |
 | `publisher` | `src/main.publisher.ts` | Sends the events of the service and its orders to the other services, from the outbox. |
 | `keys` | `src/main.keys.ts` | Creates keys, prints them and exits. |
+| `replay` | `src/main.replay.ts` | Sends the messages of the dead-letter queue back to the subscriber's queue and exits; run by hand, never by a deployment. |
 
 Three traits shape the design. First, **every step is a job** kept in the database, so a crash repeats one step, each track is stored by its own job, and limits of work in flight hold back what the other services cannot take. Second, **every message is applied once and sent with its change**: an inbox takes each message once, every change is conditional on the status so any order of arrival reaches the same state, and an outbox sends what was saved. Third, **the transport is configuration**: the same steps reach the other services by orders and events, through their APIs, or both.
 
@@ -28,7 +29,7 @@ The code is organised by feature under `src/modules`, and every `interface` and 
 | Module | Responsibility |
 | --- | --- |
 | `auth`, `audit` | Service keys and tokens with scopes; who did what through the API, and every refusal. |
-| `captionings` | `CaptioningsService` starts, cancels and reads captionings; `CaptioningLedger` changes their status and tells the other services; `InboundService` takes what the others tell; `AdmissionPolicy` decides whether a request may start; `CaptioningSweeper`, in the worker, keeps every captioning moving past its deadline. |
+| `captionings` | `CaptioningsService` starts, cancels, reads and reviews captionings; `CaptioningLedger` changes their status, holds the tracks a review must check and tells the other services; `InboundService` takes what the others tell; `AdmissionPolicy` decides whether a request may start; `CaptioningSweeper`, in the worker, keeps every captioning moving past its deadline, except one in `needs_review`, which waits for a person. |
 | `clients` | `FileManagerClient`, `TranscriptionClient`, `TranslationClient` over `HttpJsonClient`: every call logged, every answer that is not a success turned into a `ServiceError` with a kind. |
 | `work` | `Dispatcher`, `FileManagerOrders`, the runners of each job, and `ServiceOutcomes`, which decides wait, retry or fail. |
 | `tracks` | `SubtitleFormats` writes WebVTT; `TrackNaming` fills the key and label templates; `SegmentFingerprint` computes the fingerprint of a list of segments. |
@@ -69,14 +70,15 @@ The same image runs with Docker Compose (`etc/compose/docker-compose.yaml`) and 
 
 | Schema | Table | Keeps | Until |
 | --- | --- | --- | --- |
-| `captioning` | `captioning` | Each captioning: who started it and how, its `reference` and priority, the file and rendition, the languages asked for and found, the targets, the status and history, the failure, the requests sent and how many read grants were renewed. | `RETENTION_REQUEST_DAYS` after it ended |
-| `captioning` | `track` | Each track, one per language: kind, status, the WebVTT content while it waits to be stored, fingerprint, model, key, failure. | With its captioning; its content is emptied once it ends |
+| `captioning` | `captioning` | Each captioning: who started it and how, its `reference` and priority, the file and rendition, the languages asked for and found, the targets, the status and history, the failure, the requests sent, how many read grants were renewed, what a review must check (`review`) and how many times a review sent it back to the transcription (`retranscriptions`). | `RETENTION_REQUEST_DAYS` after it ended |
+| `captioning` | `track` | Each track, one per language: kind, status (`held` while a review decides), the WebVTT content while it waits to be stored, fingerprint, model, key, failure. | With its captioning; its content is emptied once it ends |
+| `captioning` | `captioning_tombstone` | The uuid of each captioning the retention removed, so that an order delivered again does not start it anew. | `RETENTION_TOMBSTONE_DAYS` after its removal |
 | `captioning` | `result_part` | Each part of a result received from another service, with its index and count. | Until the parts are joined, or the captioning ends |
 | `mirror_file_manager` | `file` | The status of each file of the file manager, by its `file.uuid` (`external_id`), fed by its events alone and ordered by `fired_at`, with `last_event_fired_at`, `last_event_uuid` and `last_synced_at`. | Until `file_deleted` removes it |
 | `operations` | `deleted_record` | The mark a `file_deleted` leaves, so that an older event of the file that arrives after it does not write it back. | `DELETED_RECORD_RETENTION_MS` after the deletion |
 | `operations` | `process_queue` | The jobs above with their status, attempts, priority, availability and lease; a unique `dedupe_key` refuses a second copy of an unfinished job. | `RETENTION_FINISHED_JOB_DAYS` or `RETENTION_FAILED_JOB_DAYS` |
 | `operations` | `service_call` | Every call to the API of another service: name, status, path without identifiers, result and `durationMs`. | `RETENTION_SERVICE_CALL_DAYS` |
-| `operations` | `audit_log` | Who asked for or canceled which captioning through the API, and every refused call. | `RETENTION_AUDIT_DAYS` |
+| `operations` | `audit_log` | Who asked for, canceled, approved, sent back or rejected which captioning through the API, and every refused call. | `RETENTION_AUDIT_DAYS` |
 | `resilientmq` | `inbox_events`, `outbox_events`, `metric_events` | Messages received, events and orders to send, and metrics of the messaging library. | `RETENTION_MESSAGE_DAYS`, `RETENTION_METRIC_DAYS` |
 
 Only the table of applied migrations, `_prisma_migrations`, lives in `public`. Tracks and parts reference their captioning with `ON DELETE CASCADE`. Every move of status is a conditional `UPDATE` that appends to the history in the same statement. The service keeps no media and no caption once it is stored.
@@ -93,3 +95,4 @@ Only the table of applied migrations, `_prisma_migrations`, lives in `public`. T
 | UC-006 | [Cancel a captioning](./use-cases/cancelCaptioning/README.md) | [sequence](./use-cases/cancelCaptioning/sequence.svg) |
 | UC-007 | [Operate the service](./use-cases/operateService/README.md) | [sequence](./use-cases/operateService/sequence.svg) |
 | UC-008 | [Create keys](./use-cases/createKeys/README.md) | [sequence](./use-cases/createKeys/sequence.svg) |
+| UC-009 | [Review a captioning](./use-cases/reviewCaptioning/README.md) | [sequence](./use-cases/reviewCaptioning/sequence.svg) |

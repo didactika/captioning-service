@@ -22,7 +22,7 @@ Requirements: [README](../../../requirements/use-cases/followCaptioning/README.m
 | Captionings API | boundary | Reads one captioning or a page. |
 | Captioning reader | control | Applies visibility and pagination. |
 | Captioning views | control | Turns stored rows into what the API shows. |
-| Captioning, Track | entity | The captioning and its tracks. |
+| Captioning, Track, Review entry | entity | The captioning, its tracks and what a review must check. |
 
 ## Collaboration
 
@@ -30,4 +30,4 @@ Requirements: [README](../../../requirements/use-cases/followCaptioning/README.m
 
 ## Notes
 
-Captionings started by `file_available` belong to the service itself; a requester sees them with `captionings:read_all`.
+Captionings started by `file_available` belong to the service itself; a requester sees them with `captionings:read_all`. A reviewer lists `status=needs_review` with `captionings:read_all` to find every captioning that waits for a review.

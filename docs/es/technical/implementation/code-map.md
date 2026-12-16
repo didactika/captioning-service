@@ -14,6 +14,10 @@ sourceOfTruth: code
 | Message | tablas | `src/database/prisma/schemas/resilientmq.prisma` | sí |
 | Entrada y lectura de subtitulados | clase | `src/modules/captionings/captionings.service.ts` | sí |
 | Cambios de estado de un subtitulado | clase | `src/modules/captionings/captioning-ledger.ts` | sí |
+| Conjuntos de estados (con plazo, activos, finales; pistas abiertas, sin terminar, finales) | constantes | `src/modules/captionings/captioning-statuses.ts` | sí |
+| Revisión de un subtitulado: lo informado, pistas retenidas, decisiones | tipos, clase | `src/types/captionings/review.types.d.ts`, `src/modules/captionings/captioning-ledger.ts` (`trackReady`, `reviewRequired`, `approved`, `retranscribed`, `rejected`) | sí |
+| Nombres de las peticiones a los demás servicios | clase | `src/modules/captionings/request-uuids.ts` | sí |
+| Plazos de un subtitulado | clase | `src/modules/worker/captioning-sweeper.ts` | sí |
 | Lo que dicen los demás servicios | clase | `src/modules/captionings/inbound.service.ts` | sí |
 | Espejo del estado de los archivos | tabla, clase | `src/database/prisma/schemas/mirror-file-manager.prisma`, `src/modules/captionings/file-mirror.ts` | sí |
 | Marcas de los registros borrados de los espejos | tabla, clase | `src/database/prisma/schemas/operations.prisma` (`deleted_record`), `src/modules/captionings/deleted-record.service.ts` | sí |

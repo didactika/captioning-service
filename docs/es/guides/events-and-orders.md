@@ -31,6 +31,7 @@ Cada mensaje viaja por el exchange con la clave de enrutamiento `<namespace>.<na
 | `captioning.cancel_captioning` | Orden | Usted | Ya no quiere un subtitulado |
 | `captioning.captioning_started` | Evento | El servicio | Se ha creado un subtitulado |
 | `captioning.caption_published` | Evento | El servicio | Se ha guardado una pista, o se ha conservado un subtítulo de una persona |
+| `captioning.captioning_review_required` | Evento | El servicio | Todos los textos están listos y la transcripción o una traducción informó de tramos que comprobar; las pistas afectadas quedan retenidas hasta que una persona decide ([Revisar un subtitulado](page:guides/review-a-captioning)) |
 | `captioning.captioning_completed` | Evento | El servicio | Han terminado todas las pistas, con al menos una guardada o conservada, o el medio no tenía voz |
 | `captioning.captioning_failed` | Evento | El servicio | El subtitulado no puede completarse |
 | `captioning.captioning_canceled` | Evento | El servicio | Se ha cancelado, a petición o porque se borró su archivo |
@@ -104,6 +105,8 @@ Un subtitulado al inglés y al portugués que se completa publica:
 2. `caption_published` por cada pista, a medida que cada una se guarda o se conserva;
 3. `captioning_completed`, una vez, cuando han terminado todas las pistas.
 
+Cuando la transcripción o una traducción informan de tramos que no pudieron hacer bien, `captioning_review_required` llega antes del final, y el final espera a una persona: si lo aprueba, se publican las pistas retenidas y sigue `captioning_completed`; si lo rechaza, `captioning_failed` con `review_rejected`; si lo devuelve a la transcripción, el mismo subtitulado vuelve a empezar y publica de nuevo sus eventos. Enlace también `captioning.captioning_review_required` si alguien de su equipo revisa.
+
 ```json
 {
   "uuid": "6523de1d-ec46-4049-9547-3da874e4b5b6",
@@ -143,7 +146,7 @@ Un subtitulado al inglés y al portugués que se completa publica:
 }
 ```
 
-`language` es el idioma de la voz, o `null` cuando el medio no tenía voz, en cuyo caso `tracks` está vacío. Una pista que falló lleva su `reason_code`. El subtitulado sigue siendo `completed` cuando al menos una pista está guardada o conservada.
+`language` es el idioma de la voz, o `null` cuando el medio no tenía voz, en cuyo caso `tracks` está vacío. Una pista que falló lleva su `reason_code`. Con todas las pistas guardadas o conservadas, `status` es `completed`; con alguna fallida, `completed_with_failures`.
 
 ### Un subtitulado fallido
 
@@ -175,7 +178,7 @@ Se publica tanto si la cancelación vino de la API como de una orden o del borra
 ## Orden y repetición
 
 - **No hay un orden pactado entre mensajes.** Los eventos pueden llegar en un orden distinto del que ocurrieron; un `caption_published` puede llegar después del `captioning_completed` de su subtitulado. Guarde el estado de cada subtitulado por `captioning.uuid` y el de cada pista por su `language`.
-- **Un solo final por subtitulado.** Un subtitulado termina exactamente con uno de `captioning_completed`, `captioning_failed` o `captioning_canceled`, salvo una cancelación que llegó antes que su orden, que no publica nada.
+- **Un solo final por subtitulado.** Un subtitulado termina exactamente con uno de `captioning_completed`, `captioning_failed` o `captioning_canceled`, salvo una cancelación que llegó antes que su orden, que no publica nada. `captioning_review_required` no es un final: el subtitulado sigue terminando con uno de esos tres cuando una persona decide.
 - **Órdenes en cualquier orden.** Una cancelación que llega antes que su orden deja el subtitulado cancelado.
 - **Repetición.** Un evento puede entregarse más de una vez. Su `uuid` lo identifica: descarte uno que ya haya tratado. Una orden repetida no crea trabajo nuevo.
 - **Un evento existe si y solo si se guardó su cambio.** Los eventos se escriben en una bandeja de salida en la misma transacción que el cambio, y el `publisher` los envía después. Si el broker de mensajes no está disponible, esperan en la bandeja de salida.

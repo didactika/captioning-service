@@ -26,11 +26,13 @@ class "Track publication runner" as publish <<control>>
 class "Event outbox" as outbox <<control>>
 class "Operations reader" as ops <<control>>
 class "Retention runner" as retention <<control>>
+class "Captioning sweeper" as sweeper <<control>>
 
 class "Captioning" as captioning <<entity>>
 class "Track" as track <<entity>>
 class "Result part" as part <<entity>>
 class "Job" as job <<entity>>
+class "Review entry" as review <<entity>>
 class "Message" as message <<entity>>
 
 api --> intake
@@ -55,6 +57,9 @@ worker --> retention
 start --> fm
 start --> dispatcher
 ready --> track
+ready --> review
+worker --> sweeper
+sweeper --> ledger
 ready --> dispatcher
 dispatcher --> ts
 dispatcher --> tl

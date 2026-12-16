@@ -1,0 +1,38 @@
+---
+id: UC-009
+name: reviewCaptioning
+title: Review a captioning
+status: draft
+origin: code
+sourceOfTruth: code
+---
+
+# UC-009 Review a captioning — analysis realization
+
+| Overview | Requirements | Analysis | Design | Implementation | Tests |
+| --- | --- | --- | --- | --- | --- |
+| [Use cases](../../../requirements/use-case-overview.svg) | [Requirements](../../../requirements/use-cases/reviewCaptioning/README.md) | **Analysis** | [Design](../../../design/use-cases/reviewCaptioning/README.md) | [Implementation](../../../implementation/use-cases/reviewCaptioning/README.md) | [Tests](../../../implementation/use-cases/reviewCaptioning/README.md#tests) |
+
+Requirements: [README](../../../requirements/use-cases/reviewCaptioning/README.md)
+
+## Participating classes
+
+| Class | Stereotype | Responsibility |
+| --- | --- | --- |
+| Captionings API | boundary | Receives the three decisions and the reads of the reviewer. |
+| Order consumer | boundary | Takes `transcript.review` and `target.review` from the events of the other services. |
+| Ready runners | control | Turn what was reported into review entries with times and language, and hold the tracks concerned. |
+| Captioning reader | control | Shows the captioning in review, with its `review`, to whoever may see it. |
+| Captioning ledger | control | Moves the captioning to `needs_review` and takes each decision on the locked row: approve, retranscribe, reject. |
+| Event outbox | control | Saves `captioning_review_required`, `captioning_failed` and the revocation of the grants with their change. |
+| Captioning sweeper | control | Leaves a captioning in `needs_review` alone: it has no deadline. |
+| Captioning, Track, Review entry, Job | entity | What the review keeps and changes. |
+
+## Collaboration
+
+![Collaboration](./collaboration.svg)
+
+## Notes
+
+- The review is split between two moments. While the captioning is worked (UC-004), the ready runners hold tracks and the ledger moves the captioning to `needs_review`. Later the reviewer decides.
+- Only the ledger changes the status, for a decision as for any other move. That is why two decisions at once take effect once.

@@ -22,7 +22,8 @@ Requisitos: [README](../../../requirements/use-cases/cancelCaptioning/README.md)
 | Captionings API, Order consumer | boundary | Reciben la cancelación. |
 | Captioning ledger | control | El único sitio que cambia el estado de un subtitulado. |
 | Remote cancellation runner | control | Cancela las peticiones remotas por su API. |
-| Captioning, Track | entity | Lo que cambia la cancelación. |
+| Event outbox | control | Guarda `captioning_canceled`, las órdenes de cancelación y `revoke_read_grant` con el cambio. |
+| Captioning, Track | entity | Lo que cambia la cancelación; se cancelan las pistas abiertas y las retenidas. |
 
 ## Colaboración
 
@@ -30,4 +31,4 @@ Requisitos: [README](../../../requirements/use-cases/cancelCaptioning/README.md)
 
 ## Notas
 
-Un `404` del otro servicio cuenta como cancelado.
+Un `404` del otro servicio cuenta como cancelado. Un subtitulado en `needs_review` se cancela como cualquier otro en curso.
