@@ -10,7 +10,7 @@ import { ProcessQueueService } from "../queue/process-queue.service";
 import { Dispatcher } from "./dispatcher";
 import { FILE_WAIT_MS, FileAvailability } from "./file-availability";
 import { FileManagerOrders } from "./file-manager-orders";
-import { ManualCaptions } from "./manual-captions";
+import { MANUAL_CAPTION_LOOK_MS, ManualCaptions } from "./manual-captions";
 import { ServiceOutcomes } from "./service-outcomes";
 import type { MediaFacts } from "../../types/captionings/captioning-ledger.types";
 import type { FileCheck } from "../../types/files/file-mirror.types";
@@ -113,7 +113,7 @@ export class StartRunner implements ProcessRunner {
                 return await this.handle(process, captioning.uuid, error);
             }
 
-            if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: 2000 };
+            if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: MANUAL_CAPTION_LOOK_MS };
 
             if (caption.found) {
                 const queued = await this.ledger.jobQueued(captioningUuid, [CaptioningStatus.WAITING], async () => {

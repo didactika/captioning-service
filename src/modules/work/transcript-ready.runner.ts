@@ -7,7 +7,7 @@ import { ManualCaptionAnswers } from "../captionings/manual-caption-answers";
 import { EventTooLargeError } from "../events/event-too-large.error";
 import SubtitleFormats from "../tracks/subtitle-formats";
 import { Dispatcher } from "./dispatcher";
-import { ManualCaptions } from "./manual-captions";
+import { MANUAL_CAPTION_LOOK_MS, ManualCaptions } from "./manual-captions";
 import { ResultParts } from "./result-parts";
 import { ServiceOutcomes } from "./service-outcomes";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
@@ -89,7 +89,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
                 return await this.handle(process, captioningUuid, error);
             }
 
-            if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: 2000 };
+            if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: MANUAL_CAPTION_LOOK_MS };
 
             if (ManualCaptionAnswers.isIn(caption, spoken)) {
                 text = { language: spoken, segments: caption.segments, captionKey: caption.key, sha256: null, model: null };

@@ -280,17 +280,14 @@ export abstract class BaseWorker {
 
             if (finished.length === 0) await this.waitForFinished(signal);
 
-            for (const one of finished.splice(0)) {
+            const ended = finished.splice(0);
+
+            for (const one of ended) {
                 runningKinds.delete(one.process.id);
                 this.letGo(one.process.id);
-
-                try {
-                    await this.settle(one, runningKinds.size);
-                    completed += 1;
-                } catch (error) {
-                    this.logger.error(`Could not write back #${one.process.id}`, error instanceof Error ? error.stack : String(error));
-                }
             }
+
+            completed += await this.settleAll(ended, runningKinds.size);
 
             await this.reclaimExpiredLeasesIfDue();
 
@@ -302,7 +299,7 @@ export abstract class BaseWorker {
     }
 
     /**
-     * Claims what there is room for, kind by kind.
+     * Claims what there is room for, every kind in one statement.
      *
      * A kind already at its number is not asked for at all, so a worker whose
      * heavy work is full still picks up the light work beside it.
@@ -319,23 +316,13 @@ export abstract class BaseWorker {
             inFlight.set(kind, (inFlight.get(kind) ?? 0) + 1);
         }
 
-        const claimed: ProcessQueue[] = [];
+        const rooms = Object.entries(this.concurrency).map(([kind, room]) => ({
+            type: kind as ProcessType,
+            limit: (room ?? 0) - (inFlight.get(kind as ProcessType) ?? 0),
+            condition: this.claimCondition(kind as ProcessType),
+        }));
 
-        for (const [kind, room] of Object.entries(this.concurrency)) {
-            const type = kind as ProcessType;
-            const free = (room ?? 0) - (inFlight.get(type) ?? 0);
-
-            if (free <= 0) continue;
-
-            claimed.push(...await this.queue.claim(
-                [type],
-                free,
-                this.workerId,
-                this.claimCondition(type),
-            ));
-        }
-
-        return claimed;
+        return await this.queue.claimEach(rooms, this.workerId);
     }
 
     /**
@@ -397,23 +384,101 @@ export abstract class BaseWorker {
     }
 
     /**
+     * Writes back the processes that ended while the worker waited: those
+     * whose result stands alone in one statement, the others one by one.
+     *
+     * @param ended - The processes and their outcomes.
+     * @param stillRunning - How many others are still in flight.
+     * @returns How many were written.
+     */
+    private async settleAll(ended: readonly FinishedProcess[], stillRunning: number): Promise<number> {
+        const together: { finished: FinishedProcess; update: ProcessUpdate }[] = [];
+        const alone: { finished: FinishedProcess; update: ProcessUpdate }[] = [];
+
+        for (const finished of ended) {
+            const update = this.buildProcessUpdate(finished.process, finished.outcome);
+            const shared = this.writtenWithOthers(finished.process, update);
+
+            if (shared) together.push({ finished, update: shared });
+            else alone.push({ finished, update });
+        }
+
+        let settled = 0;
+
+        if (together.length > 0) {
+            try {
+                const written = await this.queue.saveMany(together.map((one) => one.update), this.workerId);
+
+                for (const { finished } of together) {
+                    if (!written.has(finished.process.id)) {
+                        this.logger.warn(`${finished.process.type} #${finished.process.id}: ${new LeaseLostError(finished.process.id).message}`);
+                        continue;
+                    }
+
+                    settled += 1;
+                    await this.report(finished, stillRunning);
+                }
+            } catch (error) {
+                this.logger.error(`Could not write back ${together.map((one) => `#${one.finished.process.id}`).join(", ")}`, error instanceof Error ? error.stack : String(error));
+            }
+        }
+
+        for (const { finished, update } of alone) {
+            try {
+                if (await this.settle(finished, update, stillRunning)) settled += 1;
+            } catch (error) {
+                this.logger.error(`Could not write back #${finished.process.id}`, error instanceof Error ? error.stack : String(error));
+            }
+        }
+
+        return settled;
+    }
+
+    /**
+     * The result of a process as it may be written in one statement with the
+     * results of others, or null when it has to be written on its own by
+     * {@link BaseWorker.saveResult}, for example because it changes other
+     * records in the same transaction.
+     *
+     * @param _process - The process.
+     * @param update - What its run decided.
+     * @returns The update to write with the others, or null.
+     */
+    protected writtenWithOthers(_process: ProcessQueue, update: ProcessUpdate): ProcessUpdate | null {
+        return update;
+    }
+
+    /**
      * Writes one finished process back and says how it went.
      *
      * @param finished - The process and its outcome.
+     * @param update - What to write.
      * @param stillRunning - How many others are still in flight.
-     * @returns Resolves once the process is no longer PROCESSING.
+     * @returns Whether it was written; false when its lease was lost.
      */
-    private async settle(finished: FinishedProcess, stillRunning: number): Promise<void> {
+    private async settle(finished: FinishedProcess, update: ProcessUpdate, stillRunning: number): Promise<boolean> {
         try {
-            await this.saveResult(finished.process, this.buildProcessUpdate(finished.process, finished.outcome));
+            await this.saveResult(finished.process, update);
         } catch (error) {
             if (!(error instanceof LeaseLostError)) throw error;
 
             this.logger.warn(`${finished.process.type} #${finished.process.id}: ${error.message}`);
 
-            return;
+            return false;
         }
 
+        await this.report(finished, stillRunning);
+
+        return true;
+    }
+
+    /**
+     * Says how a process that was written back went.
+     *
+     * @param finished - The process and its outcome.
+     * @param stillRunning - How many others are still in flight.
+     */
+    private async report(finished: FinishedProcess, stillRunning: number): Promise<void> {
         const seconds = ((Date.now() - finished.startedAt) / 1000).toFixed(1);
         const waiting = await this.countWaiting();
 

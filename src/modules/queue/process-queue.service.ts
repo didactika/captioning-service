@@ -9,7 +9,7 @@ import { PROCESS_IDENTITY_RESOLVER } from "./process-identity.token";
 import type { IProcessQueue } from "../../types/queue/process-queue-contract.types";
 import type { ProcessDetailsByType } from "../../types/queue/process-details.types";
 import type { ProcessIdentityResolver } from "../../types/queue/process-identity.types";
-import type { EnqueueOptions, ProcessUpdate } from "../../types/queue/process-queue.types";
+import type { ClaimRoom, EnqueueOptions, ProcessUpdate } from "../../types/queue/process-queue.types";
 
 /**
  * Reads and writes the process queue. Every statement that touches
@@ -242,6 +242,81 @@ export class ProcessQueueService {
     }
 
     /**
+     * Claims work of several kinds in one statement, each kind up to its own
+     * room, in the order of {@link ProcessQueueService.claim}.
+     *
+     * A worker runs up to nine kinds of work and claimed them one statement
+     * each, nine statements every time a job ended or an idle worker looked
+     * for work. Each kind is still read through its own index, in a
+     * `LATERAL` subquery whose `LIMIT` is the room of that kind, and `FOR
+     * UPDATE SKIP LOCKED` keeps the claim safe between replicas as before.
+     * Raw SQL because Prisma can express neither.
+     *
+     * @param rooms - Each kind with room, how much room, and its own condition.
+     * @param workerId - Identifier stored on the claimed rows.
+     * @returns The claimed processes.
+     */
+    public async claimEach(rooms: readonly ClaimRoom[], workerId: string): Promise<ProcessQueue[]> {
+        const open = rooms.filter((room) => room.limit > 0);
+
+        if (open.length === 0) return [];
+
+        const conditions = Prisma.join(open.map((room) => Prisma.sql`WHEN ${room.type}::"operations"."ProcessType" THEN (${room.condition})`), " ");
+
+        return this.client.$queryRaw<ProcessQueue[]>`
+            WITH "candidates" AS MATERIALIZED (
+                SELECT "picked"."id"
+                FROM unnest(${open.map((room) => room.type)}::"operations"."ProcessType"[], ${open.map((room) => room.limit)}::int[]) AS "kind"("type", "room")
+                CROSS JOIN LATERAL (
+                    SELECT candidate."id" FROM "operations"."process_queue" candidate
+                    WHERE candidate."type" = "kind"."type"
+                      AND candidate."status" IN (
+                          ${ProcessStatus.PENDING}::"operations"."ProcessStatus",
+                          ${ProcessStatus.RETRYING}::"operations"."ProcessStatus"
+                      )
+                      AND candidate."available_at" <= NOW()
+                      AND (CASE "kind"."type" ${conditions} ELSE FALSE END)
+                    ORDER BY candidate."priority" ASC, candidate."available_at" ASC, candidate."id" ASC
+                    LIMIT "kind"."room"
+                    FOR UPDATE SKIP LOCKED
+                ) AS "picked"
+            )
+            UPDATE "operations"."process_queue"
+            SET "status" = ${ProcessStatus.PROCESSING}::"operations"."ProcessStatus",
+                "locked_by" = ${workerId},
+                "locked_at" = NOW(),
+                "updated_at" = NOW()
+            FROM "candidates"
+            WHERE "process_queue"."id" = "candidates"."id"
+            RETURNING ${ProcessQueueService.COLUMNS}
+        `;
+    }
+
+    /**
+     * Makes queued work due now, when it waits for something that has just
+     * happened, instead of letting it find out at its next look.
+     *
+     * Work that is running is left alone: it reads the state again when it
+     * looks next.
+     *
+     * @param type - Kind of work.
+     * @param details - What the work is about, as it was queued.
+     * @returns How many processes were made due.
+     */
+    public async wake<T extends ProcessType>(type: T, details: ProcessDetailsByType[T]): Promise<number> {
+        const dedupeKey = this.buildDedupeKey(type, details);
+
+        if (dedupeKey === null) return 0;
+
+        return await this.client.$executeRaw(Prisma.sql`
+            UPDATE "operations"."process_queue"
+            SET "available_at" = NOW(), "updated_at" = NOW()
+            WHERE "dedupe_key" = ${dedupeKey}
+              AND "status" IN (${ProcessStatus.PENDING}::"operations"."ProcessStatus", ${ProcessStatus.RETRYING}::"operations"."ProcessStatus")
+              AND "available_at" > NOW()`);
+    }
+
+    /**
      * Extends the lease on processes a worker is still running.
      *
      * Without this, work taking longer than the lease would be reclaimed by
@@ -333,6 +408,55 @@ export class ProcessQueueService {
                 if (written === 0 && writer !== null) throw new LeaseLostError(update.id);
             }
         });
+    }
+
+    /**
+     * Writes the results of several finished processes in one statement, each
+     * only while this worker still holds its lease.
+     *
+     * {@link ProcessQueueService.saveResults} writes row by row in a
+     * transaction that fails whole when one lease was lost, which suits a
+     * result written together with other changes. The results a worker writes
+     * as its jobs end need neither: each stands alone, and a worker settling
+     * the jobs that ended while it waited wrote them one commit each. Here
+     * they are one statement and one commit, and a lost lease costs only its
+     * own row. Raw SQL for the same reasons as `saveResults`, and because
+     * Prisma cannot update many rows with a value each.
+     *
+     * @param updates - What to write for each process.
+     * @param workerId - The worker writing, which must hold each lease.
+     * @returns The ids of the processes written; any other had lost its lease.
+     */
+    public async saveMany(updates: readonly ProcessUpdate[], workerId: string): Promise<Set<number>> {
+        if (updates.length === 0) return new Set();
+
+        const rows = await this.client.$queryRaw<{ id: number }[]>(Prisma.sql`
+            UPDATE "operations"."process_queue"
+            SET "status" = "result"."status"::"operations"."ProcessStatus",
+                "attempts" = "result"."attempts",
+                "locked_by" = NULL,
+                "locked_at" = NULL,
+                "last_error" = "result"."last_error",
+                "dedupe_key" = CASE WHEN "result"."releases" THEN NULL ELSE "process_queue"."dedupe_key" END,
+                "available_at" = COALESCE(NOW() + ("result"."delay_ms"::bigint * INTERVAL '1 millisecond'), "result"."available_at"::timestamptz, "process_queue"."available_at"),
+                "details" = COALESCE("result"."details"::jsonb, "process_queue"."details"),
+                "updated_at" = NOW()
+            FROM unnest(
+                ${updates.map((update) => update.id)}::int[],
+                ${updates.map((update) => update.status)}::text[],
+                ${updates.map((update) => update.attempts)}::int[],
+                ${updates.map((update) => update.lastError ?? null)}::text[],
+                ${updates.map((update) => ProcessQueueService.KEY_RELEASING_STATUSES.includes(update.status))}::boolean[],
+                ${updates.map((update) => (update.details ? JSON.stringify(update.details) : null))}::text[],
+                ${updates.map((update) => (update.delayMs === undefined ? null : String(Math.max(0, Math.round(update.delayMs)))))}::text[],
+                ${updates.map((update) => update.availableAt?.toISOString() ?? null)}::text[]
+            ) AS "result"("id", "status", "attempts", "last_error", "releases", "details", "delay_ms", "available_at")
+            WHERE "process_queue"."id" = "result"."id"
+              AND "process_queue"."status" = ${ProcessStatus.PROCESSING}::"operations"."ProcessStatus"
+              AND "process_queue"."locked_by" = ${workerId}
+            RETURNING "process_queue"."id"`);
+
+        return new Set(rows.map((row) => Number(row.id)));
     }
 
     /**

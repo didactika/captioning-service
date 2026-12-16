@@ -1,4 +1,4 @@
-import type { ProcessQueue, ProcessStatus, ProcessType } from "@prisma/client";
+import type { Prisma, ProcessQueue, ProcessStatus, ProcessType } from "@prisma/client";
 import type { ProcessDetails } from "./process-details.types";
 
 /** Optional settings applied to a process when it is queued. */
@@ -129,3 +129,13 @@ export interface ProcessRoute {
 
 /** Every kind of work a worker runs, and how. */
 export type ProcessRoutes = Readonly<Partial<Record<ProcessType, ProcessRoute>>>;
+
+/** Room for one kind of work in a claim of several kinds at once. */
+export interface ClaimRoom {
+    /** The kind of work. */
+    type: ProcessType;
+    /** How many of it may be claimed. */
+    limit: number;
+    /** A further condition its candidates must satisfy, as SQL over the row aliased `candidate`. */
+    condition: Prisma.Sql;
+}
