@@ -35,6 +35,12 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Changed
 
+- Fewer commits for the same work, measured with 450 captionings through stand-ins of the other
+  services (`tools/bench-flow.mjs`): 209 commits per captioning before, 84 now, and the run
+  drained in 110 s instead of 174 s. The outbox claims a batch in one statement and writes the
+  confirmed publications together; the metric events of the bus are written in batches; a worker
+  claims every kind of work in one statement and writes back the jobs that ended together. See
+  the study of performance.
 - The mirror of the files of the file manager follows the rules of every mirror and knows the
   file manager only through its contract. Its row is named by `external_id` (the `file.uuid` of
   the events; the column `uuid` is renamed, no value changes). It is fed by the events alone:
@@ -58,6 +64,24 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
+- The subscriber no longer stalls under a burst of orders. The check of whether an order was
+  already taken read through the shared client inside the transaction of the order, so every
+  order held one connection and waited for a second: with more orders at once than the pool had
+  connections (`ORDER_PREFETCH` 16 against 10), every one of them waited until its transaction
+  timed out (300 s). Reads inside a transaction now go through it.
+- `DB_CONNECTION_LIMIT` and `DB_POOL_TIMEOUT` (and `connection_limit` and `pool_timeout` of
+  `DATABASE_URL`) size the pool of every process, as the documentation said: the pool kept the
+  defaults of `pg` (10 connections, waiting for one for ever) whatever they said.
+- The publisher no longer reconnects to the broker for a message the broker returns because no
+  queue is bound to its routing key. It closed its connection, failing every publication in
+  flight with it, and left a socket behind whose heartbeat then reported a timeout: 136 errors and
+  4 300 messages delivered twice in a run of 450 captionings; none now.
+- A captioning that waits for the caption a person wrote goes on as soon as the file manager
+  answers, instead of looking again every two seconds; a thousand such captionings filled the lane
+  of the starts with looks that found nothing.
+- The test of the replay of the dead-letter queue waits for the line of the message in the inbox
+  to be marked done, which the subscriber writes after the captioning, instead of reading it the
+  moment the captioning appears.
 - API: a request that carries a body has its credential checked before the body is read. An
   anonymous one, or one with an unknown key, is answered `401` at once, so nobody makes the
   service read and parse up to `BODY_LIMIT_BYTES` without being known; it used to be answered
