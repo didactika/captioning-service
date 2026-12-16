@@ -138,6 +138,7 @@ export class CaptioningLedger {
             }
 
             await activeClient().captioning.create({ data: { ...base, status: CaptioningStatus.WAITING, waitingOn: "captioning.job", history: [CaptioningLedger.step("waiting")] as Prisma.InputJsonValue } });
+            await this.touch(data.uuid);
 
             const captioning = await this.refreshed(data.uuid);
 

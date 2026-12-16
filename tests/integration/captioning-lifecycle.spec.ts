@@ -94,6 +94,15 @@ describe("the life of a captioning on the bus", () => {
 
     describe("deadlines", () => {
         it("writes a deadline on every move, by the clock of the database, and shows it with what the captioning waits for", async () => {
+            const waiting = randomUUID();
+
+            await deliver("captioning.caption_file", { request: { uuid: waiting }, file: { uuid: "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091" } });
+
+            const created = await prisma.captioning.findUniqueOrThrow({ where: { uuid: waiting } });
+
+            expect(created).toMatchObject({ status: "WAITING", waitingOn: "captioning.job" });
+            expect((created.deadlineAt!.getTime() - created.lastProgressAt!.getTime()) / 1000).toBe(21_600);
+
             const uuid = await ordered();
             const captioning = await prisma.captioning.findUniqueOrThrow({ where: { uuid } });
             const seconds = (captioning.deadlineAt!.getTime() - captioning.lastProgressAt!.getTime()) / 1000;
