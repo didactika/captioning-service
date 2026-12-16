@@ -24,7 +24,10 @@ Necesita `captionings:read`. Un subtitulado de otro solicitante responde `404 no
 | `uuid` | El subtitulado: el `request.uuid` indicado, o uno creado por el servicio |
 | `reference`, `priority` | Tal como se pidieron |
 | `source` | Cómo empezó: `api`, `order`, o `event` para un archivo nuevo del gestor de archivos |
-| `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` o `canceled` |
+| `status` | En curso: `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`. Terminado: `completed`, `completed_with_failures`, `failed` o `canceled`. Véase [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) |
+| `waiting_on` | Qué espera además de su estado: `none`, `file_manager.read_grant`, `file_manager.attachment`, `transcription.queue`, `transcription.media`, `translation.queue`, `file_manager.store` o `captioning.job` |
+| `deadline_at` | Cuándo se da por perdido si nada lo mueve antes; `null` cuando terminó. Cada señal de avance lo aplaza |
+| `last_progress_at` | Cuándo se movió o supo de un avance de otro servicio por última vez |
 | `file` | El `uuid` del archivo, y su `library` y su `name` cuando el servicio los conoció por el gestor de archivos |
 | `source_language` | El idioma de la voz tal como se pidió |
 | `language` | El idioma de la voz tal como lo encontró la transcripción |
@@ -32,7 +35,7 @@ Necesita `captionings:read`. Un subtitulado de otro solicitante responde `404 no
 | `transcription.uuid` | El `request.uuid` enviado al servicio de transcripción; `null` antes de pedirla, y de nuevo mientras se renueva un permiso de lectura |
 | `translation.uuid` | El `request.uuid` enviado al servicio de traducción; `null` hasta que se pide |
 | `tracks` | Una entrada por pista, descrita más abajo |
-| `failure` | Por qué falló: `reason_code`, `message` y `retryable`; `null` en otro caso |
+| `failure` | Por qué falló: `stage`, `reason_code` (`<etapa>_<causa>`), `message` y `retryable`; `null` en otro caso |
 | `history` | Cada estado por el que ha pasado, con `at` según el reloj de la base de datos y, cuando lo hay, un `reason` |
 | `created_at`, `started_at`, `finished_at` | Cuándo se guardó, cuándo se pidió su transcripción por primera vez y cuándo terminó |
 
@@ -41,11 +44,11 @@ Cada pista:
 | Campo | Significado |
 |---|---|
 | `language`, `kind` | Su idioma, y `original` o `translated` |
-| `status` | `pending`, `ready`, `stored`, `kept`, `failed` o `canceled`; véase [Cómo funciona](page:concepts/how-it-works) |
+| `status` | `pending` (su texto no está listo), `ready` (por guardar), `storing` (enviada al gestor de archivos por el bus), `stored`, `kept`, `failed` o `canceled` |
 | `key` | Su clave en el gestor de archivos, una vez guardada o conservada |
 | `model` | El modelo o la ruta que indicó el servicio de transcripción o de traducción, cuando indicó uno |
 | `sha256` | La huella de los segmentos a partir de los que se escribió |
-| `failure` | Por qué falló, en una pista que falló por sí sola |
+| `failure` | Por qué falló, con `cause`: `track` cuando falló por sí misma, `captioning` cuando su subtitulado falló o se canceló con ella abierta |
 | `stored_at` | Cuándo se guardó o se conservó |
 
 ### Seguir el trabajo en los otros servicios
@@ -178,17 +181,21 @@ Un subtitulado que ya ha terminado se queda como está, y la respuesta sigue sie
 
 Un subtitulado que termina en `failed` tiene `failure.reason_code`; una pista que falló por sí sola tiene el suyo. Los más habituales:
 
+Todo código es `<etapa>_<causa>`, con `stage` al lado. Los más habituales:
+
 | Código | Qué ocurrió |
 |---|---|
-| `no_audio` | Ninguna variante del archivo tiene audio |
+| `file_manager_no_audio` | Ninguna variante del archivo tiene audio |
 | `file_manager_not_found` | El archivo no existe en el gestor de archivos |
 | `transcription_<code>` | La transcripción falló con ese código, como `transcription_media_access_denied` tras todas las renovaciones del permiso de lectura |
-| `translation_<code>` | En una pista: falló la traducción a ese idioma, como `translation_pair_unsupported` |
-| `result_mismatch` | Las partes de un resultado no coincidían con su huella |
-| `no_track_stored` | Fallaron todas las pistas |
-| `auto_captions_exist` | Una orden sin `force` para un archivo cuyos subtítulos automáticos se conservan |
-| `captioning_in_progress` | Una orden para un archivo que ya tenía un subtitulado en curso |
-| `too_many_languages` | Una orden con más idiomas de destino que `MAX_TARGETS` |
-| `retries_exhausted`, `*_unavailable` | Un trabajo u otro servicio no lo consiguió tras `WORKER_MAX_ATTEMPTS` intentos; los operadores reciben `notification_generated` |
+| `<etapa>_timeout` | Nada movió el subtitulado antes del plazo de su etapa, ni tras reenviar su orden |
+| `translation_<code>` | En una pista: falló la traducción a ese idioma, como `translation_pair_unsupported` o `translation_not_reported` |
+| `transcription_result_mismatch` | Las partes de la transcripción no coincidían con su huella |
+| `request_auto_captions_exist` | Una orden sin `force` para un archivo cuyos subtítulos automáticos se conservan |
+| `request_captioning_in_progress` | Una orden para un archivo que ya tenía un subtitulado en curso |
+| `request_too_many_languages` | Una orden con más idiomas de destino que `MAX_TARGETS` |
+| `*_retries_exhausted`, `*_unavailable` | Un trabajo u otro servicio no lo consiguió tras `WORKER_MAX_ATTEMPTS` intentos; los operadores reciben `notification_generated` |
+
+Cuando no se pudo guardar ninguna pista, el subtitulado falla con el motivo de su pista más fuerte; cuando se guardaron algunas y otras fallaron, termina `completed_with_failures`.
 
 [Errores](page:reference/errors) indica todos los códigos y qué hacer. Para volver a intentarlo, pida un subtitulado nuevo del archivo con un `request.uuid` nuevo.

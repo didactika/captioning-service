@@ -70,7 +70,7 @@ Un código de idioma son dos o tres letras, con una región opcional de dos a oc
 | `200` con el subtitulado | El `request.uuid` ya existía; no se crea nada nuevo |
 | `400 invalid_request` | El cuerpo no se ajusta al contrato |
 | `409 request_uuid_taken` | Otro solicitante ya ha usado el `request.uuid` |
-| `409 captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating` |
+| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`) |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep`, el archivo tiene subtítulos automáticos guardados por este servicio y `force` no es `true` |
 | `422 too_many_languages` | Más idiomas de destino que `MAX_TARGETS` |
 
@@ -83,7 +83,7 @@ Lista los subtitulados, primero los más recientes.
 | `page` | La página, desde 1, 1 por defecto; no junto con `cursor` |
 | `limit` | Tamaño de la página, de 1 a 200, 50 por defecto |
 | `cursor` | El `pagination.nextCursor` de la página anterior; no junto con `page` |
-| `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` o `canceled` |
+| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `completed`, `completed_with_failures`, `failed` o `canceled`. Una cancelación que llegó antes que su subtitulado no se lista |
 | `reference` | Exactamente esta referencia, de hasta 200 caracteres |
 | `file_uuid` | Solo los subtitulados de este archivo |
 

@@ -52,7 +52,7 @@ The worker environment is not usable:
 | `403 insufficient_scope` | The credential lacks the scope named in `detail` | Use another credential |
 | `404 not_found` for a captioning that exists | It belongs to another requester: an order (`order`), a new file (`file-manager`) or another key | Use a key with `captionings:read_all` |
 | `409 request_uuid_taken` | Another requester used that `request.uuid` | Use another uuid |
-| `409 captioning_in_progress` | The file already has a captioning `waiting`, `transcribing` or `translating` | Wait for it to end, or cancel it |
+| `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`) | Wait for it to end, or cancel it |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and the file has automatic captions stored by this service | Send `"force": true` |
 | `422 too_many_languages` | More than `MAX_TARGETS` languages, counting `DEFAULT_TARGET_LANGUAGES` when none were given | Ask for fewer, or check `DEFAULT_TARGET_LANGUAGES` |
 | `429 rate_limited` | More than `RATE_LIMIT_PER_MINUTE` calls in a minute | Slow down; behind a proxy, check `TRUST_PROXY` so that clients are not counted as one address |
@@ -92,26 +92,32 @@ A captioning in `waiting` has not been sent to the transcription service yet. `t
 | It waits in the queue of the translation service | `translation_requested` for a long time | Normal with a long queue; look at the queue and engine capacity of the translation service |
 | The translation is in progress there | `translation.uuid` shows it in progress in the translation service | Wait |
 | Its events do not reach this service | It shows the translation ended | As for transcription |
-| Tracks stay `ready` | The file manager has not answered `store_attachment`, or `TRACK_PUBLICATION` is retrying through its API | Check the file manager, its events and the queue |
+| Tracks stay `storing` | The file manager has not answered `store_attachment` | Check the file manager and its events; past `TIMEOUT_PUBLISHING_SECONDS` the store is sent again once, then the tracks fail with `publication_timeout` |
+| Tracks stay `ready` | `TRACK_PUBLICATION` is retrying through the API of the file manager | Check the file manager and the queue |
+| Captionings in progress for days | A message lost, or a service that stopped answering | Read `waiting_on` and `deadline_at`: past the deadline the worker sends the order again once and then fails the stage with `<stage>_timeout`. Messages that failed in the subscriber are in its dead queue: send them back with `node dist/main.replay.js` |
 
 ## Failures
 
 | `reason_code` | Cause | What to do |
 |---|---|---|
-| `no_audio` | No rendition of the file has audio | Nothing to caption; check the file in the file manager |
+| `file_manager_no_audio` | No rendition of the file has audio | Nothing to caption; check the file in the file manager |
 | `file_manager_not_found` | The file does not exist, or was deleted | Check the `uuid` |
 | `file_manager_rejected` | The file manager refused a call: often a key without `files:read`, `grants:create` or `attachments:write` | Check the key and its scopes |
-| `file_manager_<code>` | The file manager refused the order `issue_read_grant` or `store_attachment` with that code | Read its code in the documentation of the file manager service |
+| `file_manager_<code>` | The file manager refused the order `issue_read_grant` with that code | Read its code in the documentation of the file manager service |
 | `file_manager_unavailable` | Its API did not answer after every attempt | Check the file manager and `FILE_MANAGER_URL` |
 | `transcription_media_access_denied` | The address stopped working after `MEDIA_GRANT_RENEWALS` renewals | Raise `MEDIA_GRANT_SECONDS` if transcriptions wait long before they read; check the allowed hosts of the transcription service |
 | `transcription_<code>` | The transcription failed with that code | Read its code in the documentation of the transcription service |
 | `transcription_rejected`, `transcription_unavailable`, `translation_rejected`, `translation_unavailable` | Through their API: refused (often a key or its scopes) or not answering | Check the address, the key and the service |
-| `result_mismatch` | The parts of the transcript did not match their fingerprint | Ask again; if it repeats, report it to whoever runs the transcription service |
-| `no_track_stored` | Every track failed | Read the `failure` of each track |
-| `auto_captions_exist` | An order without `force` with `EXISTING_AUTO_CAPTIONS=keep` | Send the order with `force: true` |
-| `captioning_in_progress` | An order for a file that already had a captioning in progress | Wait for that one to end, or cancel it, and send the order again with a new `request.uuid` |
-| `too_many_languages` | An order with more target languages than `MAX_TARGETS` | Ask for fewer languages |
-| `retries_exhausted` | A job kept failing for another reason, such as a message larger than `EVENT_MAX_BYTES` or a database error | Read the log of the worker for the errors of that job |
+| `transcription_result_mismatch` | The parts of the transcript did not match their fingerprint | Ask again; if it repeats, report it to whoever runs the transcription service |
+| `<stage>_timeout` | Nothing moved the captioning before the deadline of its stage, not even after its order was sent again | Check the service of that stage and its queue; raise `TIMEOUT_<STATUS>_SECONDS` if its queue is that long |
+| `<stage>_order_undelivered` | No queue took the order of the stage after `OUTBOX_ORDER_MAX_ATTEMPTS` | Check that the receiver is deployed and subscribed |
+| `publication_file_not_found` | The file was gone when its tracks were stored | Nothing to caption |
+| `request_auto_captions_exist` | An order without `force` with `EXISTING_AUTO_CAPTIONS=keep` | Send the order with `force: true` |
+| `request_captioning_in_progress` | An order for a file that already had a captioning in progress | Wait for that one to end, or cancel it, and send the order again with a new `request.uuid` |
+| `request_too_many_languages` | An order with more target languages than `MAX_TARGETS` | Ask for fewer languages |
+| `captioning_retries_exhausted`, `captioning_internal_error` | A job kept failing for another reason, such as a message larger than `EVENT_MAX_BYTES` or a database error | Read the log of the worker for the errors of that job |
+
+When every track failed, the captioning fails with the reason of its strongest track, listed below.
 
 A track that fails alone:
 
@@ -119,8 +125,11 @@ A track that fails alone:
 |---|---|
 | `translation_pair_unsupported` | The translation service cannot translate the language of the speech into that language |
 | `translation_<code>` | The translation into that language failed with that code |
-| `result_mismatch` | The parts of that language did not match their fingerprint |
-| `file_manager_unavailable`, `retries_exhausted` | Its publication ran out of attempts |
+| `translation_not_reported` | The translation ended without naming that language |
+| `translation_result_mismatch` | The parts of that language did not match their fingerprint |
+| `translation_timeout`, `publication_timeout` | Nothing moved it before the deadline of its stage |
+| `publication_rejected` | The file manager did not accept the caption |
+| `publication_unavailable`, `publication_retries_exhausted` | Its publication ran out of attempts |
 
 ## Tracks
 

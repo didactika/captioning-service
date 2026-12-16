@@ -144,7 +144,7 @@ Hoy veremos cómo se organiza el material.
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and the service already stored automatic captions of this file | Send `"force": true` to caption it again |
 | `422 too_many_languages` | More target languages than `MAX_TARGETS` (20) | Ask for fewer |
 | Stays `waiting` | No read grant has arrived, or the in-flight limit is reached | See [Troubleshooting](page:guides/troubleshooting) |
-| Ends `failed` | `failure.reason_code` says why, such as `no_audio` or `transcription_media_access_denied` | See [Errors](page:reference/errors) |
+| Ends `failed` | `failure.reason_code` says why, such as `file_manager_no_audio` or `transcription_media_access_denied` | See [Errors](page:reference/errors) |
 
 ## Next
 

@@ -59,7 +59,7 @@ Another service works on the message bus. It sends `caption_file` and listens to
 | ID | Starts at step | Condition | Behaviour | Ends |
 | --- | --- | --- | --- | --- |
 | A1 | 1 | The order does not follow its schema, its signature is missing or wrong, or it was seen before. | Acknowledges it and logs why; nothing changes. | End |
-| A2 | 3 | The file has a captioning in progress, the order asks for too many languages, or automatic captions are kept. | Stores the captioning as failed with `captioning_in_progress`, `too_many_languages` or `auto_captions_exist` and publishes `captioning_failed`. | End |
+| A2 | 3 | The file has a captioning in progress, the order asks for too many languages, or automatic captions are kept. | Stores the captioning as failed with `request_captioning_in_progress`, `request_too_many_languages` or `request_auto_captions_exist` and publishes `captioning_failed`. | End |
 
 ## Business rules
 

@@ -59,7 +59,7 @@ Otro servicio trabaja con el bus de mensajes. Envía `caption_file` y escucha `c
 | ID | Empieza en el paso | Condición | Comportamiento | Termina |
 | --- | --- | --- | --- | --- |
 | A1 | 1 | La orden no sigue su esquema, su firma falta o es incorrecta, o ya se había visto. | La confirma y registra el motivo; no cambia nada. | Fin |
-| A2 | 3 | El archivo tiene un subtitulado en curso, la orden pide demasiados idiomas o se conservan subtítulos automáticos. | Guarda el subtitulado como fallido con `captioning_in_progress`, `too_many_languages` o `auto_captions_exist` y publica `captioning_failed`. | Fin |
+| A2 | 3 | El archivo tiene un subtitulado en curso, la orden pide demasiados idiomas o se conservan subtítulos automáticos. | Guarda el subtitulado como fallido con `request_captioning_in_progress`, `request_too_many_languages` o `request_auto_captions_exist` y publica `captioning_failed`. | Fin |
 
 ## Reglas de negocio
 

@@ -26,8 +26,15 @@ package "captioning" {
     translation_uuid : uuid
     translation_done : boolean
     grant_renewals : int
+    manual_caption_asked_at : timestamptz
+    transcribed_at : timestamptz
     started_at : timestamptz
     finished_at : timestamptz
+    waiting_on : varchar(40)
+    deadline_at : timestamptz
+    last_progress_at : timestamptz
+    resent_at : timestamptz
+    grants : jsonb
     created_at : timestamptz
     updated_at : timestamptz
   }
@@ -43,6 +50,7 @@ package "captioning" {
     key : varchar
     failure : jsonb
     stored_at : timestamptz
+    store_attempts : int
   }
   entity result_part {
     * captioning_uuid : uuid
@@ -52,6 +60,21 @@ package "captioning" {
     count : int
     payload : jsonb
   }
+  entity captioning_tombstone {
+    * uuid : uuid
+    --
+    finished_at : timestamptz
+    removed_at : timestamptz
+  }
+  note bottom of captioning
+    CaptioningStatus: WAITING, TRANSCRIPTION_REQUESTED, TRANSCRIBING,
+    TRANSCRIBED, TRANSLATION_REQUESTED, TRANSLATING, PUBLISHING,
+    COMPLETED, COMPLETED_WITH_FAILURES, FAILED, CANCELED.
+    Único: file_uuid mientras el estado es anterior a COMPLETED.
+  end note
+  note bottom of track
+    TrackStatus: PENDING, READY, STORING, STORED, KEPT, FAILED, CANCELED.
+  end note
 }
 package "operations" {
   entity process_queue {

@@ -23,7 +23,7 @@ Análisis: [README](../../../analysis/use-cases/captionFile/README.md)
 | `Dispatcher`, `FileManagerOrders` | servicio | `src/modules/work/` |
 | `InboundService` | servicio | `src/modules/captionings/inbound.service.ts` |
 | `TranscriptReadyRunner`, `TranslationReadyRunner`, `TrackPublicationRunner` | ejecutor | `src/modules/work/` |
-| `TrackLedger`, `CaptioningLedger` | registro | `src/modules/captionings/` |
+| `CaptioningLedger`, `AdmissionPolicy` | registro | `src/modules/captionings/` |
 | `FileManagerClient`, `TranscriptionClient`, `TranslationClient` | cliente | `src/modules/clients/` |
 
 ## Secuencia

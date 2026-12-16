@@ -68,52 +68,65 @@ A problem never carries a stack trace or internal data.
 A captioning that ends `failed` has `failure`:
 
 ```json
-{ "reason_code": "no_audio", "message": "No rendition of the file has audio.", "retryable": false }
+{ "stage": "file_manager", "reason_code": "file_manager_no_audio", "message": "No rendition of the file has audio.", "retryable": false }
 ```
 
 | Field | Meaning |
 |---|---|
-| `reason_code` | A stable code, listed below. Codes built from another service's code are cut at 60 characters |
+| `stage` | The stage it failed in: `request`, `file_manager`, `transcription`, `translation`, `publication` or `captioning` (this service itself) |
+| `reason_code` | A stable code, always `<stage>_<cause>`. Codes built from another service's code are that code under the stage, cut at 80 characters |
 | `message` | What happened, in words |
-| `retryable` | Whether asking again may succeed without changing anything |
+| `retryable` | Whether asking again for the captioning of the file, with a new `request.uuid`, may succeed. Nothing is retried because of it |
 
-The same object is in the event `captioning_failed`. "Try again" below means asking for a new captioning of the file, with a new `request.uuid`.
+The same object is in the event `captioning_failed`. `retryable` follows one rule: it is `true` for the causes that pass (a service unavailable or busy, a deadline, attempts spent, a cancellation nobody here asked for, a captioning of the file in progress) and for failures the other service declares retryable, and `false` for the rest.
 
-| `reason_code` | Meaning | Try again? | What to do |
+| `reason_code` | Meaning | Retryable | What to do |
 |---|---|---|---|
-| `no_audio` | No rendition of the file has audio, as the file manager or the file's renditions say | No | Nothing to caption |
-| `auto_captions_exist` | An order `caption_file` without `force` for a file whose automatic captions are kept (`EXISTING_AUTO_CAPTIONS=keep`) | No | Send the order with `force: true` |
-| `captioning_in_progress` | An order `caption_file` for a file that already had a captioning `waiting`, `transcribing` or `translating` | Yes, once it has ended | Wait for it to end, or cancel it, and send a new order |
-| `too_many_languages` | An order `caption_file` with more target languages than `MAX_TARGETS`, counted after removing repeated ones, or none given and `DEFAULT_TARGET_LANGUAGES` longer than that | No | Ask for fewer languages |
-| `file_manager_not_found` | The file manager answered `404` or `410` through its API: the file does not exist | No | Check the `uuid` of the file |
-| `file_manager_rejected` | The file manager refused a call through its API with another `4xx`, often a key without the needed scope | No | Check `FILE_MANAGER_KEY_FILE` and its scopes |
+| `request_auto_captions_exist` | An order `caption_file` without `force` for a file whose automatic captions are kept (`EXISTING_AUTO_CAPTIONS=keep`) | No | Send the order with `force: true` |
+| `request_captioning_in_progress` | An order `caption_file` for a file that already had a captioning in progress | Yes | Wait for it to end, or cancel it, and send a new order |
+| `request_too_many_languages` | An order `caption_file` with more target languages than `MAX_TARGETS` | No | Ask for fewer languages |
+| `file_manager_no_audio` | No rendition of the file has audio | No | Nothing to caption |
+| `file_manager_not_found` | The file manager answered `404` or `410`: the file does not exist | No | Check the `uuid` of the file |
+| `file_manager_rejected` | The file manager refused a call through its API with `400` or `422` | No | See the message |
 | `file_manager_unavailable` | The API of the file manager did not answer, or failed, after every attempt | Yes | Check the file manager and `FILE_MANAGER_URL` |
-| `file_manager_<code>` | With the file manager on the bus: it refused `issue_read_grant` (`read_grant_refused`) or `store_attachment` (`attachment_refused`, other than a caption of a person) with that code. A retryable grant refusal is tried again first, up to `MEDIA_GRANT_RENEWALS` times | Depends on the code | See the documentation of the file manager service |
+| `file_manager_<code>` | With the file manager on the bus: it refused `issue_read_grant` with that code. A retryable refusal is tried again first, up to `MEDIA_GRANT_RENEWALS` times | Its own | See the documentation of the file manager service |
+| `file_manager_timeout` | The file manager did not answer for a read grant before the deadline of `waiting`, even after the order was sent again | Yes | Check the file manager and its queue |
+| `file_manager_order_undelivered` | No queue took `issue_read_grant` after `OUTBOX_ORDER_MAX_ATTEMPTS` | Yes | Check that the file manager is subscribed |
 | `transcription_media_access_denied` | The transcription service could not read the address of the grant, after `MEDIA_GRANT_RENEWALS` renewals | Yes | Raise `MEDIA_GRANT_SECONDS`; check the allowed media hosts of the transcription service |
-| `transcription_<code>` | The transcription failed with that code (`transcription_failed`, or found failed by polling) | Depends on the code | See the documentation of the transcription service |
-| `transcription_canceled` | Polling found the transcription canceled in the transcription service | Yes | Ask again |
-| `transcription_not_found`, `transcription_rejected` | Through its API, the transcription service answered `404`/`410`, or refused the request or the key | No | Check `TRANSCRIPTION_KEY_FILE` and its scopes |
-| `transcription_unavailable` | Through its API, it did not answer after every attempt | Yes | Check the service and the address |
-| `translation_not_found`, `translation_rejected`, `translation_unavailable` | The same, for the translation service when asking for or polling the translation | As above | Check `TRANSLATION_URL` and `TRANSLATION_KEY_FILE` |
-| `result_mismatch` | The parts of the transcript did not match their fingerprint | Yes | Ask again; if it repeats, report it to whoever runs the transcription service |
-| `no_track_stored` | Every track ended failed | Yes | Read the `failure` of each track |
-| `service_unavailable` | A job that calls another service hit an error of another kind several times, and ran out of attempts | Yes | Read the log of the worker |
-| `retries_exhausted` | A job failed for another reason until it ran out of attempts, such as a message over `EVENT_MAX_BYTES` or a database error | Yes, once the cause is fixed | Read the log of the worker |
+| `transcription_<code>` | The transcription failed with that code (`transcription_failed`, or found failed by polling) | Its own | See the documentation of the transcription service |
+| `transcription_canceled` | The transcription service canceled the transcription without this service asking | Yes | Ask again |
+| `transcription_timeout` | Nothing moved the captioning in `transcription_requested` or `transcribing` before its deadline, even after `transcribe_media` was sent again | Yes | Check the transcription service and its queue; raise `TIMEOUT_TRANSCRIPTION_*_SECONDS` if its queue is that long |
+| `transcription_order_undelivered` | No queue took `transcribe_media` or `provide_media` after `OUTBOX_ORDER_MAX_ATTEMPTS` | Yes | Check that the transcription service is subscribed |
+| `transcription_result_mismatch` | The parts of the transcript did not match the fingerprint the transcription service gave | Yes | Ask again; if it repeats, report it to whoever runs the transcription service |
+| `transcription_not_found`, `transcription_rejected`, `transcription_unavailable` | Through its API, the transcription service answered `404`/`410`, refused the request, or did not answer after every attempt | No, no, yes | Check `TRANSCRIPTION_URL` and the service |
+| `translation_not_found`, `translation_rejected`, `translation_unavailable` | The same, for the translation service | As above | Check `TRANSLATION_URL` and the service |
+| `translation_timeout`, `translation_order_undelivered` | Only when the translation fails every track: see the reasons of a track below | Yes | As below |
+| `publication_<cause>` | The captioning failed while storing its tracks: the file is gone (`publication_file_not_found`), or every track failed to be stored and the strongest reason is this one | Depends | See the reasons of a track |
+| `captioning_retries_exhausted`, `captioning_internal_error` | A job of this service failed until it ran out of attempts, such as a message over `EVENT_MAX_BYTES` or a database error | Yes, once the cause is fixed | Read the log of the worker |
+| `captioning_timeout` | A job of this service did not move the captioning before its deadline (for example the worker was stopped for hours) | Yes | Check the worker |
+
+When every track failed, the captioning fails with the reason of its strongest track: the original track's when it failed by itself, otherwise the first failed translation by language; the message names the track.
 
 ## Reasons a track fails
 
-A track that fails alone has its own `failure`, and the captioning goes on. It appears in `tracks[].failure` and, as `reason_code`, in the track list of `captioning_completed`.
+A track that fails has its own `failure`, the object above with `cause`: `track` when it failed by itself and the captioning went on with the others, `captioning` when the captioning failed or was canceled while the track was open. It appears in `tracks[].failure` and, as `reason_code`, in the track list of `captioning_completed`. The failure of a track is never retryable: a track cannot be asked for on its own.
 
 | `reason_code` | Meaning | What to do |
 |---|---|---|
-| `translation_<code>` | The translation into that language failed with that code, such as `translation_pair_unsupported` when the translation service cannot translate the language of the speech into it | See the documentation of the translation service |
+| `translation_<code>` | The translation into that language failed with that code, such as `translation_pair_unsupported` | See the documentation of the translation service |
 | `translation_failed` | The translation ended without saying why for that language | Ask again |
-| `translation_canceled` | Polling found that language canceled in the translation service | Ask again |
-| `result_mismatch` | The parts of that language did not match their fingerprint | Ask again |
-| `file_manager_unavailable` | Storing the track through the API of the file manager ran out of attempts | Check the file manager |
-| `retries_exhausted` | Writing or storing the track ran out of attempts for another reason | Read the log of the worker |
+| `translation_not_reported` | The translation ended without naming that language at all | Ask again; report it to whoever runs the translation service |
+| `translation_canceled` | The translation service canceled the translation without this service asking | Ask again |
+| `translation_timeout` | The translation did not move before the deadline of `translation_requested` or `translating`, even after `translate_content` was sent again | Check the translation service and its queue |
+| `translation_result_mismatch` | The parts of that language did not match their fingerprint | Ask again |
+| `publication_rejected` | The file manager did not accept the caption (`invalid_attachment` on the bus, `400`/`422` through its API) | See the message |
+| `publication_retries_exhausted` | The store was refused or failed every time it was tried (five times on the bus, `WORKER_MAX_ATTEMPTS` through the API) | Check the file manager |
+| `publication_unavailable` | Storing the track through the API of the file manager did not get through | Check the file manager |
+| `publication_timeout` | No answer to the store before the deadline of `publishing` | Check the file manager |
+| `publication_order_undelivered` | No queue took `store_attachment` after `OUTBOX_ORDER_MAX_ATTEMPTS` | Check that the file manager is subscribed |
+| `captioning_canceled` (`cause: captioning`) | The captioning was canceled while the track was open; a store that answers afterwards still records the track `stored` | Nothing |
 
-When every track fails, the captioning fails with `no_track_stored`.
+A captioning ends `completed` when every track was stored or kept, `completed_with_failures` when at least one was and at least one failed, and `failed` when none was.
 
 ## Messages refused on the bus
 

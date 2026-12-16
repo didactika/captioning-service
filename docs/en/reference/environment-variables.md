@@ -54,6 +54,7 @@ Each process sets `RUNTIME_NAME` by itself when it starts, to `api`, `worker`, `
 | `CORS_ORIGINS` | Empty | `api` | Origins separated by commas | Web origins whose pages may call the API from a browser. Empty keeps that access off |
 | `EXTENSION_MODULES` | Empty | `api` | Names separated by commas | Extension modules to load from `src/modules/extensions/<name>/`. The service ships none; leave it empty unless you built your own |
 | `CONTRACTS_DIR` | `docs/api` | `api` | A directory | Where `openapi.yaml` and `asyncapi.yaml` are read from to serve them at `/v1/openapi.*` and `/v1/asyncapi.*`. The image carries them at the default place |
+| `OPERATIONS_CACHE_SECONDS` | `15` | `api` | 0 to 3600 | How long the counters of `/v1/operations/queue` and `/v1/operations/metrics` are kept before they are counted again, per process; `0` counts every time |
 
 ## Access
 
@@ -80,8 +81,15 @@ Each process sets `RUNTIME_NAME` by itself when it starts, to `api`, `worker`, `
 | `EXISTING_AUTO_CAPTIONS` | `replace` | `api`, `worker`, `subscriber` | `replace`, `keep` | What a new captioning does with the automatic captions a file has. `replace`: they are replaced. `keep`: a file whose automatic captions this service stored is captioned again only with `force: true`; the API answers `409 auto_captions_exist`, the order ends in `captioning_failed` and a medium announced again is left alone |
 | `EXISTING_MANUAL_CAPTIONS` | `use` | `api`, `worker`, `subscriber` | `use`, `ignore` | `use`: when the file has a caption a person wrote in the language of the speech, the other languages are translated from it and no automatic track is written in that language; with `source_language` nothing is transcribed. `ignore`: the audio is always transcribed. See [Tracks and languages](../concepts/tracks-and-languages.md) |
 | `MANUAL_CAPTION_WAIT_SECONDS` | `300` | `worker` | 1 to 86400 | With `FILE_MANAGER_TRANSPORT=bus`, how long the answer to `read_attachment` is waited for; after that the captioning goes on from the transcription |
-| `MAX_TARGETS` | `20` | `api`, `worker`, `subscriber` | 1 to 200 | The most target languages in one captioning. The API refuses more with `422 too_many_languages`; an order ends in `captioning_failed` with `too_many_languages`; automatic captioning uses the first `MAX_TARGETS` of `DEFAULT_TARGET_LANGUAGES` |
+| `MAX_TARGETS` | `20` | `api`, `worker`, `subscriber` | 1 to 200 | The most target languages in one captioning. The API refuses more with `422 too_many_languages`; an order ends in `captioning_failed` with `request_too_many_languages`; automatic captioning uses the first `MAX_TARGETS` of `DEFAULT_TARGET_LANGUAGES` |
 | `MEDIA_GRANT_RENEWALS` | `2` | `api`, `worker`, `subscriber` | 0 to 20 | How many times a read grant is asked for again: after the transcription service answers `media_access_denied`, or after the file manager refuses a grant with a retryable reason. After the last one the captioning fails |
+| `TIMEOUT_WAITING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 or more | How long a captioning may stay `waiting` without progress (a read grant, the caption of a person, its start job) |
+| `TIMEOUT_TRANSCRIPTION_REQUESTED_SECONDS` | `259200` | `api`, `worker`, `subscriber` | 60 or more | How long it may wait in the queue of the transcription service without progress. Generous: that queue can be hours long. `media_requested` starts it again |
+| `TIMEOUT_TRANSCRIBING_SECONDS` | `43200` | `api`, `worker`, `subscriber` | 60 or more | How long a transcription may run without progress (`language_detected`, a part of the result) |
+| `TIMEOUT_TRANSCRIBED_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 or more | How long the transcript may wait for the translation to be asked for |
+| `TIMEOUT_TRANSLATION_REQUESTED_SECONDS` | `259200` | `api`, `worker`, `subscriber` | 60 or more | How long it may wait in the queue of the translation service without progress |
+| `TIMEOUT_TRANSLATING_SECONDS` | `43200` | `api`, `worker`, `subscriber` | 60 or more | How long a translation may run without a part of a result |
+| `TIMEOUT_PUBLISHING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 or more | How long the stores of the tracks may go unanswered. Past any of these, the order of the stage is sent again once; past the next, the stage fails with `<stage>_timeout` |
 
 ## Transports and namespaces
 
@@ -115,7 +123,8 @@ The worker checks these when it starts, together with the transports and `EVENTS
 | `TRANSLATION_KEY_FILE` | None | `worker` | Path of a file | File with the key of the translation service, with `translations:read` and `translations:write`. Read only with `SERVICES_TRANSPORT` `api` or `both` |
 | `TRANSLATION_KEY` | None | `worker` | Text | The key itself, read only with `api` or `both` and when `TRANSLATION_KEY_FILE` is not set |
 | `SERVICE_TIMEOUT_MS` | `60000` | `worker` | Whole number, at least 1000 | Longest wait for one call to another service. A call that takes longer counts as failed and is tried again |
-| `POLL_INTERVAL_MS` | `15000` | `worker` | Whole number, at least 100 | With `api` and `both`: how often a transcription or translation is read, plus up to half of it at random. Lower gives results sooner and more calls |
+| `POLL_INTERVAL_MS` | `15000` | `worker` | Whole number, at least 100 | With `api` and `both`: how often a transcription or translation is read, plus up to half of it at random. Lower gives results sooner and more calls. A remote request older than ten times this is read every tenth of its age |
+| `POLL_MAX_INTERVAL_MS` | `600000` | `worker` | Whole number, at least 100 | The longest wait between two reads of a remote request, however old it is |
 | `POLL_FALLBACK_MS` | `600000` | `worker` | Whole number, at least 1000 | With `both`: how long the events have before the API is polled. Set it above the time most transcriptions take, so that the poll only recovers lost messages |
 | `MEDIA_GRANT_SECONDS` | `3600` | `worker` | 60 to 604800 | Life of a read grant of the audio, six hours by default. It must cover the time a transcription may wait in the queue of the transcription service before it reads the audio. Lower it to shorten the life of the address |
 | `TRANSCRIPTION_MEDIA_ON_DEMAND` | `true` | `worker` | `true`, `false` | By the bus, `transcribe_media` goes without the address of the medium; the transcription service asks for it with `media_requested` when its turn comes, and a read grant of `MEDIA_GRANT_SECONDS` is made then and given with `provide_media`. Only a few grants are ever open. `false`: the grant is made first and sent with the order (for a transcription service without `provide_media`) |
@@ -137,6 +146,7 @@ The worker checks these when it starts, together with the transports and `EVENTS
 | `PUBLISH_INTERVAL_MS` | `2000` | `publisher` | Whole number, at least 100 | How often the publisher reads the outbox. Lower makes events and orders leave sooner |
 | `PUBLISH_BATCH_SIZE` | `100` | `publisher` | 1 to 10000 | Messages sent at most at each reading |
 | `OUTBOX_ORDER_RETRY_MS` | `60000` | `publisher` | 1000 or more | Wait before an order is sent again when its receiver has no queue yet. A fact of the service that nobody listens to is not sent again: it counts as published |
+| `OUTBOX_ORDER_MAX_ATTEMPTS` | `60` | `publisher` | 1 to 10000 | How many times an order whose receiver has no queue is tried before it is given up; the worker then fails its stage with `<stage>_order_undelivered` |
 | `RESILIENTMQ_METRICS_ENABLED` | `true` | `subscriber`, `publisher` | `true`, `false` | Record the messaging metrics shown by `GET /v1/operations/metrics` |
 | `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | The queue the subscriber reads its orders and the events of the other services from |
 | `ORDER_RETRY_QUEUE` | `<ORDER_QUEUE>.retry` | `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | Queue where a message that could not be stored waits `ORDER_RETRY_DELAY_MS` before it is tried again |
@@ -169,6 +179,7 @@ Every variable here is validated by `api`, `worker` and `subscriber`, which load
 | `WORKER_MAX_ATTEMPTS` | `10` | `worker` | 1 to 50 | Attempts a job gets; the attempt that reaches it ends the job `FAILED`. With 10, the random waits between attempts go up to 2, 4, 8 … 512 seconds, about 8.5 minutes in all on average and 17 at most. Raise it to ride out longer outages of the other services |
 | `WORKER_CONCURRENCY` | `8` | `worker` | 1 to 256 | Polls of transcriptions, polls of translations, publications of tracks and remote cancellations that one worker runs at once, each kind on its own |
 | `WORKER_PLAN_CONCURRENCY` | `2` | `worker` | 1 to 64 | Start jobs (`CAPTIONING_START`) one worker runs at once |
+| `SWEEP_INTERVAL_MS` | `60000` | `worker` | 1000 or more | How often the worker looks for captionings past their deadline, results whose parts are complete and orders nobody took |
 
 ## Retention
 
@@ -176,6 +187,7 @@ Every variable here is validated by `api`, `worker` and `subscriber`, which load
 |---|---|---|---|---|
 | `RETENTION_INTERVAL_MS` | `3600000` | `worker` | Whole number, at least 1000 | How often the worker deletes what passed its retention, one hour by default |
 | `RETENTION_REQUEST_DAYS` | `30` | `worker` | Whole number, at least 1 | Days an ended captioning, its tracks and history are kept. With `EXISTING_AUTO_CAPTIONS=keep`, also how long the service remembers that a file was captioned |
+| `RETENTION_TOMBSTONE_DAYS` | `365` | `worker` | Whole number, at least 1 | Days the `uuid` of a removed captioning is remembered, so that its order delivered again starts nothing |
 | `RETENTION_FINISHED_JOB_DAYS` | `7` | `worker` | Whole number, at least 1 | Days a job completed, canceled or skipped is kept |
 | `RETENTION_FAILED_JOB_DAYS` | `30` | `worker` | Whole number, at least 1 | Days a failed job is kept |
 | `RETENTION_SERVICE_CALL_DAYS` | `30` | `worker` | Whole number, at least 1 | Days the log of calls to other services is kept |

@@ -6,6 +6,100 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ## [Unreleased]
 
+### Changed (statuses, failures and events: read before upgrading)
+
+- New captioning statuses: `publishing` (every text is ready, or failed, and the stores of the
+  tracks are awaited) and `completed_with_failures` (at least one track stored or kept and at
+  least one failed). `completed` now means every track was stored or kept (or the medium had no
+  speech); before, it also covered a captioning with failed tracks, even its original. The
+  captioning now also passes through `transcription_requested` and `translation_requested`
+  through the API transport, and reaches `transcribing` and `translating` when polling finds the
+  work running. `transcribed` is only the step between the transcript and the translation order;
+  a captioning with nothing to translate goes to `publishing`, no longer stays `transcribing`.
+  The statuses that have not ended are `waiting`, `transcription_requested`, `transcribing`,
+  `transcribed`, `translation_requested`, `translating` and `publishing`.
+- New track status `storing`: sent to the file manager by the bus, its answer awaited (it stayed
+  `ready` before).
+- A captioning shows `waiting_on` (what it waits for besides its status), `deadline_at` and
+  `last_progress_at`, written only by the ledger, in the API and the OpenAPI contract.
+- One taxonomy of failures: every `reason_code` is `<stage>_<cause>` and `failure.stage` names the
+  stage (`request`, `file_manager`, `transcription`, `translation`, `publication`, `captioning`).
+  Renamed: `no_audio` → `file_manager_no_audio`; `too_many_languages`, `captioning_in_progress`,
+  `auto_captions_exist` (as a failure of an order) → `request_*` (the API problem codes are
+  unchanged); `result_mismatch` → `transcription_result_mismatch` or
+  `translation_result_mismatch`; `retries_exhausted` → `<stage>_retries_exhausted`;
+  `service_unavailable` → `captioning_internal_error`; a store refused by the file manager →
+  `publication_<code>`. `no_track_stored` is gone: a captioning without any stored track fails
+  with the reason of its strongest track. `retryable` follows one rule (a new request may
+  succeed) and is never true for a track; a track failure has `cause`: `track` or `captioning`.
+- `captioning_completed` carries `status` (`completed` or `completed_with_failures`);
+  `caption_published` may carry `after_end`; `notification_generated` has the new kinds
+  `remote_cancel_undelivered` and `service_access_denied`. An order refused before it starts
+  publishes only `captioning_failed`, no longer `captioning_started` first.
+- 401 and 403 from another service make the job wait and alert instead of failing the
+  captioning at once; 408 and 425 count as busy.
+- Polls back off with the age of the remote work, up to `POLL_MAX_INTERVAL_MS` (new).
+- The operations counters are kept `OPERATIONS_CACHE_SECONDS` (new, 15) per process.
+
+### Added
+
+- Deadlines: every stage may go `TIMEOUT_<STATUS>_SECONDS` without progress (three days in the
+  queues of transcription and translation, twelve hours while they run, six hours otherwise),
+  started again by every sign of progress. Past it the worker (`SWEEP_INTERVAL_MS`) sends the
+  order of the stage again once, the same `request.uuid`; past the next, the stage fails with
+  `<stage>_timeout`. The sweep also moves captionings whose result parts are complete and whose
+  status did not move.
+- An order nobody takes is given up after `OUTBOX_ORDER_MAX_ATTEMPTS` (new, 60) and its stage
+  fails with `<stage>_order_undelivered`.
+- `node dist/main.replay.js [--limit N] [--type <routing key>]` sends the dead-letter queue of the
+  subscriber back to its queue, reopening the inbox line of each message; Kubernetes Job in
+  `etc/kubernetes/jobs/replay-dead-letters.yaml`.
+- `transcription_canceled` and `translation_canceled` are consumed: a cancellation this service
+  did not ask for fails the captioning, or its open translations, with `<stage>_canceled`.
+- A captioning removed by the retention leaves a tombstone, kept `RETENTION_TOMBSTONE_DAYS`
+  (new, 365), so that its order delivered again starts nothing.
+
+### Fixed
+
+- Result parts delivered at the same instant could each see one part missing and never move the
+  captioning: the row of the captioning is locked while a part is kept and the parts counted.
+- Two requests for the same file at the same instant could both start: a partial unique index
+  (migration `20261216100100_one_active_captioning_per_file`) allows one captioning in progress
+  per file, and the refusal of an order is decided before anything is created, in one transaction.
+- Through the API transport, a retried call could pay for a second transcription: the
+  `request.uuid` of the transcription and the translation is derived from the captioning (UUID
+  version 5) and written before the call, and a call that returns after its captioning was
+  canceled is canceled in turn.
+- A target language the translation never names fails with `translation_not_reported` instead of
+  waiting for ever.
+- A store refused by the file manager on the bus is sent again (up to five times) instead of
+  failing the captioning; only a file gone fails it, and a caption not accepted fails the track.
+- A cancellation no longer lets a job write an order afterwards, and a caption stored while the
+  cancellation was on its way is recorded `stored` instead of being hidden.
+- A remote cancellation that cannot be delivered waits longer each round (up to twelve hours)
+  and then raises `remote_cancel_undelivered` instead of a misleading `captioning_job_failed`.
+- The address of a read grant no longer stays in clear on the jobs: it is sealed for the service
+  while the job may run and removed when it is done; the uuid of every grant is kept and the
+  grants are revoked through the API of the file manager when the captioning ends
+  (`FILE_MANAGER_URL` set; its key is now read with `FILE_MANAGER_TRANSPORT=bus` too).
+- The caption a person wrote is looked for before deciding that a medium without speech has
+  nothing to caption.
+- Polls check the fingerprint the remote service gave, not one computed from the same segments.
+- A cancellation that arrived before its captioning no longer shows in the lists.
+- The parts of a long result are read a page at a time.
+- The AsyncAPI examples of `transcription_started` and `translation_started` carried fields the
+  schema does not have.
+
+### Migrations
+
+- `20261216100000_captioning_deadlines_and_publishing`: new enum values, columns `waiting_on`,
+  `deadline_at`, `last_progress_at`, `resent_at`, `grants`, `track.store_attempts`, the table
+  `captioning_tombstone`; the captionings in progress get a deadline three days away. Nothing is
+  dropped.
+- `20261216100100_one_active_captioning_per_file`: the partial unique index. It stops, naming the
+  query that lists them, when some files already have two captionings in progress: cancel the
+  extra ones and deploy again.
+
 ### Fixed
 
 - Worker: the result of a job is written only while its worker still holds the lease, in the
@@ -27,7 +121,7 @@ Every change that matters to whoever deploys or calls the service. The format fo
   asks the file manager for `audio`, through the API (`POST /v1/files/{uuid}/grants`) as through the
   bus, and keeps the rendition named in the answer for its later grants. The file manager picks the
   lightest rendition with audio; before, this service picked it itself and took the original of a
-  Bunny Stream video, its heaviest rendition, because the lighter ones have no known size.
+  video of a streaming provider, its heaviest rendition, because the lighter ones have no known size.
   Needs the file manager that takes `audio` through its API.
 
 ### Changed

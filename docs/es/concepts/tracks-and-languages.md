@@ -29,7 +29,7 @@ Un medio sin voz no recibe ninguna pista: su subtitulado termina en `completed` 
 
 Un idioma es un código de dos o tres letras en minúscula, con una región opcional tras un guion: `es`, `pt-br`, `ast`. La API acepta mayúsculas y las convierte a minúsculas.
 
-A través de la API, se rechazan más idiomas que `MAX_TARGETS` con `422 too_many_languages`, también cuando proceden de `DEFAULT_TARGET_LANGUAGES`. A través de la orden `caption_file`, el subtitulado se guarda y termina de inmediato en `captioning_failed` con `too_many_languages`. El subtitulado automático usa los primeros `MAX_TARGETS` idiomas de `DEFAULT_TARGET_LANGUAGES`.
+A través de la API, se rechazan más idiomas que `MAX_TARGETS` con `422 too_many_languages`, también cuando proceden de `DEFAULT_TARGET_LANGUAGES`. A través de la orden `caption_file`, el subtitulado se guarda y termina de inmediato en `captioning_failed` con `request_too_many_languages`. El subtitulado automático usa los primeros `MAX_TARGETS` idiomas de `DEFAULT_TARGET_LANGUAGES`.
 
 Que un idioma pueda traducirse depende del servicio de traducción. Un idioma al que no puede traducir hace fallar solo su propia pista, con un código como `translation_pair_unsupported`; las demás pistas se guardan.
 
@@ -124,14 +124,14 @@ Con `keep` y sin `force`:
 | Vía | Resultado |
 |---|---|
 | `POST /v1/captionings` | `409 auto_captions_exist`; no se guarda nada |
-| La orden `caption_file` | El subtitulado se guarda, se publica `captioning_started` y termina de inmediato en `captioning_failed` con `auto_captions_exist` |
+| La orden `caption_file` | El subtitulado se guarda fallido de inmediato, sin iniciarse, con `captioning_failed` con `request_auto_captions_exist` |
 | `file_available` anuncia de nuevo el archivo | El archivo no se toca; no se crea ningún subtitulado |
 
 «Ha guardado» significa que un subtitulado de este servicio que sigue en su base de datos guardó al menos una pista del archivo (`stored`, no `kept`). Los subtitulados se borran `RETENTION_REQUEST_DAYS` después de terminar (30 días por defecto); a partir de entonces, el servicio ya no sabe que el archivo se subtituló, y `keep` deja de retenerlo. Una solicitud que repite el `request.uuid` de un subtitulado existente nunca se rechaza: responde con ese subtitulado.
 
 `force` nunca sustituye un subtítulo escrito por una persona.
 
-Sea cual sea el ajuste, un archivo solo se subtitula de nuevo cuando ha terminado su subtitulado anterior: un archivo nunca tiene dos subtitulados en curso. La API responde `409 captioning_in_progress`, una orden termina en `captioning_failed` con `captioning_in_progress` y `file_available` se ignora. `force` no cambia eso.
+Sea cual sea el ajuste, un archivo solo se subtitula de nuevo cuando ha terminado su subtitulado anterior: un archivo nunca tiene dos subtitulados en curso. La API responde `409 captioning_in_progress`, una orden termina en `captioning_failed` con `request_captioning_in_progress` y `file_available` se ignora. `force` no cambia eso.
 
 ## Medios que se subtitulan por sí solos
 
@@ -141,7 +141,7 @@ Con `AUTO_CAPTION=true`, un archivo anunciado por `file_available` se subtitula 
 |---|---|
 | Su tipo de medio empieza por uno de los prefijos | `CAPTION_MEDIA_TYPES`, `video/,audio/` por defecto. Un prefijo puede ser más estrecho, como `video/mp4` |
 | Al menos una de sus variantes tiene audio | |
-| No tiene ningún subtitulado `waiting`, `transcribing` o `translating` | |
+| No tiene ningún subtitulado en curso (de `waiting` a `publishing`) | |
 | `EXISTING_AUTO_CAPTIONS` no lo retiene | Véase más arriba |
 
 Los subtitulados pedidos a través de la API o de una orden no se comprueban con `CAPTION_MEDIA_TYPES`. Con `AUTO_CAPTION=false`, no se subtitula nada por sí solo: todos los subtitulados se piden a través de la API o de la orden `caption_file`. Véase [Subtitular cada medio nuevo](page:guides/caption-every-new-medium).

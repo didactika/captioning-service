@@ -27,9 +27,9 @@ Diseño: [README](../../../design/use-cases/captionFile/README.md)
 | `TranscriptReadyRunner` | ejecutor | `src/modules/work/transcript-ready.runner.ts:28` | sí |
 | `TranslationReadyRunner` | ejecutor | `src/modules/work/translation-ready.runner.ts:19` | sí |
 | `TrackPublicationRunner` | ejecutor | `src/modules/work/track-publication.runner.ts:27` | sí |
-| `TrackLedger.published` | registro | `src/modules/captionings/track-ledger.ts:30` | sí |
-| `CaptioningLedger.closeIfDone`, `completeWithoutSpeech` | registro | `src/modules/captionings/captioning-ledger.ts:136`, `:182` | sí |
-| `ServiceOutcomes` | dominio | `src/modules/work/service-outcomes.ts:11` | sí |
+| `CaptioningLedger.trackPublished` | registro | `src/modules/captionings/captioning-ledger.ts:865` | sí |
+| `CaptioningLedger.settle`, `completedWithoutSpeech` | registro | `src/modules/captionings/captioning-ledger.ts:902`, `:984` | sí |
+| `ServiceOutcomes` | dominio | `src/modules/work/service-outcomes.ts:31` | sí |
 | `SubtitleFormats`, `TrackNaming`, `SegmentFingerprint` | formatos | `src/modules/tracks/` | sí |
 | `FileManagerClient`, `TranscriptionClient`, `TranslationClient` | cliente | `src/modules/clients/` | sí |
 

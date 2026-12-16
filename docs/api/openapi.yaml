@@ -18,6 +18,11 @@ info:
     never has two captionings in progress. The target languages are those asked for, or
     `DEFAULT_TARGET_LANGUAGES`; the language of the speech gets the original track.
 
+    **Progress.** Besides its `status`, a captioning says what it waits for (`waiting_on`) and
+    until when (`deadline_at`): each stage may go without progress for a time of its own; past
+    it, the order of the stage is sent again once, and past the next deadline the stage fails
+    with `<stage>_timeout`. Every failure is `<stage>_<cause>`, with its `stage` next to it.
+
     **Tracks.** Each track is stored as an automatic caption of the file, named by
     `CAPTION_KEY_TEMPLATE` (`es-auto` by default) and labelled by `CAPTION_LABEL_TEMPLATE`
     (`Español (auto)` by default), only if it does not exist or was generated and has not
@@ -152,6 +157,9 @@ paths:
                         priority: normal
                         source: event
                         status: transcribing
+                        waiting_on: none
+                        deadline_at: '2026-12-11T21:00:00.900Z'
+                        last_progress_at: '2026-12-11T09:00:00.900Z'
                         file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 01 }
                         source_language: null
                         language: null
@@ -454,6 +462,9 @@ components:
         priority: high
         source: api
         status: waiting
+        waiting_on: captioning.job
+        deadline_at: '2026-12-11T15:00:00.100Z'
+        last_progress_at: '2026-12-11T09:00:00.100Z'
         file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: null, name: null }
         source_language: es
         language: null
@@ -473,6 +484,9 @@ components:
         priority: high
         source: api
         status: completed
+        waiting_on: none
+        deadline_at: null
+        last_progress_at: '2026-12-11T09:02:31.400Z'
         file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 01 }
         source_language: es
         language: es
@@ -486,8 +500,12 @@ components:
         failure: null
         history:
           - { status: waiting, at: '2026-12-11T09:00:00.100Z' }
+          - { status: transcription_requested, at: '2026-12-11T09:00:00.400Z' }
           - { status: transcribing, at: '2026-12-11T09:00:00.900Z' }
+          - { status: transcribed, at: '2026-12-11T09:02:17.500Z' }
+          - { status: translation_requested, at: '2026-12-11T09:02:17.700Z' }
           - { status: translating, at: '2026-12-11T09:02:17.800Z' }
+          - { status: publishing, at: '2026-12-11T09:02:30.900Z' }
           - { status: completed, at: '2026-12-11T09:02:31.400Z' }
         created_at: '2026-12-11T09:00:00.100Z'
         started_at: '2026-12-11T09:00:00.900Z'
@@ -499,6 +517,9 @@ components:
         priority: normal
         source: api
         status: canceled
+        waiting_on: none
+        deadline_at: null
+        last_progress_at: '2026-12-11T09:03:10.000Z'
         file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 02 }
         source_language: null
         language: null
@@ -507,7 +528,7 @@ components:
         translation: { uuid: null }
         tracks: []
         failure: null
-        history: [{status: waiting, at: '2026-12-11T09:02:00.000Z'}, {status: transcribing, at: '2026-12-11T09:02:00.500Z'}, {status: canceled, at: '2026-12-11T09:03:10.000Z', reason: canceled}]
+        history: [{status: waiting, at: '2026-12-11T09:02:00.000Z'}, {status: transcription_requested, at: '2026-12-11T09:02:00.300Z'}, {status: transcribing, at: '2026-12-11T09:02:00.500Z'}, {status: canceled, at: '2026-12-11T09:03:10.000Z', reason: canceled}]
         created_at: '2026-12-11T09:02:00.000Z'
         started_at: '2026-12-11T09:02:00.500Z'
         finished_at: '2026-12-11T09:03:10.000Z'
@@ -675,15 +696,29 @@ components:
       pattern: '^[a-z]{2,3}(-[a-z0-9]{2,8})?$'
     Status:
       type: string
-      enum: [waiting, transcription_requested, transcribing, transcribed, translation_requested, translating, completed, failed, canceled]
+      enum: [waiting, transcription_requested, transcribing, transcribed, translation_requested, translating, publishing, completed, completed_with_failures, failed, canceled]
       description: >-
-        `waiting` until it is sent; `transcription_requested` while it waits in the queue of the
-        transcription service, `transcribing` once that service started it, `transcribed` when the
-        transcript arrived whole; `translation_requested` while it waits in the queue of the
-        translation service, `translating` once that service started it; then `completed` (at least
-        one track stored or kept), `failed` or `canceled`. The queues are those of the transcription
-        and translation services: this service sends every captioning at once. `history` keeps
-        every status with its time.
+        `waiting` until the transcription is asked for (`waiting_on` says for what: a read grant,
+        the caption a person wrote, or a job of this service); `transcription_requested` once it
+        is asked for, until that service starts it (`transcription.queue`, or
+        `transcription.media` while the medium is handed over); `transcribing` once it started;
+        `transcribed` when the transcript arrived whole, until the translation is asked for;
+        `translation_requested` until the translation service starts it, `translating` once it
+        did; `publishing` once every text is ready (or failed) and the stores of the tracks are
+        awaited. It ends `completed` (every track stored or kept), `completed_with_failures` (at
+        least one stored or kept, at least one failed), `failed` (none stored, or the captioning
+        could not go on) or `canceled`. The non-final statuses are `waiting`,
+        `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`,
+        `translating` and `publishing`. `history` keeps every status with its time.
+    WaitingOn:
+      type: string
+      enum: [none, file_manager.read_grant, file_manager.attachment, transcription.queue, transcription.media, translation.queue, file_manager.store, captioning.job]
+      description: >-
+        What the captioning waits for besides its status: `none` (it is being transcribed or
+        translated, or it ended), a read grant or the caption a person wrote from the file manager,
+        its turn in the queue of the transcription or translation service, the handover of the
+        medium the transcription service asked for, the answer of the file manager to the stores
+        of its tracks, or a job of this service.
     CaptioningCreate:
       type: object
       required: [file]
@@ -709,35 +744,46 @@ components:
           items: { $ref: '#/components/schemas/LanguageCode' }
     Failure:
       type: object
-      required: [reason_code, message, retryable]
+      required: [stage, reason_code, message, retryable]
       properties:
-        reason_code: { type: string, description: 'Stable code: no_audio, auto_captions_exist, captioning_in_progress, too_many_languages, file_manager_<code>, transcription_<code>, translation_<code>, result_mismatch, no_track_stored, retries_exhausted…' }
+        stage: { type: string, enum: [request, file_manager, transcription, translation, publication, captioning], description: The stage it failed in. }
+        reason_code: { type: string, pattern: '^(request|file_manager|transcription|translation|publication|captioning)_[a-z0-9_]+$', description: 'Stable code, always `<stage>_<cause>`, such as request_captioning_in_progress, file_manager_no_audio, transcription_timeout, translation_not_reported, publication_file_not_found or captioning_retries_exhausted. See the errors reference.' }
         message: { type: string }
-        retryable: { type: boolean }
+        retryable: { type: boolean, description: 'Whether asking again for the captioning of the file, with a new request.uuid, may succeed. Nothing is retried because of it; a track is never retryable on its own.' }
+    TrackFailure:
+      allOf:
+        - { $ref: '#/components/schemas/Failure' }
+        - type: object
+          required: [cause]
+          properties:
+            cause: { type: string, enum: [track, captioning], description: '`track` when the track failed by itself, `captioning` when the captioning failed or was canceled with the track open.' }
     Track:
       type: object
       required: [language, kind, status, key, model, sha256, failure, stored_at]
       properties:
         language: { type: string }
         kind: { type: string, enum: [original, translated] }
-        status: { type: string, enum: [pending, ready, stored, kept, failed, canceled], description: '`kept`: a caption put there by a person was left as it was.' }
+        status: { type: string, enum: [pending, ready, storing, stored, kept, failed, canceled], description: '`pending` until its text is ready; `ready` until it is sent to the file manager; `storing` while the file manager is asked by the bus; `stored`; `kept` when a caption put there by a person was left as it was; `failed` (see `failure.cause`); `canceled` with its captioning.' }
         key: { type: [string, 'null'], description: The key of the caption in the file manager. }
         model: { type: [string, 'null'], description: The model or route that produced the text. }
         sha256: { type: [string, 'null'], description: Fingerprint of the segments the track was written from. }
         failure:
           oneOf:
-            - { $ref: '#/components/schemas/Failure' }
+            - { $ref: '#/components/schemas/TrackFailure' }
             - { type: 'null' }
         stored_at: { type: [string, 'null'], format: date-time }
     Captioning:
       type: object
-      required: [uuid, reference, priority, source, status, file, source_language, language, target_languages, transcription, translation, tracks, failure, history, created_at, started_at, finished_at]
+      required: [uuid, reference, priority, source, status, waiting_on, deadline_at, last_progress_at, file, source_language, language, target_languages, transcription, translation, tracks, failure, history, created_at, started_at, finished_at]
       properties:
         uuid: { type: string, format: uuid }
         reference: { type: [string, 'null'] }
         priority: { type: string, enum: [high, normal, low] }
         source: { type: string, enum: [api, order, event], description: 'How it started; `event` is a new file of the file manager.' }
         status: { $ref: '#/components/schemas/Status' }
+        waiting_on: { $ref: '#/components/schemas/WaitingOn' }
+        deadline_at: { type: [string, 'null'], format: date-time, description: 'When the captioning is given up on unless something moves it first; null once it ended.' }
+        last_progress_at: { type: [string, 'null'], format: date-time, description: When it last moved or heard of progress from another service. }
         file:
           type: object
           required: [uuid, library, name]

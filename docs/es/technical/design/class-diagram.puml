@@ -33,18 +33,45 @@ class CaptioningsService {
 class InboundService {
   grantIssued()
   transcriptionPart()
+  transcriptionCanceled()
   translationPart()
+  translationCanceled()
   captionStored()
+  captionRefused()
+}
+class AdmissionPolicy {
+  refusal()
+  leavesAlone()
 }
 class CaptioningLedger {
-  move()
+  opened()
+  transcriptionDispatching()
+  transcriptionRequested()
+  transcriptionPart()
+  transcribed()
+  translationPart()
+  translationEnded()
+  trackReady()
+  trackStoring()
+  trackPublished()
+  trackFailed()
+  settle()
   fail()
   cancel()
-  closeIfDone()
-  completeWithoutSpeech()
+  deadlinePassed()
+  stageFailed()
 }
-class TrackLedger {
-  published()
+class Failures
+class RequestUuids
+class CaptioningSweeper {
+  sweep()
+}
+class OrderResender
+class ResultParts
+class GrantVault
+class UndeliveredOrders
+class DeadLetterReplay {
+  replay()
 }
 class CaptioningViews
 class ServiceWorker
@@ -73,6 +100,7 @@ class EventPublisherService
 class MessageGuard
 
 CaptioningsController --> CaptioningsService
+CaptioningsService --> AdmissionPolicy
 CaptioningsService --> CaptioningLedger
 CaptioningsService --> CaptioningViews
 OrderSubscriberService --> MessageGuard
@@ -80,7 +108,15 @@ OrderSubscriberService --> CaptioningsService
 OrderSubscriberService --> InboundService
 InboundService --> CaptioningLedger
 CaptioningLedger --> EventOutbox
-TrackLedger --> CaptioningLedger
+CaptioningLedger --> Failures
+CaptioningLedger --> RequestUuids
+ServiceWorker --> CaptioningSweeper
+CaptioningSweeper --> CaptioningLedger
+CaptioningSweeper --> OrderResender
+OrderResender --> EventOutbox
+InboundService --> GrantVault
+EventPublisherService --> UndeliveredOrders
+CaptioningSweeper ..> UndeliveredOrders : settles what it gave up
 ServiceWorker --> StartRunner
 ServiceWorker --> TranscriptionPollRunner
 ServiceWorker --> TranscriptReadyRunner
@@ -94,14 +130,19 @@ StartRunner --> FileManagerOrders
 StartRunner --> Dispatcher
 TranscriptionPollRunner --> InboundService
 TranslationPollRunner --> InboundService
-TranscriptReadyRunner --> SegmentFingerprint
+TranscriptReadyRunner --> ResultParts
+TranslationReadyRunner --> ResultParts
+ResultParts --> SegmentFingerprint
+TranscriptReadyRunner --> CaptioningLedger
+TranslationReadyRunner --> CaptioningLedger
+StartRunner --> CaptioningLedger
 TranscriptReadyRunner --> SubtitleFormats
 TranscriptReadyRunner --> Dispatcher
 TranslationReadyRunner --> SubtitleFormats
 TrackPublicationRunner --> TrackNaming
 TrackPublicationRunner --> FileManagerClient
 TrackPublicationRunner --> FileManagerOrders
-TrackPublicationRunner --> TrackLedger
+TrackPublicationRunner --> CaptioningLedger
 TrackPublicationRunner --> ServiceOutcomes
 Dispatcher --> TranscriptionClient
 Dispatcher --> TranslationClient

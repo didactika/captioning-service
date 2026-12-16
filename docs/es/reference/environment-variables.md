@@ -54,6 +54,7 @@ Cada proceso fija `RUNTIME_NAME` por sí mismo al arrancar, en `api`, `worker`, 
 | `CORS_ORIGINS` | Vacía | `api` | Orígenes separados por comas | Orígenes web cuyas páginas pueden llamar a la API desde un navegador. Vacía, ese acceso queda desactivado |
 | `EXTENSION_MODULES` | Vacía | `api` | Nombres separados por comas | Módulos de extensión que se cargan desde `src/modules/extensions/<name>/`. El servicio no incluye ninguno; déjela vacía salvo que haya construido los suyos |
 | `CONTRACTS_DIR` | `docs/api` | `api` | Un directorio | De dónde se leen `openapi.yaml` y `asyncapi.yaml` para servirlos en `/v1/openapi.*` y `/v1/asyncapi.*`. La imagen los lleva en el lugar por defecto |
+| `OPERATIONS_CACHE_SECONDS` | `15` | `api` | De 0 a 3600 | Cuánto se conservan los contadores de `/v1/operations/queue` y `/v1/operations/metrics` antes de volver a contarlos, en cada proceso; `0` cuenta cada vez |
 
 ## Acceso
 
@@ -80,8 +81,15 @@ Cada proceso fija `RUNTIME_NAME` por sí mismo al arrancar, en `api`, `worker`, 
 | `EXISTING_AUTO_CAPTIONS` | `replace` | `api`, `worker`, `subscriber` | `replace`, `keep` | Qué hace un subtitulado nuevo con los subtítulos automáticos que tiene un archivo. `replace`: se sustituyen. `keep`: un archivo cuyos subtítulos automáticos guardó este servicio solo se subtitula de nuevo con `force: true`; la API responde `409 auto_captions_exist`, la orden termina en `captioning_failed` y un medio anunciado de nuevo no se toca |
 | `EXISTING_MANUAL_CAPTIONS` | `use` | `api`, `worker`, `subscriber` | `use`, `ignore` | `use`: si el archivo tiene un subtítulo escrito por una persona en el idioma de la voz, los demás idiomas se traducen desde él y no se escribe ninguna pista automática en ese idioma; con `source_language` no se transcribe nada. `ignore`: el audio se transcribe siempre. Véase [Pistas e idiomas](../concepts/tracks-and-languages.md) |
 | `MANUAL_CAPTION_WAIT_SECONDS` | `300` | `worker` | De 1 a 86400 | Con `FILE_MANAGER_TRANSPORT=bus`, cuánto se espera la respuesta a `read_attachment`; después, el subtitulado sigue desde la transcripción |
-| `MAX_TARGETS` | `20` | `api`, `worker`, `subscriber` | De 1 a 200 | El número máximo de idiomas de destino de un subtitulado. La API rechaza más con `422 too_many_languages`; una orden termina en `captioning_failed` con `too_many_languages`; el subtitulado automático usa los primeros `MAX_TARGETS` de `DEFAULT_TARGET_LANGUAGES` |
+| `MAX_TARGETS` | `20` | `api`, `worker`, `subscriber` | De 1 a 200 | El número máximo de idiomas de destino de un subtitulado. La API rechaza más con `422 too_many_languages`; una orden termina en `captioning_failed` con `request_too_many_languages`; el subtitulado automático usa los primeros `MAX_TARGETS` de `DEFAULT_TARGET_LANGUAGES` |
 | `MEDIA_GRANT_RENEWALS` | `2` | `api`, `worker`, `subscriber` | De 0 a 20 | Cuántas veces se vuelve a pedir un permiso de lectura: después de que el servicio de transcripción responda `media_access_denied`, o después de que el gestor de archivos rechace un permiso con un motivo reintentable. Tras la última, el subtitulado falla |
+| `TIMEOUT_WAITING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede estar un subtitulado en `waiting` sin avanzar (un permiso de lectura, el subtítulo de una persona, su trabajo de inicio) |
+| `TIMEOUT_TRANSCRIPTION_REQUESTED_SECONDS` | `259200` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede esperar en la cola del servicio de transcripción sin avanzar. Generoso: esa cola puede durar horas. `media_requested` lo vuelve a empezar |
+| `TIMEOUT_TRANSCRIBING_SECONDS` | `43200` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede durar una transcripción sin avanzar (`language_detected`, una parte del resultado) |
+| `TIMEOUT_TRANSCRIBED_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede esperar la transcripción a que se pida la traducción |
+| `TIMEOUT_TRANSLATION_REQUESTED_SECONDS` | `259200` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede esperar en la cola del servicio de traducción sin avanzar |
+| `TIMEOUT_TRANSLATING_SECONDS` | `43200` | `api`, `worker`, `subscriber` | 60 o más | Cuánto puede durar una traducción sin una parte de un resultado |
+| `TIMEOUT_PUBLISHING_SECONDS` | `21600` | `api`, `worker`, `subscriber` | 60 o más | Cuánto pueden quedar sin respuesta los guardados de las pistas. Pasado cualquiera de estos plazos, la orden de la etapa se vuelve a enviar una vez; pasado el siguiente, la etapa falla con `<etapa>_timeout` |
 
 ## Transportes y espacios de nombres
 
@@ -115,7 +123,8 @@ El `worker` comprueba estas variables al arrancar, junto con los transportes y `
 | `TRANSLATION_KEY_FILE` | Ninguno | `worker` | Ruta de un archivo | Archivo con la clave del servicio de traducción, con `translations:read` y `translations:write`. Solo se lee con `SERVICES_TRANSPORT` `api` o `both` |
 | `TRANSLATION_KEY` | Ninguno | `worker` | Texto | La propia clave; solo se lee con `api` o `both` y cuando `TRANSLATION_KEY_FILE` no está configurada |
 | `SERVICE_TIMEOUT_MS` | `60000` | `worker` | Número entero, al menos 1000 | Espera máxima de una llamada a otro servicio. Una llamada que tarda más cuenta como fallida y se vuelve a intentar |
-| `POLL_INTERVAL_MS` | `15000` | `worker` | Número entero, al menos 100 | Con `api` y `both`: con qué frecuencia se lee una transcripción o una traducción, más hasta la mitad de ese valor al azar. Un valor más bajo da resultados antes y más llamadas |
+| `POLL_INTERVAL_MS` | `15000` | `worker` | Número entero, al menos 100 | Con `api` y `both`: con qué frecuencia se lee una transcripción o una traducción, más hasta la mitad de ese valor al azar. Un valor más bajo da resultados antes y más llamadas. Una solicitud remota con más de diez veces esta antigüedad se lee cada décima parte de su edad |
+| `POLL_MAX_INTERVAL_MS` | `600000` | `worker` | Número entero, al menos 100 | La espera más larga entre dos lecturas de una solicitud remota, sea cual sea su antigüedad |
 | `POLL_FALLBACK_MS` | `600000` | `worker` | Número entero, al menos 1000 | Con `both`: cuánto tiempo tienen los eventos antes de que se consulte la API. Fíjela por encima de lo que tardan la mayoría de las transcripciones, para que la consulta solo recupere mensajes perdidos |
 | `MEDIA_GRANT_SECONDS` | `3600` | `worker` | De 60 a 604800 | Vida de un permiso de lectura del audio, seis horas por defecto. Debe cubrir el tiempo que una transcripción puede esperar en la cola del servicio de transcripción antes de leer el audio. Redúzcala para acortar la vida de la dirección |
 | `TRANSCRIPTION_MEDIA_ON_DEMAND` | `true` | `worker` | `true`, `false` | Por el bus, `transcribe_media` va sin la dirección del medio; el servicio de transcripción la pide con `media_requested` cuando le llega el turno, y entonces se obtiene un permiso de lectura de `MEDIA_GRANT_SECONDS` y se da con `provide_media`. Solo hay unos pocos permisos abiertos a la vez. `false`: el permiso se obtiene antes y se envía con la orden (para un servicio de transcripción sin `provide_media`) |
@@ -137,6 +146,7 @@ El `worker` comprueba estas variables al arrancar, junto con los transportes y `
 | `PUBLISH_INTERVAL_MS` | `2000` | `publisher` | Número entero, al menos 100 | Con qué frecuencia lee el `publisher` la bandeja de salida. Un valor más bajo hace que los eventos y las órdenes salgan antes |
 | `PUBLISH_BATCH_SIZE` | `100` | `publisher` | De 1 a 10000 | Mensajes enviados como máximo en cada lectura |
 | `OUTBOX_ORDER_RETRY_MS` | `60000` | `publisher` | 1000 o más | Espera antes de volver a enviar una orden cuyo receptor aún no tiene cola. Un hecho del servicio que nadie escucha no se vuelve a enviar: cuenta como publicado |
+| `OUTBOX_ORDER_MAX_ATTEMPTS` | `60` | `publisher` | De 1 a 10000 | Cuántas veces se intenta una orden cuyo receptor no tiene cola antes de abandonarla; después, el `worker` hace fallar su etapa con `<etapa>_order_undelivered` |
 | `RESILIENTMQ_METRICS_ENABLED` | `true` | `subscriber`, `publisher` | `true`, `false` | Registrar las métricas de mensajería que muestra `GET /v1/operations/metrics` |
 | `ORDER_QUEUE` | `captioning.inbox` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | La cola de la que el `subscriber` lee sus órdenes y los eventos de los otros servicios |
 | `ORDER_RETRY_QUEUE` | `<ORDER_QUEUE>.retry` | `subscriber` | Letras minúsculas, dígitos, `.`, `-`, `_` | Cola en la que espera `ORDER_RETRY_DELAY_MS` un mensaje que no se pudo guardar antes de volver a intentarse |
@@ -169,6 +179,7 @@ Todas las variables de este apartado las validan `api`, `worker` y `subscriber`,
 | `WORKER_MAX_ATTEMPTS` | `10` | `worker` | De 1 a 50 | Intentos que tiene un trabajo; el intento que lo alcanza termina el trabajo en `FAILED`. Con 10, las esperas aleatorias entre intentos suben hasta 2, 4, 8 … 512 segundos, unos 8.5 minutos en total de media y 17 como máximo. Súbala para aguantar caídas más largas de los otros servicios |
 | `WORKER_CONCURRENCY` | `8` | `worker` | De 1 a 256 | Consultas periódicas de transcripciones, consultas periódicas de traducciones, publicaciones de pistas y cancelaciones remotas que ejecuta a la vez un worker, cada tipo por separado |
 | `WORKER_PLAN_CONCURRENCY` | `2` | `worker` | De 1 a 64 | Trabajos de inicio (`CAPTIONING_START`) que ejecuta a la vez un worker |
+| `SWEEP_INTERVAL_MS` | `60000` | `worker` | 1000 o más | Con qué frecuencia busca el `worker` subtitulados con el plazo vencido, resultados con todas sus partes y órdenes que nadie tomó |
 
 ## Retención
 
@@ -176,6 +187,7 @@ Todas las variables de este apartado las validan `api`, `worker` y `subscriber`,
 |---|---|---|---|---|
 | `RETENTION_INTERVAL_MS` | `3600000` | `worker` | Número entero, al menos 1000 | Con qué frecuencia borra el `worker` lo que ha superado su retención, una hora por defecto |
 | `RETENTION_REQUEST_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conservan un subtitulado terminado, sus pistas y su historial. Con `EXISTING_AUTO_CAPTIONS=keep`, también cuánto tiempo recuerda el servicio que un archivo se subtituló |
+| `RETENTION_TOMBSTONE_DAYS` | `365` | `worker` | Número entero, al menos 1 | Días que se recuerda el `uuid` de un subtitulado borrado, para que su orden entregada de nuevo no inicie nada |
 | `RETENTION_FINISHED_JOB_DAYS` | `7` | `worker` | Número entero, al menos 1 | Días que se conserva un trabajo completado, cancelado u omitido |
 | `RETENTION_FAILED_JOB_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva un trabajo fallido |
 | `RETENTION_SERVICE_CALL_DAYS` | `30` | `worker` | Número entero, al menos 1 | Días que se conserva el registro de llamadas a otros servicios |

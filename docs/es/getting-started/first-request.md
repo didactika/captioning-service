@@ -144,7 +144,7 @@ Hoy veremos cómo se organiza el material.
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y el servicio ya guardó subtítulos automáticos de este archivo | Envíe `"force": true` para subtitularlo de nuevo |
 | `422 too_many_languages` | Más idiomas de destino que `MAX_TARGETS` (20) | Pida menos |
 | Se queda en `waiting` | No ha llegado ningún permiso de lectura, o se ha alcanzado el límite de trabajos en curso | Véase [Resolución de problemas](page:guides/troubleshooting) |
-| Termina en `failed` | `failure.reason_code` indica el motivo, como `no_audio` o `transcription_media_access_denied` | Véase [Errores](page:reference/errors) |
+| Termina en `failed` | `failure.reason_code` indica el motivo, como `file_manager_no_audio` o `transcription_media_access_denied` | Véase [Errores](page:reference/errors) |
 
 ## Siguientes pasos
 

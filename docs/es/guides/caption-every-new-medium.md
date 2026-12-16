@@ -61,7 +61,7 @@ El `subscriber` inicia un subtitulado cuando se cumplen todas las condiciones si
 | `AUTO_CAPTION` es `true` | No se hace nada |
 | El tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES` | No se hace nada |
 | Al menos una variante tiene `has_audio: true` | No se hace nada |
-| El archivo no tiene ningún subtitulado `waiting`, `transcribing` o `translating` | No se hace nada: un anuncio repetido mientras se subtitula el archivo no inicia nada |
+| El archivo no tiene ningún subtitulado en curso (de `waiting` a `publishing`) | No se hace nada: un anuncio repetido mientras se subtitula el archivo no inicia nada |
 | Con `EXISTING_AUTO_CAPTIONS=keep`, este servicio no ha guardado subtítulos automáticos del archivo | No se hace nada |
 
 El subtitulado se crea con:
@@ -111,5 +111,5 @@ Configure `AUTO_CAPTION=false` y reinicie el `subscriber`. A partir de entonces 
 | Los archivos nuevos no se subtitulan | El `subscriber` no está en marcha o no está suscrito a los eventos del gestor de archivos | Busque `Taking orders and events from captioning.inbox` en el registro del `subscriber`; compruebe `FILE_MANAGER_EVENT_NAMESPACE` y que ambos usan el mismo exchange |
 | Algunos archivos no se subtitulan | Su tipo de medio no empieza por un prefijo de `CAPTION_MEDIA_TYPES`, ninguna variante tiene audio, se están subtitulando o `keep` los retiene | Compare el evento del archivo con las condiciones anteriores |
 | Los archivos solo se subtitulan en su propio idioma | `DEFAULT_TARGET_LANGUAGES` está vacío | Configúrelo |
-| Todos los archivos nuevos fallan con `file_manager_<code>` o `no_audio` | El gestor de archivos rechaza el permiso de lectura | Véase [Resolución de problemas](page:guides/troubleshooting) |
+| Todos los archivos nuevos fallan con `file_manager_<code>` o `file_manager_no_audio` | El gestor de archivos rechaza el permiso de lectura | Véase [Resolución de problemas](page:guides/troubleshooting) |
 | `file_available` aparece rechazado en el registro | `EVENT_SIGNATURE_CHECK` rechaza su firma | Añada la clave del gestor de archivos a `EVENT_TRUSTED_KEYS_FILE`; véase [Seguridad](page:concepts/security) |
