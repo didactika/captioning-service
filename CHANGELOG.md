@@ -8,6 +8,11 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
+- `created_at` and `updated_at` are stamped by the database clock: triggers set `created_at` on
+  every insert and `updated_at` on every insert and update, for every table of the service (the
+  tables of the bus library excepted), with `clock_timestamp()` so rows of one transaction keep
+  their order. Prisma stamped them with the clock of the host that wrote, which drifts between
+  replicas.
 - Polling through the APIs follows the statuses of the other services: a transcription `rejected`
   fails the captioning like `failed`, `preparing` and `prepared` are still waits (only `transcribing`
   and `assembling` move the captioning to `transcribing`), and a translation `partially_completed`

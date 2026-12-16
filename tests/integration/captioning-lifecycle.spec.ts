@@ -201,7 +201,10 @@ describe("the life of a captioning on the bus", () => {
             const uuid = await ordered();
 
             await prisma.resultPart.createMany({ data: [0, 1].map((index) => ({ captioningUuid: uuid, origin: "transcription", index, count: 2, payload: { language: "es", sha256: SegmentFingerprint.of(SEGMENTS), model: null, segments: [SEGMENTS[index]!] } as object })) });
-            await prisma.$executeRaw`UPDATE "captioning"."captioning" SET "updated_at" = now() - interval '2 minutes' WHERE "uuid" = ${uuid}::uuid`;
+            await prisma.$transaction([
+                prisma.$executeRaw`SET LOCAL session_replication_role = replica`,
+                prisma.$executeRaw`UPDATE "captioning"."captioning" SET "updated_at" = now() - interval '2 minutes' WHERE "uuid" = ${uuid}::uuid`,
+            ]);
 
             expect(await app.get(CaptioningSweeper).sweep()).toMatchObject({ reconciled: 1 });
             expect((await prisma.captioning.findUniqueOrThrow({ where: { uuid } })).status).toBe("TRANSCRIBED");
