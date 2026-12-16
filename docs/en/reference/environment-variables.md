@@ -36,7 +36,7 @@ Each process sets `RUNTIME_NAME` by itself when it starts, to `api`, `worker`, `
 | `DB_NAME` | `captioning` | All, `migrate` | Text | Name of the database, used only when `DATABASE_URL` is not set |
 | `DB_USERNAME` | `postgres` | All, `migrate` | Text | User, used only when `DATABASE_URL` is not set |
 | `DB_PASSWORD` | `postgres` | All, `migrate` | Text | Password, used only when `DATABASE_URL` is not set. Always change it |
-| `DB_PGBOUNCER` | Not set | All, `migrate` | `true` | Set it when `DB_HOST` is a PgBouncer in transaction mode. Used only when `DATABASE_URL` is not set |
+| `DB_PGBOUNCER` | Not set | All, `migrate` | `true` | Set it when `DB_HOST` is a PgBouncer in transaction mode. Written into the address only when `DATABASE_URL` is not set. Every connection opens with `jit=off` unless the address is behind a PgBouncer (this variable, or `pgbouncer=true` in `DATABASE_URL`), which refuses that startup option: there, turn JIT off for the role (`ALTER ROLE ... SET jit = off`) |
 | `DB_CONNECTION_LIMIT` | `10` | All, `migrate` | Whole number, at least 1 | The largest number of connections in the pool of each process. Taken from this variable, or else from `connection_limit` in `DATABASE_URL`, or else 10. Raise it for a worker with a high `WORKER_CONCURRENCY`. Also written into the composed address, which the migration uses |
 | `DB_POOL_TIMEOUT` | `20` | All, `migrate` | Seconds, at least 0 | How long a query waits for a free connection of the pool; `0` waits without limit. Taken from this variable, or else from `pool_timeout` in `DATABASE_URL`, or else 20. Also written into the composed address |
 | `DB_TRANSACTION_MAX_WAIT_MS` | `30000` | All | Whole number, at least 1 | Longest wait to start a database transaction |

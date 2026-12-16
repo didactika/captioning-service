@@ -40,4 +40,10 @@ describe("the clock of every row", () => {
             vi.useRealTimers();
         }
     });
+
+    it("runs every statement without the JIT compiler", async () => {
+        const [setting] = await prisma.$queryRaw<{ jit: string }[]>`SHOW jit`;
+
+        expect(setting?.jit).toBe("off");
+    });
 });

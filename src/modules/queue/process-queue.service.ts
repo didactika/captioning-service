@@ -250,6 +250,9 @@ export class ProcessQueueService {
      * for work. Each kind is still read through its own index, in a
      * `LATERAL` subquery whose `LIMIT` is the room of that kind, and `FOR
      * UPDATE SKIP LOCKED` keeps the claim safe between replicas as before.
+     * The rows picked are updated by their ids as an array: joined to the
+     * picked set instead, the planner, which cannot know how many rows the
+     * kinds give, read the whole queue to hash it (20 ms at 100 000 rows).
      * Raw SQL because Prisma can express neither.
      *
      * @param rooms - Each kind with room, how much room, and its own condition.
@@ -286,8 +289,7 @@ export class ProcessQueueService {
                 "locked_by" = ${workerId},
                 "locked_at" = NOW(),
                 "updated_at" = NOW()
-            FROM "candidates"
-            WHERE "process_queue"."id" = "candidates"."id"
+            WHERE "process_queue"."id" = ANY(ARRAY(SELECT "id" FROM "candidates"))
             RETURNING ${ProcessQueueService.COLUMNS}
         `;
     }
@@ -379,35 +381,57 @@ export class ProcessQueueService {
      * @returns Resolves once every row is written.
      * @throws LeaseLostError when the worker no longer holds the lease of one of
      *         them; inside a transaction, nothing of it is written.
+     *
+     * One row, the case of every process a worker settles, is one statement on
+     * the client in use, which is atomic by itself: wrapping it in a
+     * transaction of its own cost a `BEGIN` and a `COMMIT` around every result
+     * written. Several rows are written in one transaction.
      */
     public async saveResults(updates: readonly ProcessUpdate[], workerId?: string): Promise<void> {
         if (updates.length === 0) return;
 
-        await runTransaction(async (tx) => {
-            for (const update of updates) {
-                const releases = ProcessQueueService.KEY_RELEASING_STATUSES.includes(update.status);
-                const details = update.details ? JSON.stringify(update.details) : null;
-                const availableAt = update.availableAt ?? null;
-                const delayMs = update.delayMs === undefined ? null : Math.max(0, Math.round(update.delayMs));
-                const writer = workerId ?? null;
-                const written = await tx.$executeRaw(Prisma.sql`
-                    UPDATE "operations"."process_queue"
-                    SET "status" = ${update.status}::"operations"."ProcessStatus",
-                        "attempts" = ${update.attempts},
-                        "locked_by" = NULL,
-                        "locked_at" = NULL,
-                        "last_error" = ${update.lastError ?? null},
-                        "dedupe_key" = CASE WHEN ${releases} THEN NULL ELSE "dedupe_key" END,
-                        "available_at" = COALESCE(NOW() + (${delayMs}::bigint * INTERVAL '1 millisecond'), ${availableAt}::timestamptz, "available_at"),
-                        "details" = COALESCE(${details}::jsonb, "details"),
-                        "updated_at" = NOW()
-                    WHERE "id" = ${update.id}
-                      AND (${writer}::text IS NULL
-                           OR ("status" = ${ProcessStatus.PROCESSING}::"operations"."ProcessStatus" AND "locked_by" = ${writer}::text))`);
+        if (updates.length === 1) {
+            await this.saveResult(this.client, updates[0]!, workerId);
 
-                if (written === 0 && writer !== null) throw new LeaseLostError(update.id);
-            }
+            return;
+        }
+
+        await runTransaction(async (tx) => {
+            for (const update of updates) await this.saveResult(tx, update, workerId);
         });
+    }
+
+    /**
+     * Writes the result of one finished process: see {@link saveResults}.
+     *
+     * @param client - The client to write with.
+     * @param update - What to write.
+     * @param workerId - The worker writing, which must still hold the lease; omitted, the row is written whoever holds it.
+     * @returns Resolves once the row is written.
+     * @throws LeaseLostError when the worker no longer holds the lease.
+     */
+    private async saveResult(client: DatabaseClient, update: ProcessUpdate, workerId?: string): Promise<void> {
+        const releases = ProcessQueueService.KEY_RELEASING_STATUSES.includes(update.status);
+        const details = update.details ? JSON.stringify(update.details) : null;
+        const availableAt = update.availableAt ?? null;
+        const delayMs = update.delayMs === undefined ? null : Math.max(0, Math.round(update.delayMs));
+        const writer = workerId ?? null;
+        const written = await client.$executeRaw(Prisma.sql`
+            UPDATE "operations"."process_queue"
+            SET "status" = ${update.status}::"operations"."ProcessStatus",
+                "attempts" = ${update.attempts},
+                "locked_by" = NULL,
+                "locked_at" = NULL,
+                "last_error" = ${update.lastError ?? null},
+                "dedupe_key" = CASE WHEN ${releases} THEN NULL ELSE "dedupe_key" END,
+                "available_at" = COALESCE(NOW() + (${delayMs}::bigint * INTERVAL '1 millisecond'), ${availableAt}::timestamptz, "available_at"),
+                "details" = COALESCE(${details}::jsonb, "details"),
+                "updated_at" = NOW()
+            WHERE "id" = ${update.id}
+              AND (${writer}::text IS NULL
+                   OR ("status" = ${ProcessStatus.PROCESSING}::"operations"."ProcessStatus" AND "locked_by" = ${writer}::text))`);
+
+        if (written === 0 && writer !== null) throw new LeaseLostError(update.id);
     }
 
     /**

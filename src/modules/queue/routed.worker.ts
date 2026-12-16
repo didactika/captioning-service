@@ -32,6 +32,16 @@ export abstract class RoutedWorker extends BaseWorker {
     }
 
     /**
+     * The kinds a route says its runs may queue.
+     *
+     * @param type - The kind that finished.
+     * @returns The kinds of its route's `feeds`.
+     */
+    protected override kindsFedBy(type: ProcessType): readonly ProcessType[] {
+        return this.routes[type]?.feeds ?? [];
+    }
+
+    /**
      * Hands one claimed process to the runner its kind is routed to.
      *
      * @param process - The claimed process.
