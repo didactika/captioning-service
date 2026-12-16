@@ -23,7 +23,7 @@ El servicio es una sola imagen que se ejecuta como procesos separados. Cada uno 
 
 Tres rasgos dan forma al diseño. Primero, **cada paso es un trabajo** guardado en la base de datos, así que un fallo repite un paso, cada pista se guarda en su propio trabajo y los límites de trabajo en curso frenan lo que los demás servicios no pueden asumir. Segundo, **cada mensaje se aplica una sola vez y se envía con su cambio**: una bandeja de entrada toma cada mensaje una vez, cada cambio depende del estado, así que cualquier orden de llegada lleva al mismo estado, y una bandeja de salida envía lo que se guardó. Tercero, **el transporte es configuración**: los mismos pasos llegan a los demás servicios por órdenes y eventos, por sus API o por ambos.
 
-El código se organiza por funcionalidad en `src/modules`, y cada `interface` y `type` vive en `src/types/<funcionalidad>/`.
+El código se organiza por funcionalidad en `src/modules`, y cada `interface` y `type` vive en un fichero de declaraciones `src/types/<funcionalidad>/<nombre>.types.d.ts` (tests: `tests/support/types/`); los valores de ejecución, como los esquemas zod y las constantes, se quedan en su módulo y los tipos los referencian con `import type`.
 
 | Módulo | Responsabilidad |
 | --- | --- |

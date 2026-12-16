@@ -1,7 +1,7 @@
 import { Logger } from "@nestjs/common";
 import { ServiceCallStatus, type Prisma } from "@prisma/client";
 import { readFileSync } from "node:fs";
-import { PrismaService } from "../../database/prisma.service";
+import type { PrismaService } from "../../database/prisma.service";
 import { ServiceError } from "./service.error";
 import type { ServiceErrorKind } from "../../types/clients/service-error.types";
 import type { HttpAnswer, ServiceEndpoint } from "../../types/clients/http-json.types";

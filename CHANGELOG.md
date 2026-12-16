@@ -176,6 +176,11 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Changed
 
+- Code layout: every `interface` and `type` lives in a declaration file
+  (`src/types/<feature>/<name>.types.d.ts`, tests: `tests/support/types/<name>.types.d.ts`); zod schemas
+  and constants that types derive from stay in their module (`src/shared/http/page-query.schema.ts`,
+  `src/modules/auth/scopes.ts`). `npm run typecheck` also checks the declaration files without
+  `skipLibCheck`. Nothing changes for callers.
 - Every captioning is sent at once: the queues of the work are those of the transcription and
   translation services, which put the requests of their own API first. `TRANSCRIPTION_MAX_IN_FLIGHT`
   and `TRANSLATION_MAX_IN_FLIGHT` are gone.

@@ -31,7 +31,7 @@
     "test:integration": "vitest run tests/integration",
     "test:contract": "vitest run tests/contract",
     "coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit -p tsconfig.check.json",
+    "typecheck": "tsc --noEmit -p tsconfig.check.json && tsc --noEmit -p tsconfig.types.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"
   },

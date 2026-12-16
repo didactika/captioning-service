@@ -1,7 +1,7 @@
 import { hash } from "@node-rs/argon2";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
-import { SCOPES } from "./types/auth/identity.types";
+import { SCOPES } from "./modules/auth/scopes";
 import ServiceKeyFormat from "./modules/auth/service-key.format";
 import EventCrypto from "./modules/events/security/event-crypto";
 

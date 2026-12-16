@@ -23,7 +23,7 @@ The service is one image that runs as separate processes. Each one loads only th
 
 Three traits shape the design. First, **every step is a job** kept in the database, so a crash repeats one step, each track is stored by its own job, and limits of work in flight hold back what the other services cannot take. Second, **every message is applied once and sent with its change**: an inbox takes each message once, every change is conditional on the status so any order of arrival reaches the same state, and an outbox sends what was saved. Third, **the transport is configuration**: the same steps reach the other services by orders and events, through their APIs, or both.
 
-The code is organised by feature under `src/modules`, and every `interface` and `type` lives in `src/types/<feature>/`.
+The code is organised by feature under `src/modules`, and every `interface` and `type` lives in a declaration file `src/types/<feature>/<name>.types.d.ts` (tests: `tests/support/types/`); runtime values such as zod schemas and constants stay in their module, and the types refer to them with `import type`.
 
 | Module | Responsibility |
 | --- | --- |
