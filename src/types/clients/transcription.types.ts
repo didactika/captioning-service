@@ -3,7 +3,7 @@ import type { SegmentBody } from "../events/event.types";
 /** A transcription, as its API tells it. */
 export interface RemoteTranscription {
     readonly uuid: string;
-    readonly status: "queued" | "planning" | "transcribing" | "assembling" | "completed" | "failed" | "canceled";
+    readonly status: "queued" | "awaiting_media" | "preparing" | "prepared" | "transcribing" | "assembling" | "completed" | "rejected" | "failed" | "canceled";
     readonly language: string | null;
     readonly failure: { reason_code: string; message: string; retryable: boolean } | null;
     /** When the transcription service took it. */

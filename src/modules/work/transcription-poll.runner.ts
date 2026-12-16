@@ -10,7 +10,7 @@ import type { CaptioningJobDetails } from "../../types/queue/process-details.typ
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
 
 /** What the transcription service says while it works on a request, as opposed to while the request waits in its queue. */
-const RUNNING = new Set(["planning", "transcribing", "assembling"]);
+const RUNNING = new Set(["transcribing", "assembling"]);
 
 /**
  * `TRANSCRIPTION_POLL`: reads the transcription of a captioning through the API
@@ -59,7 +59,7 @@ export class TranscriptionPollRunner implements ProcessRunner {
                 return { id: process.id, result: "succeeded", reason: "completed" };
             }
 
-            if (remote.status === "failed") {
+            if (remote.status === "failed" || remote.status === "rejected") {
                 await this.inbound.transcriptionFailed(requestUuid, remote.failure ?? { reason_code: "failed", message: "The transcription failed.", retryable: true });
 
                 return { id: process.id, result: "succeeded", reason: "failed" };

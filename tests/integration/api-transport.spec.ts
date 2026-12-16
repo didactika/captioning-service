@@ -59,6 +59,24 @@ describe("captionings, with the other services reached through their API", () =>
         expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { stage: "file_manager", reason_code: "file_manager_no_audio", retryable: false } });
     });
 
+    it("fails the captioning when the transcription service rejects its request", async () => {
+        services.transcriptionStatus = "rejected";
+        await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid: randomUUID(), priority: "normal" }, file: { uuid: FILE } });
+
+        for (let round = 0; round < 3; round++) await drainQueue(app);
+
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { stage: "transcription" } });
+    });
+
+    it("does not take a request the transcription service is still preparing for a running transcription", async () => {
+        services.transcriptionStatus = "prepared";
+        await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid: randomUUID(), priority: "normal" }, file: { uuid: FILE } });
+
+        for (let round = 0; round < 3; round++) await drainQueue(app);
+
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "TRANSCRIPTION_REQUESTED" });
+    });
+
     it("tells transcription through its API when a captioning is canceled", async () => {
         const uuid = randomUUID();
 

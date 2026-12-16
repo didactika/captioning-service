@@ -6,6 +6,13 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ## [Unreleased]
 
+### Fixed
+
+- Polling through the APIs follows the statuses of the other services: a transcription `rejected`
+  fails the captioning like `failed`, `preparing` and `prepared` are still waits (only `transcribing`
+  and `assembling` move the captioning to `transcribing`), and a translation `partially_completed`
+  ends it like `completed`, with the failed languages failing their tracks.
+
 ### Changed (statuses, failures and events: read before upgrading)
 
 - New captioning statuses: `publishing` (every text is ready, or failed, and the stores of the
