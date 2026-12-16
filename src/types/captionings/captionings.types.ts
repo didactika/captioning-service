@@ -1,6 +1,6 @@
 import type { Captioning, CaptioningSource } from "@prisma/client";
 import type { z } from "zod";
-import type { CaptionFileOrderSchema, CaptioningBodySchema, CaptioningListQuerySchema, FileAvailableSchema, TranscriptionCompletedSchema, TranslationCompletedSchema } from "../../modules/captionings/captioning.schemas";
+import type { CaptionFileOrderSchema, CaptioningBodySchema, CaptioningListQuerySchema, FileAvailableSchema, FileExpiredSchema, FileFailedSchema, TranscriptionCompletedSchema, TranslationCompletedSchema } from "../../modules/captionings/captioning.schemas";
 import type { LibraryReference } from "../clients/file-manager.types";
 import type { FailureBody, TrackFailureBody } from "../events/event.types";
 import type { HistoryEntry } from "./captioning-ledger.types";
@@ -14,6 +14,16 @@ export type CaptionFileOrder = z.infer<typeof CaptionFileOrderSchema>;
 
 /** What {@link FileAvailableSchema} accepts, once validated. */
 export type FileAvailable = z.infer<typeof FileAvailableSchema>;
+
+/** An event of the file manager that tells where a file is: `file_created` (no status: its content has not arrived), `file_imported` or `file_deleted`. */
+export interface FileNoted {
+    readonly uuid: string;
+    readonly fired_at: string;
+    readonly file: { readonly uuid: string; readonly status?: "pending_upload" | "processing" | "available" | "failed" | "expired" };
+}
+
+/** What {@link FileFailedSchema} or {@link FileExpiredSchema} accepts, once validated. */
+export type FileEnded = z.infer<typeof FileFailedSchema> | (z.infer<typeof FileExpiredSchema> & { failure?: undefined });
 
 /** What {@link TranscriptionCompletedSchema} accepts, once validated. */
 export type TranscriptionCompleted = z.infer<typeof TranscriptionCompletedSchema>;
@@ -48,7 +58,8 @@ export interface CaptioningView {
     source_language: string | null;
     language: string | null;
     target_languages: string[];
-    transcription: { uuid: string | null };
+    /** The `request.uuid` sent to the transcription service, and when its whole result arrived. */
+    transcription: { uuid: string | null; finished_at: string | null };
     translation: { uuid: string | null };
     tracks: TrackView[];
     failure: FailureBody | null;

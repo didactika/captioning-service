@@ -6,16 +6,25 @@ import type { EnvironmentSection } from "../../types/config/environment-section.
  * The namespaces of the services the captioning works with: the routing keys
  * of the orders it sends them and of the events it takes from them. The file
  * manager is asked for read grants and to store captions by orders on the bus
- * (`FILE_MANAGER_TRANSPORT=bus`) or through its API (`api`).
+ * (`FILE_MANAGER_TRANSPORT=bus`) or through its API (`api`). By the bus, the
+ * read grants of a captioning that ended are revoked with the order
+ * `revoke_read_grant` only when `FILE_MANAGER_REVOKES_BY_BUS` is on, which
+ * waits for a file manager that takes that order: one that does not would
+ * set it aside as unknown. Off, they are revoked through the API of the file
+ * manager when `FILE_MANAGER_URL` is set, and otherwise left to expire.
  */
 export const NamespacesEnvironmentSchema: EnvironmentSection = {
     shape: {
         SERVICES_TRANSPORT: z.enum(["bus", "api", "both"]).default("bus"),
         FILE_MANAGER_TRANSPORT: z.enum(["bus", "api"]).default("bus"),
+        FILE_MANAGER_REVOKES_BY_BUS: EnvironmentValues.flag(false),
         FILE_MANAGER_EVENT_NAMESPACE: EnvironmentValues.name("file-manager"),
         TRANSCRIPTION_EVENT_NAMESPACE: EnvironmentValues.name("transcription"),
         TRANSLATION_EVENT_NAMESPACE: EnvironmentValues.name("translation"),
     },
+    check: (values) => values.FILE_MANAGER_REVOKES_BY_BUS === true && values.FILE_MANAGER_TRANSPORT !== "bus"
+        ? ["FILE_MANAGER_REVOKES_BY_BUS needs FILE_MANAGER_TRANSPORT=bus: through the API the grants are revoked with FILE_MANAGER_URL"]
+        : [],
 };
 
 /**

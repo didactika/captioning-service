@@ -11,7 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { PrismaService } from "../../src/database/prisma.service";
 import * as Schemas from "../../src/modules/captionings/captioning.schemas";
+import { CaptioningLedger } from "../../src/modules/captionings/captioning-ledger";
 import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
+import { EventOutbox } from "../../src/modules/events/event-outbox";
 import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
@@ -71,6 +73,10 @@ describe("the AsyncAPI contract", () => {
             cancel_captioning: Schemas.CancelCaptioningOrderSchema,
             file_available: Schemas.FileAvailableSchema,
             file_deleted: Schemas.FileDeletedSchema,
+            file_created: Schemas.FileCreatedSchema,
+            file_imported: Schemas.FileImportedSchema,
+            file_failed: Schemas.FileFailedSchema,
+            file_expired: Schemas.FileExpiredSchema,
             language_detected: Schemas.LanguageDetectedSchema,
             media_requested: Schemas.MediaRequestedSchema,
             transcription_started: Schemas.WorkStartedSchema,
@@ -132,7 +138,7 @@ describe("the AsyncAPI contract", () => {
         const translatingUuid = randomUUID();
 
         await app.get(PrismaService).captioning.create({ data: { uuid: translatingUuid, source: "api", owner: "x", fileUuid: file, targets: ["en"], status: "TRANSLATING", translationUuid: randomUUID(), history: [] } });
-        await app.get(CaptioningsService).fromFileDeleted(file);
+        await app.get(CaptioningsService).fromFileDeleted({ uuid: randomUUID(), fired_at: new Date().toISOString(), file: { uuid: file } });
 
         const job = await app.get(PrismaService).processQueue.create({ data: { type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PROCESSING, lockedBy: (app.get(ServiceWorker) as unknown as { workerId: string }).workerId, details: { target: "captioning" } } });
 
@@ -143,6 +149,7 @@ describe("the AsyncAPI contract", () => {
             await app.get(FileManagerOrders).askManualCaption(other, file, "es");
             await app.get(Dispatcher).provideMedia(randomUUID(), "https://files.example.org/v1/content/grant-token");
             await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" });
+            await app.get(EventOutbox).record([app.get(CaptioningLedger).revokeOrder({ uuid: other, fileUuid: file }, randomUUID())]);
         });
 
         const sent = await outbox();

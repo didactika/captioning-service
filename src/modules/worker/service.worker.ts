@@ -20,9 +20,8 @@ import { CaptioningSweeper } from "./captioning-sweeper";
 import { RetentionRunner } from "./runners/retention.runner";
 import type { FailureStage } from "../../types/captionings/failure.types";
 import type { NotificationBody } from "../../types/events/event.types";
-import type { RetentionCleanupDetails, TrackJobDetails } from "../../types/queue/process-details.types";
+import type { RemoteCancellationDetails, RetentionCleanupDetails, TrackJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessRoutes, ProcessUpdate } from "../../types/queue/process-queue.types";
-import type { RemoteCleanupDetails } from "../../types/work/remote-cleanup.types";
 
 const RETENTION_TARGETS: readonly RetentionCleanupDetails["target"][] = [
     "finished_job",
@@ -188,7 +187,7 @@ export class ServiceWorker extends RoutedWorker {
      * @returns The notification.
      */
     private undelivered(process: ProcessQueue, update: ProcessUpdate): NotificationBody {
-        const details = (update.details ?? process.details) as unknown as RemoteCleanupDetails;
+        const details = (update.details ?? process.details) as unknown as RemoteCancellationDetails;
 
         return {
             kind: "remote_cancel_undelivered",

@@ -2,6 +2,7 @@
  * What a captioning waits for now, besides its status:
  *
  * - `none`: nothing outside the status itself (it is being transcribed or translated, or it ended).
+ * - `file_manager.file`: the file, whose content has not arrived yet or which its provider still prepares.
  * - `file_manager.read_grant`: the read grant asked of the file manager.
  * - `file_manager.attachment`: the answer of the file manager about the caption a person wrote.
  * - `transcription.queue`: its turn in the queue of the transcription service.
@@ -12,6 +13,7 @@
  */
 export type WaitingOn =
     | "none"
+    | "file_manager.file"
     | "file_manager.read_grant"
     | "file_manager.attachment"
     | "transcription.queue"

@@ -4,7 +4,7 @@ import { FileManagerClient } from "../clients/file-manager.client";
 import { TranscriptionClient } from "../clients/transcription.client";
 import { TranslationClient } from "../clients/translation.client";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
-import type { RemoteCleanupDetails } from "../../types/work/remote-cleanup.types";
+import type { RemoteCancellationDetails } from "../../types/queue/process-details.types";
 
 /** How long each round waits after the one before failed: a minute, ten, an hour, three, six and twelve. */
 const ROUND_WAITS_MS: readonly number[] = [60_000, 600_000, 3_600_000, 10_800_000, 21_600_000, 43_200_000];
@@ -38,7 +38,7 @@ export class RemoteCancellationRunner implements ProcessRunner {
      * @returns How it went.
      */
     public async run(process: ProcessQueue): Promise<ProcessOutcome> {
-        const details = process.details as unknown as RemoteCleanupDetails;
+        const details = process.details as unknown as RemoteCancellationDetails;
 
         try {
             if (details.transcriptionUuid) await this.transcription.cancel(details.transcriptionUuid);
@@ -49,7 +49,7 @@ export class RemoteCancellationRunner implements ProcessRunner {
             const rounds = (details.rounds ?? 0) + 1;
             const failure = error instanceof Error ? error : new Error(String(error));
             const wait = ROUND_WAITS_MS[rounds - 1];
-            const newDetails: RemoteCleanupDetails = { ...details, rounds };
+            const newDetails: RemoteCancellationDetails = { ...details, rounds };
 
             if (wait === undefined) return { id: process.id, result: "failed", reason: `the other services could not be told after ${rounds} rounds`, error: failure, newDetails };
 

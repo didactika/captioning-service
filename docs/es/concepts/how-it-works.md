@@ -88,7 +88,7 @@ Un subtitulado termina exactamente con uno de estos tres eventos.
 
 | Subtitulado | Significado |
 |---|---|
-| `waiting` | Guardado; su inicio espera a un worker (`waiting_on: captioning.job`), a un permiso de lectura cuando el medio no se da a demanda (`file_manager.read_grant`) o al subtítulo que escribió una persona (`file_manager.attachment`). También vuelve aquí cuando un permiso de lectura deja de funcionar y se renueva |
+| `waiting` | Guardado; su inicio espera a un worker (`waiting_on: captioning.job`), a su archivo mientras el contenido no ha llegado o el proveedor lo prepara (`file_manager.file`), a un permiso de lectura cuando el medio no se da a demanda (`file_manager.read_grant`) o al subtítulo que escribió una persona (`file_manager.attachment`). También vuelve aquí cuando un permiso de lectura deja de funcionar y se renueva |
 | `transcription_requested` | Enviado al servicio de transcripción, en su cola (`transcription.queue`), o entregando el medio que pidió (`transcription.media`) |
 | `transcribing` | El servicio de transcripción lo empezó |
 | `transcribed` | La transcripción llegó completa; se está pidiendo la traducción (`captioning.job`) |

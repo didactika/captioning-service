@@ -1,0 +1,33 @@
+/// Where a file of the file manager is in its life, as its events tell it; `deleted` once it was deleted.
+enum FileStatus {
+  pending_upload
+  processing
+  available
+  failed
+  expired
+  deleted
+
+  @@schema("mirror_file_manager")
+}
+
+/// The status of a file of the file manager, mirrored from its events and from the reads of its API:
+/// only what the captioning reads, to start a captioning only for a file that is available and to
+/// end the captionings of a file that failed, expired or was deleted. A row is never removed, so
+/// that it outlives the file as the mark of its deletion.
+model MirrorFile {
+  /// The file, as the file manager names it.
+  uuid             String     @id @db.Uuid
+  status           FileStatus
+  /// Why the file failed, as the file manager tells it; only while `failed`.
+  failureReason    String?    @map("failure_reason") @db.VarChar(80)
+  /// The `fired_at` of the last event applied; an older event changes nothing.
+  lastEventFiredAt DateTime?  @map("last_event_fired_at") @db.Timestamptz(3)
+  lastEventUuid    String?    @map("last_event_uuid") @db.Uuid
+  /// When the API of the file manager was last read for the file, by the clock of the database.
+  lastSyncedAt     DateTime?  @map("last_synced_at") @db.Timestamptz(3)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("file")
+  @@schema("mirror_file_manager")
+}

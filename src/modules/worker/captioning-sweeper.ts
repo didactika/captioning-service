@@ -32,7 +32,8 @@ export const ABANDONED = "ABANDONED";
  *   not move, which two deliveries at once could once cause, moves now.
  * - **Undelivered orders.** An order the publisher gave up on, because no
  *   queue took its routing key, fails the stage it was for with
- *   `<stage>_order_undelivered`.
+ *   `<stage>_order_undelivered`; a `revoke_read_grant` nobody took changes no
+ *   captioning (it had ended) and is only logged: the grant expires by itself.
  */
 @Injectable()
 export class CaptioningSweeper {
@@ -224,6 +225,10 @@ export class CaptioningSweeper {
                 return;
             case `${this.namespaces.fileManager}.issue_read_grant`:
                 await this.ledger.stageFailed(reference, failure("file_manager"));
+
+                return;
+            case `${this.namespaces.fileManager}.revoke_read_grant`:
+                this.logger.warn(`No service took the order revoke_read_grant of the captioning ${reference}: is FILE_MANAGER_REVOKES_BY_BUS on while the file manager does not take that order yet?`);
 
                 return;
             case `${this.namespaces.fileManager}.store_attachment`: {

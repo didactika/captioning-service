@@ -11,8 +11,9 @@ import { AdmissionPolicy } from "./admission-policy";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
 import Failures from "./failures";
+import { FileMirror } from "./file-mirror";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
-import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
+import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, FileEnded, FileNoted, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 import type { Refusal } from "../../types/captionings/failure.types";
 import type { PageSlice } from "../../types/http/hal.types";
 
@@ -56,6 +57,7 @@ export class CaptioningsService {
         private readonly ledger: CaptioningLedger,
         private readonly policy: AdmissionPolicy,
         private readonly manualCaptions: ManualCaptionAnswers,
+        private readonly files: FileMirror,
     ) {
         this.autoCaption = config.getOrThrow<boolean>("AUTO_CAPTION");
         this.mediaTypes = config.getOrThrow<string[]>("CAPTION_MEDIA_TYPES");
@@ -146,10 +148,12 @@ export class CaptioningsService {
     }
 
     /**
-     * Takes `file_available`: starts a captioning when `AUTO_CAPTION` is on, the
-     * media type is one of `CAPTION_MEDIA_TYPES`, a rendition has audio and the
-     * file has no captioning in progress nor automatic captions kept.
-     * Otherwise does nothing. When the event lists the attachments of the file
+     * Takes `file_available`: notes the file available and starts a captioning
+     * when `AUTO_CAPTION` is on, the media type is one of `CAPTION_MEDIA_TYPES`,
+     * a rendition has audio and the file has no captioning in progress nor
+     * automatic captions kept. Otherwise, or when the event is older than
+     * what is known of the file (it failed, expired or was deleted since),
+     * does nothing more. When the event lists the attachments of the file
      * and none is a caption written by a person, that is kept, so that the file
      * manager is not asked later.
      *
@@ -157,6 +161,7 @@ export class CaptioningsService {
      * @returns The captioning started, or `null`.
      */
     public async fromFileAvailable(event: FileAvailable): Promise<Captioning | null> {
+        if (await this.files.apply({ uuid: event.file.uuid, status: "available", firedAt: new Date(event.fired_at), eventUuid: event.uuid }) === "stale") return null;
         if (!this.autoCaption || !this.mediaTypes.some((prefix) => event.file.media_type.startsWith(prefix))) return null;
         if (!event.renditions.some((one) => one.has_audio)) return null;
 
@@ -189,18 +194,57 @@ export class CaptioningsService {
     }
 
     /**
-     * Takes `file_deleted`: cancels every captioning of the file in progress.
+     * Takes `file_created` or `file_imported`: notes where the file is, so
+     * that a captioning of a file whose content has not arrived, or that its
+     * provider still prepares, waits for it. A file imported is never
+     * captioned on its own: a synchronisation can adopt a whole library at once.
      *
-     * @param fileUuid - The file.
+     * @param event - The file and where it is.
+     */
+    public async fromFileNoted(event: FileNoted): Promise<void> {
+        await this.files.apply({ uuid: event.file.uuid, status: event.file.status ?? "pending_upload", firedAt: new Date(event.fired_at), eventUuid: event.uuid });
+    }
+
+    /**
+     * Takes `file_failed` or `file_expired`: the file will never be
+     * available, so every captioning of it in progress fails, with
+     * `file_manager_file_failed` or `file_manager_file_expired`. Failed and
+     * not canceled: nobody asked to stop, and `captioning_failed` tells the
+     * requester why. An event older than what is known of the file changes nothing.
+     *
+     * @param status - What became of the file.
+     * @param event - The event.
+     * @returns How many captionings failed.
+     */
+    public async fromFileEnded(status: "failed" | "expired", event: FileEnded): Promise<number> {
+        const reason = event.failure?.reason_code ?? null;
+
+        if (await this.files.apply({ uuid: event.file.uuid, status, failureReason: reason, firedAt: new Date(event.fired_at), eventUuid: event.uuid }) === "stale") return 0;
+
+        return await this.endAll(event.file.uuid, async (uuid) => await this.ledger.fail(uuid, Failures.ofFile(status, reason)));
+    }
+
+    /**
+     * Takes `file_deleted`: notes the file deleted, which outlives it, and
+     * cancels every captioning of the file in progress, whatever the order in
+     * which the events of the file arrived.
+     *
+     * @param event - The event.
      * @returns How many were canceled.
      */
-    public async fromFileDeleted(fileUuid: string): Promise<number> {
+    public async fromFileDeleted(event: FileNoted): Promise<number> {
+        await this.files.apply({ uuid: event.file.uuid, status: "deleted", firedAt: new Date(event.fired_at), eventUuid: event.uuid });
+
+        return await this.endAll(event.file.uuid, async (uuid) => await this.ledger.cancel(uuid, "file_deleted") !== null);
+    }
+
+    private async endAll(fileUuid: string, end: (uuid: string) => Promise<boolean>): Promise<number> {
         const active = await this.prisma.captioning.findMany({ where: { fileUuid, status: { in: [...ACTIVE_STATUSES] } }, select: { uuid: true } });
-        let canceled = 0;
+        let ended = 0;
 
-        for (const one of active) if (await this.ledger.cancel(one.uuid, "file_deleted")) canceled += 1;
+        for (const one of active) if (await end(one.uuid)) ended += 1;
 
-        return canceled;
+        return ended;
     }
 
     /**

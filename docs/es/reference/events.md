@@ -30,6 +30,10 @@ De los mensajes de los otros servicios, aquí solo se describen los campos que l
 | `captioning.cancel_captioning` | Orden | Se toma | Un solicitante cancela un subtitulado |
 | `file-manager.file_available` | Evento | Se toma | Un archivo nuevo está listo |
 | `file-manager.file_deleted` | Evento | Se toma | Se ha borrado un archivo |
+| `file-manager.file_created` | Evento | Se toma | Existe un archivo y su contenido no ha llegado |
+| `file-manager.file_imported` | Evento | Se toma | Una sincronización adoptó un archivo, con su estado |
+| `file-manager.file_failed` | Evento | Se toma | El proveedor dio el archivo por perdido |
+| `file-manager.file_expired` | Evento | Se toma | El contenido del archivo no llegó a tiempo |
 | `file-manager.read_grant_issued` | Evento | Se toma, con `FILE_MANAGER_TRANSPORT=bus` | Respuesta a `issue_read_grant` |
 | `file-manager.read_grant_refused` | Evento | Se toma, con `bus` | Respuesta a `issue_read_grant` |
 | `file-manager.attachment_stored` | Evento | Se toma, con `bus` | Respuesta a `store_attachment` |
@@ -51,6 +55,7 @@ De los mensajes de los otros servicios, aquí solo se describen los campos que l
 | `transcription.cancel_transcription` | Orden | Se envía, con `bus` o `both` | Un subtitulado que se estaba transcribiendo terminó o se canceló |
 | `translation.translate_content` | Orden | Se envía, con `bus` o `both` | Hay que traducir una transcripción |
 | `translation.cancel_translation` | Orden | Se envía, con `bus` o `both` | Un subtitulado que se estaba traduciendo terminó o se canceló |
+| `file-manager.revoke_read_grant` | Orden | Se envía, con `FILE_MANAGER_TRANSPORT=bus` y `FILE_MANAGER_REVOKES_BY_BUS=true` | Terminó un subtitulado con permisos de lectura, o llegó un permiso después de terminar |
 | `captioning.captioning_started` | Evento | Se publica | Se ha creado un subtitulado |
 | `captioning.caption_published` | Evento | Se publica | Se ha guardado o conservado una pista |
 | `captioning.captioning_completed` | Evento | Se publica | Han terminado todas las pistas |
@@ -109,11 +114,25 @@ Con `AUTO_CAPTION=true`, inicia el subtitulado de un medio nuevo con audio y sin
 
 ### `file-manager.file_deleted`
 
-Cancela cada subtitulado en curso del archivo, con el motivo `file_deleted`.
+Anota el archivo como borrado y cancela cada subtitulado en curso del archivo, con el motivo `file_deleted`. Un subtitulado pedido después falla al empezar con `file_manager_file_deleted`.
 
 ```json
 { "uuid": "1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b", "fired_at": "2026-12-11T10:00:00.000Z", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" } }
 ```
+
+### La vida de un archivo: `file_created`, `file_imported`, `file_failed`, `file_expired`
+
+El estado de cada archivo se refleja desde estos eventos, y desde `file_available` y `file_deleted`, en `mirror_file_manager.file`, ordenado por `fired_at`: un evento más antiguo que el último aplicado al archivo, o que la última lectura por la API, no cambia nada. Solo se leen `file.uuid`, `file.status` (de `file_imported`) y `failure.reason_code` (de `file_failed`).
+
+| Evento | Estado anotado | Qué pasa con los subtitulados del archivo |
+|---|---|---|
+| `file_created` | `pending_upload` | Un subtitulado suyo espera en su inicio (`waiting`, `waiting_on: file_manager.file`), mirando de nuevo cada treinta segundos, hasta que el archivo esté disponible o pase su plazo |
+| `file_imported` | Su `status` | Igual mientras esté en `pending_upload` o `processing`. Un archivo importado nunca se subtitula por sí solo, ni siquiera en `available`: una sincronización puede adoptar una biblioteca entera de una vez |
+| `file_available` | `available` | Empiezan los subtitulados que lo esperaban; con `AUTO_CAPTION` puede empezar uno nuevo. Un `file_available` más antiguo no empieza nada |
+| `file_failed` | `failed` | Todo subtitulado en curso falla con `file_manager_file_failed`, con el motivo en el mensaje; uno pedido después falla al empezar |
+| `file_expired` | `expired` | Lo mismo, con `file_manager_file_expired` |
+
+Fallan en lugar de cancelarse: nadie pidió parar, y `captioning_failed` le dice al solicitante por qué. Un archivo que el espejo no conoce (anterior a esta versión, o cuyos eventos se perdieron) puede empezar como antes; el gestor de archivos responde por él al pedir el permiso.
 
 ### `file-manager.read_grant_issued`
 
@@ -217,7 +236,7 @@ La transcripción, o una de sus partes ordenadas. Cada parte se guarda; cuando h
 
 ### `transcription.transcription_failed`
 
-`media_access_denied` renueva el permiso de lectura, hasta `MEDIA_GRANT_RENEWALS` veces; cualquier otro código, o la última renovación, hace fallar el subtitulado con `transcription_<reason_code>`.
+`media_access_denied` renueva el permiso de lectura, hasta `MEDIA_GRANT_RENEWALS` veces; cualquier otro código, o la última renovación, hace fallar el subtitulado con `transcription_<reason_code>`. `failure.side` decide `retryable`: con `requester` (el servicio de transcripción rechazó el medio, su dirección o sus idiomas) vale lo que diga el servicio de transcripción, porque una petición nueva envía el mismo archivo; con `service` (no pudo terminar) una causa pasajera, como `retries_exhausted` o `engine_unavailable`, también es reintentable. Una transcripción que el sondeo encuentra en `rejected` se trata igual.
 
 ### `transcription.transcription_canceled`
 
@@ -260,7 +279,7 @@ Con `target_language`, hace fallar esa pista con `translation_<reason_code>`; si
 
 ### `translation.translation_request_completed`
 
-Hace fallar las pistas de los idiomas que figuran como `failed`, con `translation_<reason_code>`, y las de los idiomas que no figuran, con `translation_not_reported`; los idiomas en `done` esperan a sus resultados.
+Hace fallar las pistas de los idiomas que figuran como `failed`, con `translation_<reason_code>`, y las de los idiomas que no figuran, con `translation_not_reported`, o con el `failure` de toda la petición cuando `status` es `failed`; los idiomas en `done` esperan a sus resultados. Por eso `status: partially_completed` termina el subtitulado en `completed_with_failures` una vez guardados los idiomas hechos.
 
 ```json
 { "uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fired_at": "2026-12-11T09:02:31.400Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "status": "completed", "targets": [{ "language": "en", "status": "done" }, { "language": "it", "status": "failed", "reason_code": "pair_unsupported" }] }
@@ -369,6 +388,14 @@ Con `bus` o `both`, cuando un subtitulado que está en `translating` falla o se 
 
 ```json
 { "uuid": "7638f595-8d85-483f-a109-8b2f33fc3652", "fired_at": "2026-12-11T09:03:10.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" } }
+```
+
+### `file-manager.revoke_read_grant`
+
+Solo con `FILE_MANAGER_TRANSPORT=bus` y `FILE_MANAGER_REVOKES_BY_BUS=true`: una por cada permiso de lectura de un subtitulado que terminó, en la transacción que lo termina, y una enseguida por un permiso emitido después de terminar. No se espera la respuesta `read_grant_revoked`: un permiso que el gestor de archivos no conoce cuenta como revocado, y todo permiso caduca tras `MEDIA_GRANT_SECONDS`. Una orden que ninguna cola toma se abandona tras `OUTBOX_ORDER_MAX_ATTEMPTS` y solo se registra en el log. Desactivada, los permisos se revocan por la API (`DELETE /v1/grants/{uuid}`) con el trabajo `REMOTE_CANCELLATION`, cuando hay `FILE_MANAGER_URL`.
+
+```json
+{ "uuid": "6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8a9b", "fired_at": "2026-12-11T09:40:00.000Z", "request": { "uuid": "7f8a9b0c-1d2e-4f3a-9b4c-5d6e7f8a9b0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "grant": { "uuid": "16f551b8-fd40-4468-b1b8-5e6febafb31f" } }
 ```
 
 ## Eventos que se publican

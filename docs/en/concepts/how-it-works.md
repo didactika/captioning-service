@@ -88,7 +88,7 @@ A captioning ends with exactly one of these three events.
 
 | Captioning | Meaning |
 |---|---|
-| `waiting` | Stored; its start waits for a worker (`waiting_on: captioning.job`), for a read grant when the medium is not given on demand (`file_manager.read_grant`), or for the caption a person wrote (`file_manager.attachment`). It also comes back here when a read grant stopped working and is renewed |
+| `waiting` | Stored; its start waits for a worker (`waiting_on: captioning.job`), for its file while the content has not arrived or the provider prepares it (`file_manager.file`), for a read grant when the medium is not given on demand (`file_manager.read_grant`), or for the caption a person wrote (`file_manager.attachment`). It also comes back here when a read grant stopped working and is renewed |
 | `transcription_requested` | Sent to the transcription service, in its queue (`transcription.queue`), or handing over the medium it asked for (`transcription.media`) |
 | `transcribing` | The transcription service started it |
 | `transcribed` | The transcript arrived whole; the translation is being asked for (`captioning.job`) |

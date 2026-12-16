@@ -32,6 +32,8 @@ A captioning asked for through `POST /v1/captionings` or the order `caption_file
 
 This service stores: the captioning, in `waiting`, with the file, the rendition when it is known, the language asked for and the target languages.
 
+Before anything is sent for it, its start checks that the file is available. The status of every file is mirrored from the events of the file manager (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), ordered by `fired_at`; through its API the file is read instead. While the content has not arrived (`pending_upload`) or the provider prepares it (`processing`), the captioning waits (`waiting_on: file_manager.file`) and looks again every thirty seconds, until its deadline. A file that failed, expired or was deleted fails it with `file_manager_file_failed`, `file_manager_file_expired` or `file_manager_file_deleted`, and a file that fails or expires later fails every captioning of it in progress. A file the mirror does not know may start.
+
 ## 2. Read grant: how the audio reaches transcription
 
 The captioning service never reads, copies or passes on the media. It hands the transcription service one address, a *read grant*, which the file manager makes for one rendition of one file and which works only until it expires. The grant is made just before the transcription is asked for, never when the captioning is stored, so it does not expire while the captioning waits in the queue.

@@ -8,9 +8,11 @@ info:
     the events it publishes.
 
     **Dependencies.** The captioning works with three services and says so here: the file
-    manager (its events `file_available` and `file_deleted`, and, for read grants and
-    attachments, the orders `issue_read_grant`, `read_attachment` and `store_attachment` with their answers when
-    `FILE_MANAGER_TRANSPORT=bus`, or its API when `api`), the transcription service and the translation service. With
+    manager (the events of the life of a file, `file_created`, `file_imported`, `file_available`,
+    `file_failed`, `file_expired` and `file_deleted`; and, for read grants and attachments, the
+    orders `issue_read_grant`, `read_attachment` and `store_attachment` with their answers when
+    `FILE_MANAGER_TRANSPORT=bus`, plus `revoke_read_grant` when `FILE_MANAGER_REVOKES_BY_BUS` is on,
+    or its API when `api`), the transcription service and the translation service. With
     `SERVICES_TRANSPORT=bus` it sends them orders and takes their events; with `api` it calls
     their API and reads the results by polling, and none of their messages below is used; with
     `both` it sends orders and polls their API only when no event arrives in time. Only the
@@ -40,6 +42,13 @@ info:
     An order the publisher could not deliver after `OUTBOX_ORDER_MAX_ATTEMPTS`, because no queue
     is bound to its routing key, fails its stage with `<stage>_order_undelivered`.
 
+    **Files.** The status of every file the file manager tells of is mirrored from its events,
+    ordered by `fired_at`: an event older than the last one applied to the file changes nothing.
+    A captioning is never sent anywhere while its file is `pending_upload` or `processing`: it
+    waits (`waiting_on: file_manager.file`). A file that fails or expires ends every captioning of
+    it in progress with `file_manager_file_failed` or `file_manager_file_expired`; a file deleted
+    cancels them. A file the mirror does not know may start, as before.
+
     **Order.** No order between messages is agreed. Every message is applied through an inbox,
     once, and the same state is reached with any permutation; a cancellation that arrives
     before its captioning leaves it canceled.
@@ -60,6 +69,21 @@ channels:
   fileDeleted:
     address: file-manager.file_deleted
     messages: { FileDeleted: {$ref: '#/components/messages/FileDeleted'} }
+  fileCreated:
+    address: file-manager.file_created
+    messages: { FileCreated: {$ref: '#/components/messages/FileCreated'} }
+  fileImported:
+    address: file-manager.file_imported
+    messages: { FileImported: {$ref: '#/components/messages/FileImported'} }
+  fileFailed:
+    address: file-manager.file_failed
+    messages: { FileFailed: {$ref: '#/components/messages/FileFailed'} }
+  fileExpired:
+    address: file-manager.file_expired
+    messages: { FileExpired: {$ref: '#/components/messages/FileExpired'} }
+  revokeReadGrant:
+    address: file-manager.revoke_read_grant
+    messages: { RevokeReadGrant: {$ref: '#/components/messages/RevokeReadGrant'} }
   issueReadGrant:
     address: file-manager.issue_read_grant
     messages: { IssueReadGrant: {$ref: '#/components/messages/IssueReadGrant'} }
@@ -172,8 +196,33 @@ operations:
   receiveFileDeleted:
     action: receive
     channel: { $ref: '#/channels/fileDeleted' }
-    summary: Cancel the captioning in progress of a deleted file.
+    summary: Note the file deleted and cancel the captioning in progress of it.
     messages: [{$ref: '#/channels/fileDeleted/messages/FileDeleted'}]
+  receiveFileCreated:
+    action: receive
+    channel: { $ref: '#/channels/fileCreated' }
+    summary: 'Note the file as `pending_upload`: a captioning of it waits until it is available.'
+    messages: [{$ref: '#/channels/fileCreated/messages/FileCreated'}]
+  receiveFileImported:
+    action: receive
+    channel: { $ref: '#/channels/fileImported' }
+    summary: Note the status of a file a synchronisation adopted; a file imported is never captioned on its own.
+    messages: [{$ref: '#/channels/fileImported/messages/FileImported'}]
+  receiveFileFailed:
+    action: receive
+    channel: { $ref: '#/channels/fileFailed' }
+    summary: 'Note the file failed and fail every captioning of it in progress with `file_manager_file_failed`.'
+    messages: [{$ref: '#/channels/fileFailed/messages/FileFailed'}]
+  receiveFileExpired:
+    action: receive
+    channel: { $ref: '#/channels/fileExpired' }
+    summary: 'Note the file expired and fail every captioning of it in progress with `file_manager_file_expired`.'
+    messages: [{$ref: '#/channels/fileExpired/messages/FileExpired'}]
+  sendRevokeReadGrant:
+    action: send
+    channel: { $ref: '#/channels/revokeReadGrant' }
+    summary: 'With FILE_MANAGER_TRANSPORT=bus and FILE_MANAGER_REVOKES_BY_BUS=true, revoke each read grant of a captioning that ended, in the transaction that ends it, and any grant issued after it ended.'
+    messages: [{$ref: '#/channels/revokeReadGrant/messages/RevokeReadGrant'}]
   sendIssueReadGrant:
     action: send
     channel: { $ref: '#/channels/issueReadGrant' }
@@ -434,6 +483,95 @@ components:
       examples:
         - name: deleted
           payload: { uuid: 1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b, fired_at: '2026-12-11T10:00:00.000Z', file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e} }
+    FileCreated:
+      name: file_created
+      title: File created (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file]
+            properties: { file: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}}} }
+      examples:
+        - name: pending
+          payload: { uuid: 0d9c119e-d470-4f89-9157-85fbc527ba70, fired_at: '2026-12-11T08:58:00.000Z', file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: {provider: local, external_id: media}, name: Lesson 01, media_type: video/mp4, size_bytes: null, metadata: {}} }
+    FileImported:
+      name: file_imported
+      title: File imported (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file]
+            properties:
+              file:
+                type: object
+                required: [uuid, status]
+                properties:
+                  uuid: { type: string, format: uuid }
+                  status: { type: string, enum: [pending_upload, processing, available, failed, expired] }
+      examples:
+        - name: processing
+          payload: { uuid: 5e0c1d7a-9b42-4c3e-8f61-2a7d9c0b4e15, fired_at: '2026-12-11T09:00:00.000Z', file: {uuid: 7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b, library: {provider: local, external_id: media}, name: Lesson 02, media_type: video/mp4, size_bytes: null, metadata: {}, status: processing}, renditions: [], attachments: [] }
+    FileFailed:
+      name: file_failed
+      title: File failed (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file, failure]
+            properties:
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              failure: { type: object, required: [reason_code], properties: {reason_code: {type: string, description: '`provider_processing_failed` or `upload_rejected`; it is part of the message of `file_manager_file_failed`.'}, message: {type: string}} }
+      examples:
+        - name: encodingFailed
+          payload: { uuid: 2f4a6c8e-0b1d-4e3f-a5b7-c9d1e3f5a7b9, fired_at: '2026-12-11T09:20:00.000Z', file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: {provider: local, external_id: media}, name: Lesson 01, media_type: video/mp4, size_bytes: 734003200, metadata: {}}, failure: {reason_code: provider_processing_failed, message: The provider could not prepare the content.} }
+    FileExpired:
+      name: file_expired
+      title: File expired (file manager)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [file]
+            properties:
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              expired_at: { type: string, format: date-time }
+      examples:
+        - name: neverUploaded
+          payload: { uuid: 8b0d2f4a-6c8e-4a1b-9d3f-5a7c9e1b3d5f, fired_at: '2026-12-13T09:00:05.000Z', file: {uuid: 3f2e1d0c-9b8a-4c7d-8e6f-5a4b3c2d1e0f, library: {provider: local, external_id: media}}, expired_at: '2026-12-13T08:58:00.000Z' }
+    RevokeReadGrant:
+      name: revoke_read_grant
+      title: Revoke read grant (to the file manager)
+      tags: [{$ref: '#/components/tags/command'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      description: >-
+        Sent only with `FILE_MANAGER_REVOKES_BY_BUS=true`, for a file manager that takes this order;
+        one that does not sets it aside as unknown. Its answer, `read_grant_revoked`, is not
+        awaited: a grant the file manager does not know counts as revoked, and every grant expires
+        after `MEDIA_GRANT_SECONDS` anyway.
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request, requester, file, grant]
+            properties:
+              request: {type: object, required: [uuid, reference], properties: {uuid: {type: string, format: uuid}, reference: {type: string, description: The uuid of the captioning.}}}
+              requester: { type: string, description: The EVENT_NAMESPACE of this service. }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+              grant: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
+      examples:
+        - name: ended
+          payload: { uuid: 6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8a9b, fired_at: '2026-12-11T09:40:00.000Z', request: {uuid: 7f8a9b0c-1d2e-4f3a-9b4c-5d6e7f8a9b0c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, requester: captioning, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, grant: {uuid: 16f551b8-fd40-4468-b1b8-5e6febafb31f} }
     IssueReadGrant:
       name: issue_read_grant
       title: Issue read grant (to the file manager)
@@ -782,7 +920,13 @@ components:
             properties: { request: {$ref: '#/components/schemas/RequestReference'}, failure: {$ref: '#/components/schemas/Failure'} }
       examples:
         - name: accessDenied
-          payload: { uuid: f9ed19a0-bdc1-4eb9-8ce7-6583539182ca, fired_at: '2026-12-11T09:00:07.300Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c}, failure: {reason_code: media_access_denied, message: The address no longer gives access, retryable: true} }
+          payload: { uuid: f9ed19a0-bdc1-4eb9-8ce7-6583539182ca, fired_at: '2026-12-11T09:00:07.300Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c}, failure: {reason_code: media_access_denied, message: The address no longer gives access, retryable: true, attempts: 1, side: requester} }
+        - name: rejected
+          summary: Rejected; fails the captioning with transcription_media_unsupported, not retryable
+          payload: { uuid: 4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d, fired_at: '2026-12-11T09:00:08.300Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c}, failure: {reason_code: media_unsupported, message: The medium has no audio stream the engine reads., retryable: false, attempts: 0, side: requester} }
+        - name: notFinished
+          summary: Could not finish; fails the captioning with transcription_retries_exhausted, retryable
+          payload: { uuid: 0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e, fired_at: '2026-12-11T09:40:07.300Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c}, failure: {reason_code: retries_exhausted, message: The transcription could not be completed after several attempts., retryable: false, attempts: 10, side: service} }
     TranslateContent:
       name: translate_content
       title: Translate content (to the translation service)
@@ -885,10 +1029,15 @@ components:
             required: [request, targets]
             properties:
               request: { $ref: '#/components/schemas/RequestReference' }
+              status: { type: string, enum: [completed, partially_completed, failed], description: '`partially_completed` closes the captioning with what was done (`completed_with_failures`); `failed` fails every language it does not name with its `failure`.' }
+              partial: { type: boolean }
+              failure: { $ref: '#/components/schemas/Failure' }
               targets: { type: array, items: {type: object, required: [language, status], properties: {language: {type: string}, status: {type: string, enum: [done, failed]}, reason_code: {type: string}}} }
       examples:
-        - name: ended
-          payload: { uuid: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d, fired_at: '2026-12-11T09:02:31.400Z', request: {uuid: 17938d41-e758-4182-820d-b869657cb73d}, status: completed, targets: [{language: en, status: done}, {language: it, status: failed, reason_code: pair_unsupported}] }
+        - name: partial
+          payload: { uuid: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d, fired_at: '2026-12-11T09:02:31.400Z', request: {uuid: 17938d41-e758-4182-820d-b869657cb73d}, status: partially_completed, partial: true, targets: [{language: en, status: done}, {language: it, status: failed, reason_code: pair_unsupported}] }
+        - name: noneDone
+          payload: { uuid: 5d1b8f02-9c4e-4a37-b6d1-3e8f0a2c7b94, fired_at: '2026-12-11T09:02:32.100Z', request: {uuid: 17938d41-e758-4182-820d-b869657cb73d}, status: failed, partial: false, targets: [{language: it, status: failed, reason_code: pair_unsupported}], failure: {reason_code: targets_failed, message: No target language could be translated., retryable: false, attempts: 1} }
     CaptioningStarted:
       name: captioning_started
       title: Captioning started
@@ -1055,8 +1204,8 @@ components:
     Failure:
       type: object
       required: [reason_code, message, retryable]
-      description: A failure as the other services tell it.
-      properties: { reason_code: {type: string}, message: {type: string}, retryable: {type: boolean} }
+      description: 'A failure as the other services tell it. Transcription also tells `side`: with `requester` its `retryable` stands as it is; with `service` a cause that passes is retryable too.'
+      properties: { reason_code: {type: string}, message: {type: string}, retryable: {type: boolean}, attempts: {type: integer, minimum: 0}, side: {type: string, enum: [requester, service]} }
     CaptioningFailure:
       type: object
       required: [stage, reason_code, message, retryable]

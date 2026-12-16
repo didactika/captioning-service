@@ -14,8 +14,10 @@ sourceOfTruth: code
 | Message | tables | `src/database/prisma/schemas/resilientmq.prisma` | yes |
 | Intake and reading of captionings | class | `src/modules/captionings/captionings.service.ts` | yes |
 | Status changes of a captioning | class | `src/modules/captionings/captioning-ledger.ts` | yes |
-| End of the publication of a track | class | `src/modules/captionings/track-ledger.ts` | yes |
 | What the other services tell | class | `src/modules/captionings/inbound.service.ts` | yes |
+| File status mirror | table, class | `src/database/prisma/schemas/mirror-file-manager.prisma`, `src/modules/captionings/file-mirror.ts` | yes |
+| Whether a file may be captioned | class | `src/modules/work/file-availability.ts` | yes |
+| Clock of the database | class | `src/database/database-clock.ts` | yes |
 | HTTP API | controllers | `src/modules/captionings/captionings.controller.ts`, `src/modules/operations/operations.controller.ts` | yes |
 | Orders and events received | class | `src/modules/orders/order-subscriber.service.ts` | yes |
 | Runners of a captioning | classes | `src/modules/work/` | yes |

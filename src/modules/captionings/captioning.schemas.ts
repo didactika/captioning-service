@@ -87,6 +87,26 @@ export const FileAvailableSchema = EnvelopeSchema.extend({
 /** `file_deleted` of the file manager. */
 export const FileDeletedSchema = EnvelopeSchema.extend({ file: z.object({ uuid: z.uuid() }) });
 
+/** `file_created` of the file manager: the file exists and its content has not arrived. */
+export const FileCreatedSchema = FileDeletedSchema;
+
+/** `file_imported` of the file manager: only the status of the file is read. */
+export const FileImportedSchema = EnvelopeSchema.extend({
+    file: z.object({ uuid: z.uuid(), status: z.enum(["pending_upload", "processing", "available", "failed", "expired"]) }),
+});
+
+/** `file_failed` of the file manager: the file will not become available. */
+export const FileFailedSchema = EnvelopeSchema.extend({
+    file: z.object({ uuid: z.uuid() }),
+    failure: z.object({ reason_code: z.string(), message: z.string().optional() }),
+});
+
+/** `file_expired` of the file manager: the content did not arrive before its upload closed. */
+export const FileExpiredSchema = EnvelopeSchema.extend({
+    file: z.object({ uuid: z.uuid() }),
+    expired_at: z.iso.datetime({ offset: true }).optional(),
+});
+
 const RequestReferenceSchema = z.object({ uuid: z.uuid(), reference: z.string().optional() });
 
 const SegmentSchema = z.object({ start_ms: z.number().int(), end_ms: z.number().int(), text: z.string(), language: z.string().optional() });
@@ -104,10 +124,10 @@ export const TranscriptionCompletedSchema = EnvelopeSchema.extend({
     metrics: z.object({ model: z.string().nullable().optional() }).optional(),
 });
 
-/** `transcription_failed`. */
+/** `transcription_failed`, with who has to act: `requester` when it rejected what was sent, `service` when it could not finish. */
 export const TranscriptionFailedSchema = EnvelopeSchema.extend({
     request: RequestReferenceSchema,
-    failure: z.object({ reason_code: z.string(), message: z.string(), retryable: z.boolean() }),
+    failure: z.object({ reason_code: z.string(), message: z.string(), retryable: z.boolean(), attempts: z.number().int().optional(), side: z.enum(["requester", "service"]).optional() }),
 });
 
 /** `transcription_started` or `translation_started`: only the request is read. */
@@ -142,9 +162,12 @@ export const TranslationFailedSchema = EnvelopeSchema.extend({
     failure: z.object({ reason_code: z.string(), message: z.string(), retryable: z.boolean() }),
 });
 
-/** `translation_request_completed`. */
+/** `translation_request_completed`: `completed`, `partially_completed` or `failed`, with the failure of the whole request when none was done. */
 export const TranslationRequestCompletedSchema = EnvelopeSchema.extend({
     request: RequestReferenceSchema,
+    status: z.enum(["completed", "partially_completed", "failed"]).optional(),
+    partial: z.boolean().optional(),
+    failure: z.object({ reason_code: z.string(), message: z.string(), retryable: z.boolean() }).optional(),
     targets: z.array(z.object({ language: z.string(), status: z.enum(["done", "failed"]), reason_code: z.string().optional() })),
 });
 
