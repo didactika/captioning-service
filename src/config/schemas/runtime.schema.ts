@@ -26,6 +26,7 @@ const SECTIONS: Record<RuntimeName, readonly EnvironmentSection[]> = {
     publisher: [...BASE, EventsEnvironmentSchema, BrokerEnvironmentSchema],
     subscriber: [...BASE, EventsEnvironmentSchema, MessageSecurityEnvironmentSchema, BrokerEnvironmentSchema, SubscriberEnvironmentSchema, CaptioningEnvironmentSchema, NamespacesEnvironmentSchema],
     keys: [ServiceEnvironmentSchema],
+    replay: [...BASE, EventsEnvironmentSchema, BrokerEnvironmentSchema, SubscriberEnvironmentSchema],
 };
 
 const EVERY_SECTION: readonly EnvironmentSection[] = [

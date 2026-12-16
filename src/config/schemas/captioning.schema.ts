@@ -10,7 +10,13 @@ import type { EnvironmentSection } from "../../types/config/environment-section.
  * a person is never replaced), whether the caption a person wrote in the
  * language of the speech is what the other languages are translated from, how
  * long the file manager is waited for when it is asked for that caption by
- * the bus, and how many times a read grant that stopped working is renewed.
+ * the bus, how many times a read grant that stopped working is renewed, and
+ * how long each stage may go without progress before the captioning is given
+ * up on: its order is sent again once, and at the next deadline it fails with
+ * `<stage>_timeout`. The stages in the queues of transcription and translation
+ * are generous, since those queues can be hours long; every event of progress
+ * (`media_requested`, `transcription_started`, a part of a result…) starts the
+ * deadline again.
  */
 export const CaptioningEnvironmentSchema: EnvironmentSection = {
     shape: {
@@ -24,6 +30,13 @@ export const CaptioningEnvironmentSchema: EnvironmentSection = {
         MANUAL_CAPTION_WAIT_SECONDS: EnvironmentValues.integer(300, 1, 86_400),
         MAX_TARGETS: EnvironmentValues.integer(20, 1, 200),
         MEDIA_GRANT_RENEWALS: EnvironmentValues.integer(2, 0, 20),
+        TIMEOUT_WAITING_SECONDS: EnvironmentValues.integer(21_600, 60),
+        TIMEOUT_TRANSCRIPTION_REQUESTED_SECONDS: EnvironmentValues.integer(259_200, 60),
+        TIMEOUT_TRANSCRIBING_SECONDS: EnvironmentValues.integer(43_200, 60),
+        TIMEOUT_TRANSCRIBED_SECONDS: EnvironmentValues.integer(21_600, 60),
+        TIMEOUT_TRANSLATION_REQUESTED_SECONDS: EnvironmentValues.integer(259_200, 60),
+        TIMEOUT_TRANSLATING_SECONDS: EnvironmentValues.integer(43_200, 60),
+        TIMEOUT_PUBLISHING_SECONDS: EnvironmentValues.integer(21_600, 60),
     },
     check: (values) => {
         const template = String(values.CAPTION_KEY_TEMPLATE);

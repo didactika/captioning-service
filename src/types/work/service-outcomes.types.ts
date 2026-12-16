@@ -1,6 +1,7 @@
+import type { FailureBody } from "../events/event.types";
 import type { ProcessOutcome } from "../queue/process-queue.types";
 
-/** What a job does about an error of another service. */
+/** What a job does about an error of another service: wait or try again with this outcome, or fail with this failure. */
 export type ServiceVerdict =
     | { readonly action: "wait" | "retry"; readonly outcome: ProcessOutcome }
-    | { readonly action: "fail"; readonly code: string; readonly message: string };
+    | { readonly action: "fail"; readonly failure: FailureBody };

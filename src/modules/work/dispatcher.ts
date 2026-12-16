@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { ProcessType } from "@prisma/client";
 import { TranscriptionClient } from "../clients/transcription.client";
 import { TranslationClient } from "../clients/translation.client";
-import { QUEUE_PRIORITY } from "../captionings/captionings.service";
+import { QUEUE_PRIORITY } from "../captionings/captioning-ledger";
 import { EventOutbox } from "../events/event-outbox";
 import { FieldSealer } from "../events/security/field-sealer";
 import { ProcessQueueService } from "../queue/process-queue.service";
@@ -26,6 +26,8 @@ export class Dispatcher {
 
     private readonly fallbackMs: number;
 
+    private readonly pollMaxMs: number;
+
     private readonly onDemand: boolean;
 
     public constructor(
@@ -40,13 +42,15 @@ export class Dispatcher {
         this.namespaces = { transcription: config.getOrThrow<string>("TRANSCRIPTION_EVENT_NAMESPACE"), translation: config.getOrThrow<string>("TRANSLATION_EVENT_NAMESPACE") };
         this.pollMs = config.getOrThrow<number>("POLL_INTERVAL_MS");
         this.fallbackMs = config.getOrThrow<number>("POLL_FALLBACK_MS");
+        this.pollMaxMs = Math.max(this.pollMs, config.getOrThrow<number>("POLL_MAX_INTERVAL_MS"));
         this.onDemand = this.transport !== "api" && config.getOrThrow<boolean>("TRANSCRIPTION_MEDIA_ON_DEMAND");
     }
 
     /**
      * Calls the API of the other service, when the transport says so. Done
-     * before the transaction that records the order, so that a failed call
-     * changes nothing.
+     * after the `request.uuid` was written and before the transaction that
+     * records the order, so that a failed call changes nothing and a call
+     * repeated sends the same `request.uuid`, which the other service takes once.
      *
      * @param order - What to send.
      */
@@ -107,11 +111,19 @@ export class Dispatcher {
     }
 
     /**
-     * How long a poll waits before asking again.
+     * How long a poll waits before asking again: `POLL_INTERVAL_MS` while the
+     * remote work is young, a tenth of its age once it is older, up to
+     * `POLL_MAX_INTERVAL_MS`, so that work that waits for hours in a long
+     * queue is not asked about every few seconds.
      *
+     * @param since - When the other service took the work, as it tells it; unknown when absent.
      * @returns Milliseconds.
      */
-    public get pollIntervalMs(): number {
-        return this.pollMs;
+    public pollDelayMs(since?: string | null): number {
+        const taken = since ? Date.parse(since) : Number.NaN;
+
+        if (Number.isNaN(taken)) return this.pollMs;
+
+        return Math.min(this.pollMaxMs, Math.max(this.pollMs, Math.round((Date.now() - taken) / 10)));
     }
 }

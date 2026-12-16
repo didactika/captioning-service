@@ -5,6 +5,7 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { EventOutbox } from "../../src/modules/events/event-outbox";
 import { EventPublisherService } from "../../src/modules/events/event-publisher.service";
 import { EventStores } from "../../src/modules/events/event-stores";
+import { UndeliveredOrders } from "../../src/modules/events/undelivered-orders";
 import { runTransaction } from "../../src/database/transaction-context";
 import { MessageGuard } from "../../src/modules/events/security/message-guard";
 import { MessageKeys } from "../../src/modules/events/security/message-keys";
@@ -16,7 +17,7 @@ const BROKER = process.env.TEST_RABBITMQ_URL ?? "amqp://guest:guest@127.0.0.1:58
 describe("the publisher", () => {
     const prisma = new PrismaService();
     const keys = signingKeyFiles();
-    const settings = { EVENT_SIGNING_KEY_FILE: keys.privateKey, EVENTS_ENABLED: true, EVENT_NAMESPACE: "service-test", EVENT_MAX_BYTES: 1024 * 1024, RABBITMQ_URL: BROKER, EVENT_EXCHANGE: "events-test", PUBLISH_INTERVAL_MS: 200, PUBLISH_BATCH_SIZE: 50, RESILIENTMQ_METRICS_ENABLED: true, OUTBOX_ORDER_RETRY_MS: 60_000 };
+    const settings = { EVENT_SIGNING_KEY_FILE: keys.privateKey, EVENTS_ENABLED: true, EVENT_NAMESPACE: "service-test", EVENT_MAX_BYTES: 1024 * 1024, RABBITMQ_URL: BROKER, EVENT_EXCHANGE: "events-test", PUBLISH_INTERVAL_MS: 200, PUBLISH_BATCH_SIZE: 50, RESILIENTMQ_METRICS_ENABLED: true, OUTBOX_ORDER_RETRY_MS: 60_000, OUTBOX_ORDER_MAX_ATTEMPTS: 60 };
     const config = new ConfigService(settings);
 
     beforeAll(async () => {
@@ -43,7 +44,7 @@ describe("the publisher", () => {
         });
 
         const stores = new EventStores(config, prisma);
-        const publisher = new EventPublisherService(config, stores);
+        const publisher = new EventPublisherService(config, stores, new UndeliveredOrders(config, prisma));
         const received: { routingKey: string; body: Record<string, unknown>; messageId: string; type: string; headers: Record<string, unknown> }[] = [];
 
         await channel.consume(queue, (message) => {
@@ -77,7 +78,7 @@ describe("the publisher", () => {
             await outbox(unheard).record([{ name: "captioning_canceled", body: { captioning: { uuid: "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", reference: "example-100001" }, file: { uuid: "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091" } } }]);
         });
 
-        const publisher = new EventPublisherService(unheard, new EventStores(unheard, prisma));
+        const publisher = new EventPublisherService(unheard, new EventStores(unheard, prisma), new UndeliveredOrders(unheard, prisma));
         const published = async (): Promise<number> => await prisma.resilientMqOutboxEvent.count({ where: { namespace: "service-test-unheard", status: "PUBLISHED" } });
 
         await publisher.start();
@@ -88,6 +89,27 @@ describe("the publisher", () => {
 
         expect(await published()).toBe(1);
         expect(await prisma.resilientMqOutboxEvent.count({ where: { namespace: "service-test-unheard", status: { not: "PUBLISHED" } } })).toBe(0);
+    });
+
+    it("gives up an order nobody takes after OUTBOX_ORDER_MAX_ATTEMPTS, instead of trying it for ever", async () => {
+        const capped = new ConfigService({ ...settings, EVENT_NAMESPACE: "service-test-capped", OUTBOX_ORDER_RETRY_MS: 1000, OUTBOX_ORDER_MAX_ATTEMPTS: 2 });
+
+        await prisma.resilientMqOutboxEvent.deleteMany({ where: { namespace: "service-test-capped" } });
+        await runTransaction(async () => {
+            await outbox(capped).record([{ name: "cancel_transcription", namespace: "nobody-listens", body: { request: { uuid: "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" } } }]);
+        });
+
+        const publisher = new EventPublisherService(capped, new EventStores(capped, prisma), new UndeliveredOrders(capped, prisma));
+        const given = async (): Promise<number> => await prisma.resilientMqOutboxEvent.count({ where: { namespace: "service-test-capped", status: "UNDELIVERED" } });
+
+        await publisher.start();
+
+        for (let wait = 0; wait < 60 && await given() === 0; wait++) await new Promise((resolve) => setTimeout(resolve, 200));
+
+        await publisher.onApplicationShutdown();
+
+        expect(await given()).toBe(1);
+        expect((await prisma.resilientMqOutboxEvent.findFirstOrThrow({ where: { namespace: "service-test-capped" } })).attempt).toBe(2);
     });
 
     it("refuses to write an event larger than EVENT_MAX_BYTES", async () => {

@@ -6,9 +6,11 @@ export interface RemoteTranslation {
     readonly status: "queued" | "planning" | "translating" | "completed" | "failed" | "canceled";
     readonly targets: { language: string; status: string; routes: { model: string }[]; failure: { reason_code: string; message: string } | null }[];
     readonly failure: { reason_code: string; message: string } | null;
+    /** When the translation service took it. */
+    readonly created_at?: string;
 }
 
 /** The result of one target language, as its API gives it. */
 export interface RemoteTargetResult {
-    readonly target: { language: string; routes: { model: string }[]; content: { type: "segments"; items: SegmentBody[] } };
+    readonly target: { language: string; routes: { model: string }[]; sha256?: string; content: { type: "segments"; items: SegmentBody[] } };
 }

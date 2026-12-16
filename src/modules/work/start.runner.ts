@@ -1,19 +1,19 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { CaptioningStatus, ProcessType, type Captioning, type ProcessQueue } from "@prisma/client";
-import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
-import { runTransaction } from "../../database/transaction-context";
-import { CaptioningLedger } from "../captionings/captioning-ledger";
-import { QUEUE_PRIORITY } from "../captionings/captionings.service";
-import { ProcessQueueService } from "../queue/process-queue.service";
+import { CaptioningLedger, QUEUE_PRIORITY } from "../captionings/captioning-ledger";
 import { FileManagerClient } from "../clients/file-manager.client";
+import { GrantVault } from "../events/security/grant-vault";
+import { ProcessQueueService } from "../queue/process-queue.service";
 import { Dispatcher } from "./dispatcher";
 import { FileManagerOrders } from "./file-manager-orders";
 import { ManualCaptions } from "./manual-captions";
-import ServiceOutcomes from "./service-outcomes";
+import { ServiceOutcomes } from "./service-outcomes";
+import type { MediaFacts } from "../../types/captionings/captioning-ledger.types";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
+import type { GrantJobDetails } from "../../types/work/remote-cleanup.types";
 
 /**
  * `CAPTIONING_START`: sends the captioning to the transcription service at
@@ -29,6 +29,11 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
  * (`FILE_MANAGER_TRANSPORT=api`) at once, by the bus with `issue_read_grant`,
  * whose answer `read_grant_issued` queues this job again with the grant. A
  * file without audio, or that no longer exists, fails the captioning.
+ *
+ * Through the API of the transcription service, the `request.uuid` is written
+ * before the call and derived from the captioning, so that a job that runs
+ * again sends the same one and no transcription is paid twice, and a
+ * cancellation while the call is on its way knows what to cancel.
  *
  * Before any of that, when the request tells the language of the speech and
  * `EXISTING_MANUAL_CAPTIONS=use`, the caption a person wrote in that language
@@ -50,19 +55,25 @@ export class StartRunner implements ProcessRunner {
         private readonly fileManager: FileManagerOrders,
         private readonly manual: ManualCaptions,
         private readonly queue: ProcessQueueService,
+        private readonly outcomes: ServiceOutcomes,
+        private readonly vault: GrantVault,
     ) {
         this.grantSeconds = config.getOrThrow<number>("MEDIA_GRANT_SECONDS");
         this.fileManagerByBus = config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus";
     }
 
     /**
-     * Runs the job.
+     * Runs the job. The address of a grant it carries is removed from it once it is done.
      *
      * @param process - The job.
      * @returns How it went.
      */
     public async run(process: ProcessQueue): Promise<ProcessOutcome> {
-        const { captioningUuid, grant } = process.details as unknown as CaptioningJobDetails;
+        return GrantVault.settled(process.details as unknown as CaptioningJobDetails, await this.start(process));
+    }
+
+    private async start(process: ProcessQueue): Promise<ProcessOutcome> {
+        const { captioningUuid, grant } = process.details as unknown as GrantJobDetails;
         const captioning = await this.prisma.captioning.findUnique({ where: { uuid: captioningUuid } });
 
         if (!captioning || captioning.status !== CaptioningStatus.WAITING) return { id: process.id, result: "skipped", reason: `the captioning is ${captioning?.status.toLowerCase() ?? "gone"}` };
@@ -78,46 +89,51 @@ export class StartRunner implements ProcessRunner {
             if (caption === "waiting") return { id: process.id, result: "notYet", reason: "waiting for the caption of a person from the file manager", retryAfterMs: 2000 };
 
             if (caption.found) {
-                await this.queue.enqueue(ProcessType.TRANSCRIPT_READY, { captioningUuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
+                const queued = await this.ledger.jobQueued(captioningUuid, [CaptioningStatus.WAITING], async () => {
+                    await this.queue.enqueue(ProcessType.TRANSCRIPT_READY, { captioningUuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
+                });
 
-                return { id: process.id, result: "succeeded", reason: `nothing to transcribe: a person wrote the caption ${caption.key}` };
+                return queued ? { id: process.id, result: "succeeded", reason: `nothing to transcribe: a person wrote the caption ${caption.key}` } : { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
             }
         }
 
         if (this.dispatcher.mediaOnDemand && !grant) return await this.send(process, captioning, {});
 
         if (this.fileManagerByBus && !grant) {
-            await runTransaction(async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid, captioning.rendition ?? "audio"));
+            const asked = await this.ledger.grantAsked(captioningUuid, async () => await this.fileManager.askGrant(captioning.uuid, captioning.fileUuid, captioning.rendition ?? "audio"));
 
-            return { id: process.id, result: "succeeded", reason: "read grant asked to the file manager" };
+            return asked ? { id: process.id, result: "succeeded", reason: "read grant asked to the file manager" } : { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
         }
 
-        let rendition = grant?.rendition ?? captioning.rendition;
-        let library = { libraryProvider: captioning.libraryProvider, libraryExternalId: captioning.libraryExternalId };
-        let fileName = captioning.fileName;
+        let media: MediaFacts = { rendition: grant?.rendition ?? captioning.rendition };
         let url: string;
 
         try {
             if (grant) {
-                url = grant.url;
+                const opened = this.vault.open(grant);
+
+                if (!opened) return await this.send(process, captioning, {});
+
+                url = opened;
             } else {
-                if (!library.libraryProvider) {
+                if (!captioning.libraryProvider) {
                     const file = await this.files.file(captioning.fileUuid);
 
-                    library = { libraryProvider: file.library.provider, libraryExternalId: file.library.external_id };
-                    fileName = file.name;
+                    media = { ...media, libraryProvider: file.library.provider, libraryExternalId: file.library.external_id, fileName: file.name };
                 }
 
-                const issued = await this.files.grant(captioning.fileUuid, rendition ?? "audio", this.grantSeconds);
+                const issued = await this.files.grant(captioning.fileUuid, media.rendition ?? "audio", this.grantSeconds);
+
+                if (issued.uuid) await this.ledger.grantKept(captioningUuid, issued.uuid);
 
                 url = issued.url;
-                rendition = issued.rendition;
+                media = { ...media, rendition: issued.rendition };
             }
         } catch (error) {
             return await this.handle(process, captioning.uuid, error);
         }
 
-        return await this.send(process, captioning, { url, rendition, ...library, fileName });
+        return await this.send(process, captioning, media, url);
     }
 
     /**
@@ -126,16 +142,20 @@ export class StartRunner implements ProcessRunner {
      *
      * @param process - The job.
      * @param captioning - The captioning, waiting.
-     * @param media - The address of the medium and what is known of the file, or nothing when it is given on demand.
+     * @param media - What is known of the file and its medium.
+     * @param url - The address of the medium, or nothing when it is given on demand.
      * @returns How it went.
      */
-    private async send(process: ProcessQueue, captioning: Captioning, media: { url?: string; rendition?: string | null; libraryProvider?: string | null; libraryExternalId?: string | null; fileName?: string | null }): Promise<ProcessOutcome> {
-        const transcriptionUuid = randomUUID();
+    private async send(process: ProcessQueue, captioning: Captioning, media: MediaFacts, url?: string): Promise<ProcessOutcome> {
+        const transcriptionUuid = await this.ledger.transcriptionDispatching(captioning.uuid);
+
+        if (!transcriptionUuid) return { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
+
         const order = {
             name: "transcribe_media" as const,
             body: {
                 request: { uuid: transcriptionUuid, reference: captioning.uuid, priority: captioning.priority },
-                media: media.url ? { url: media.url } : {},
+                media: url ? { url } : {},
                 options: { languages: captioning.sourceLanguage ? [captioning.sourceLanguage] : [] },
             },
         };
@@ -146,30 +166,22 @@ export class StartRunner implements ProcessRunner {
             return await this.handle(process, captioning.uuid, error);
         }
 
-        const sent = await runTransaction(async () => {
-            const moved = await this.ledger.move(captioning.uuid, [CaptioningStatus.WAITING], CaptioningStatus.TRANSCRIPTION_REQUESTED, {
-                transcriptionUuid,
-                ...(media.rendition !== undefined ? { rendition: media.rendition } : {}),
-                ...(media.libraryProvider !== undefined ? { libraryProvider: media.libraryProvider, libraryExternalId: media.libraryExternalId } : {}),
-                ...(media.fileName !== undefined ? { fileName: media.fileName } : {}),
-                startedAt: captioning.startedAt ?? new Date(),
-            });
+        const sent = await this.ledger.transcriptionRequested(captioning.uuid, media, async (moved) => await this.dispatcher.record(order, moved.uuid, moved.priority));
 
-            if (moved) await this.dispatcher.record(order, captioning.uuid, captioning.priority);
+        if (sent) return { id: process.id, result: "succeeded", reason: `transcription ${transcriptionUuid} asked` };
 
-            return moved !== null;
-        });
+        await this.ledger.dispatchAbandoned(captioning.uuid, { transcriptionUuid });
 
-        return sent ? { id: process.id, result: "succeeded", reason: `transcription ${transcriptionUuid} asked` } : { id: process.id, result: "skipped", reason: "the captioning was canceled meanwhile" };
+        return { id: process.id, result: "skipped", reason: "the captioning ended while the transcription was asked" };
     }
 
     private async handle(process: ProcessQueue, uuid: string, error: unknown): Promise<ProcessOutcome> {
-        const verdict = ServiceOutcomes.judge(process, error);
+        const verdict = await this.outcomes.judge(process, error);
 
         if (verdict.action !== "fail") return verdict.outcome;
 
-        await this.ledger.fail(uuid, { reason_code: verdict.code, message: verdict.message, retryable: false });
+        await this.ledger.fail(uuid, verdict.failure);
 
-        return { id: process.id, result: "skipped", reason: `the captioning failed: ${verdict.code}` };
+        return { id: process.id, result: "skipped", reason: `the captioning failed: ${verdict.failure.reason_code}` };
     }
 }

@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
 import http from "node:http";
 import type { FakeAttachment, FakeCall, FakeFile, FakeSegment } from "./types/fake-services.types";
 
@@ -23,6 +24,21 @@ export class FakeServices {
 
     /** How many of the next calls to the file manager answer 503. */
     public busy = 0;
+
+    /** The status every next call of a service (`fm`), or of one method of it (`fm PUT`), answers instead, such as 401, while it is set. */
+    public failing: Partial<Record<string, number>> = {};
+
+    /** What the next reads of a transcription answer while it is not done, instead of completing it. */
+    public transcriptionStatus: string | null = null;
+
+    /** A fingerprint the results give instead of theirs, to break them. */
+    public wrongSha256 = false;
+
+    /** Runs before a call is answered, so that a test can act while the call is on its way. */
+    public beforeAnswer: ((call: FakeCall) => Promise<void>) | null = null;
+
+    /** The read grants issued, by uuid, and whether each was revoked. */
+    public readonly grants = new Map<string, { revoked: boolean }>();
 
     private readonly transcriptions = new Map<string, Record<string, unknown>>();
 
@@ -55,8 +71,10 @@ export class FakeServices {
                 const [, service = "", ...rest] = (request.url ?? "").split("/");
                 const path = `/${rest.join("/")}`;
 
-                this.calls.push({ service: service as FakeCall["service"], method: request.method ?? "", path, headers: request.headers, body });
-                this.answer(service, request.method ?? "", path, request.headers, body, response);
+                const call: FakeCall = { service: service as FakeCall["service"], method: request.method ?? "", path, headers: request.headers, body };
+
+                this.calls.push(call);
+                void (this.beforeAnswer ? this.beforeAnswer(call) : Promise.resolve()).then(() => this.answer(service, request.method ?? "", path, request.headers, body, response));
             });
         });
 
@@ -81,6 +99,11 @@ export class FakeServices {
         this.transcriptions.clear();
         this.translations.clear();
         this.busy = 0;
+        this.failing = {};
+        this.transcriptionStatus = null;
+        this.wrongSha256 = false;
+        this.grants.clear();
+        this.beforeAnswer = null;
         this.transcript = { language: "es", segments: [] };
     }
 
@@ -93,6 +116,21 @@ export class FakeServices {
         };
 
         if (headers.authorization !== "Bearer svk_captioning.test-key-of-the-captioning-service") return send(401, { code: "unauthorized" });
+
+        const failing = this.failing[`${service} ${method}`] ?? this.failing[service];
+
+        if (failing) return send(failing, { code: `http_${failing}`, detail: "Failing on purpose." });
+
+        if (service === "fm" && method === "DELETE") {
+            const revoked = /^\/v1\/grants\/([0-9a-f-]{36})$/.exec(path);
+            const grant = revoked ? this.grants.get(revoked[1]!) : undefined;
+
+            if (!grant) return send(404, { code: "not_found" });
+
+            grant.revoked = true;
+
+            return send(204, null);
+        }
 
         if (service === "fm") {
             if (this.busy > 0) {
@@ -113,7 +151,11 @@ export class FakeServices {
 
                 if (!read) return send(422, { code: "no_audio", detail: "No rendition of the file has audio." });
 
-                return send(201, { rendition: read, url: `https://files.example.org/v1/content/${known.uuid}-${read}` });
+                const uuid = randomUUID();
+
+                this.grants.set(uuid, { revoked: false });
+
+                return send(201, { uuid, rendition: read, url: `https://files.example.org/v1/content/${known.uuid}-${read}` });
             }
 
             if (method === "GET" && file[2] === "/attachments") {
@@ -168,9 +210,9 @@ export class FakeServices {
 
             if (!match || !this.transcriptions.has(match[1]!)) return send(404, { code: "not_found" });
             if (method === "DELETE") return send(202, { uuid: match[1], status: "canceled" });
-            if (match[2]) return send(200, { transcript: this.transcript });
+            if (match[2]) return send(200, { transcript: { ...this.transcript, sha256: this.wrongSha256 ? "0".repeat(64) : SegmentFingerprint.of(this.transcript.segments) } });
 
-            return send(200, { uuid: match[1], status: "completed", language: this.transcript.language, failure: null });
+            return send(200, { uuid: match[1], status: this.transcriptionStatus ?? "completed", language: this.transcript.language, failure: null, created_at: new Date(Date.now() - 1000).toISOString() });
         }
 
         if (service === "tl") {
@@ -193,10 +235,10 @@ export class FakeServices {
             if (match[3]) {
                 const items = ((asked.content as { items: FakeSegment[] }).items).map((segment) => ({ start_ms: segment.start_ms, end_ms: segment.end_ms, text: `${match[3]}: ${segment.text}` }));
 
-                return send(200, { target: { language: match[3], routes: [{ source: asked.source_language, model: "opus-mt-test" }], content: { type: "segments", items } } });
+                return send(200, { target: { language: match[3], routes: [{ source: asked.source_language, model: "opus-mt-test" }], sha256: this.wrongSha256 ? "0".repeat(64) : SegmentFingerprint.of(items), content: { type: "segments", items } } });
             }
 
-            return send(200, { uuid: match[1], status: "completed", failure: null, targets: targets.map((language) => ({ language, status: language === "it" ? "failed" : "done", routes: [], failure: language === "it" ? { reason_code: "pair_unsupported", message: "No route" } : null })) });
+            return send(200, { uuid: match[1], status: "completed", failure: null, created_at: new Date(Date.now() - 1000).toISOString(), targets: targets.map((language) => ({ language, status: language === "it" ? "failed" : "done", routes: [], failure: language === "it" ? { reason_code: "pair_unsupported", message: "No route" } : null })) });
         }
 
         return send(404, { code: "not_found" });

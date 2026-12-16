@@ -116,7 +116,7 @@ describe("captionings, with orders and events on the bus", () => {
 
         expect(view).toMatchObject({ status: "completed", language: "es", source_language: null, file: { uuid: FILE, library: { provider: "local", external_id: "media" } }, transcription: { uuid: transcribe!.payload.request.uuid }, translation: { uuid: translationUuid } });
         expect(view.tracks.map((track: Json) => [track.language, track.kind, track.status, track.key])).toEqual([["es", "original", "stored", "es-auto"], ["en", "translated", "stored", "en-auto"], ["fr", "translated", "stored", "fr-auto"]]);
-        expect(view.history.map((step: Json) => step.status)).toEqual(["waiting", "transcription_requested", "transcribed", "translation_requested", "completed"]);
+        expect(view.history.map((step: Json) => step.status)).toEqual(["waiting", "transcription_requested", "transcribed", "translation_requested", "publishing", "completed"]);
         expect(services.attachments.get(FakeServices.attachmentKey(FILE, "fr-auto"))).toMatchObject({ label: "Français (auto)" });
         expect((await outboxEvents(app)).map((event) => event.name).filter((name) => name.startsWith("caption"))).toEqual(["captioning_started", "caption_published", "caption_published", "caption_published", "captioning_completed"]);
         expect(await app.get(PrismaService).track.count({ where: { content: { not: null } } })).toBe(0);
@@ -167,8 +167,10 @@ describe("captionings, with orders and events on the bus", () => {
         const captioning = await app.get(PrismaService).captioning.findFirstOrThrow({ include: { tracks: { orderBy: { language: "asc" } } } });
         const completed = (await outboxEvents(app)).find((event) => event.name === "captioning_completed")!.payload as Json;
 
-        expect(captioning.status).toBe("COMPLETED");
+        expect(captioning.status).toBe("COMPLETED_WITH_FAILURES");
+        expect(completed).toMatchObject({ status: "completed_with_failures" });
         expect(captioning.tracks.map((track) => [track.language, track.status])).toEqual([["en", "STORED"], ["es", "STORED"], ["fr", "FAILED"]]);
+        expect(captioning.tracks.find((track) => track.language === "fr")!.failure).toMatchObject({ stage: "translation", reason_code: "translation_pair_unsupported", cause: "track", retryable: false });
         expect(completed.tracks).toEqual(expect.arrayContaining([{ language: "fr", kind: "translated", status: "failed", reason_code: "translation_pair_unsupported" }]));
     });
 

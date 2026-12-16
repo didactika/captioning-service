@@ -1,25 +1,25 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningStatus, Prisma, ProcessType, TrackStatus, type Captioning } from "@prisma/client";
+import { CaptioningStatus, ProcessType } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
-import { activeClient, runTransaction } from "../../database/transaction-context";
+import { GrantVault } from "../events/security/grant-vault";
 import { ProcessQueueService } from "../queue/process-queue.service";
-import { CaptioningLedger, TRANSCRIPTION_STATUSES, TRANSLATION_STATUSES, WORKING_STATUSES } from "./captioning-ledger";
+import { CaptioningLedger, QUEUE_PRIORITY, TRANSCRIPTION_STATUSES } from "./captioning-ledger";
+import Failures from "./failures";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
-import { QUEUE_PRIORITY } from "./captionings.service";
-import { TrackLedger } from "./track-ledger";
+import type { EndedTarget } from "../../types/captionings/captioning-ledger.types";
 import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbound.types";
 import type { CaptionContent } from "../../types/captionings/manual-caption.types";
 
 /**
  * Takes what the file manager, transcription and translation tell about the
- * requests of a captioning, whether it arrives as events on the bus or is read from their API
- * by a poll. It never calls the network: it keeps the parts of each result,
- * moves tracks and captionings, and queues the jobs that do the rest. Every
- * message is matched by the `request.uuid` the captioning sent (by
- * `request.reference` for the answers of the file manager); a message of a
- * request the captioning no longer waits for is ignored, so they may arrive in
- * any order and more than once.
+ * requests of a captioning, whether it arrives as events on the bus or is
+ * read from their API by a poll, and hands it to the {@link CaptioningLedger},
+ * which writes every change. It never calls the network. Every message is
+ * matched by the `request.uuid` the captioning sent (by `request.reference`
+ * for the answers of the file manager); a message of a request the captioning
+ * no longer waits for is ignored, so they may arrive in any order and more
+ * than once.
  */
 @Injectable()
 export class InboundService {
@@ -32,34 +32,32 @@ export class InboundService {
         private readonly prisma: PrismaService,
         private readonly ledger: CaptioningLedger,
         private readonly queue: ProcessQueueService,
-        private readonly tracks: TrackLedger,
         private readonly manualCaptions: ManualCaptionAnswers,
+        private readonly vault: GrantVault,
     ) {
         this.grantRenewals = config.getOrThrow<number>("MEDIA_GRANT_RENEWALS");
         this.namespace = config.getOrThrow<string>("EVENT_NAMESPACE");
     }
 
     /**
-     * The file manager gave the read grant a captioning asked for. A captioning
-     * still waiting queues its start again with it, and sends the transcription
-     * with the address; one whose transcription asked for its medium
-     * (`media_requested`) queues the provision, which gives the address to
-     * the transcription service.
+     * The file manager gave the read grant a captioning asked for. Its uuid is
+     * kept to revoke it later; its address goes to the job that uses it,
+     * sealed for this service when it can be: the start of a captioning still
+     * waiting, or the provision of the medium the transcription asked for.
      *
      * @param captioningUuid - The captioning, from `request.reference`.
-     * @param grant - The address of the grant and the rendition it reads.
+     * @param grant - The grant: its uuid, its address and the rendition it reads.
+     * @param grant.uuid - The grant.
+     * @param grant.url - Its address.
+     * @param grant.rendition - The rendition it reads.
      * @returns Whether a captioning was waiting for it.
      */
-    public async grantIssued(captioningUuid: string, grant: { url: string; rendition: string }): Promise<boolean> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, status: { in: [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES] } } });
+    public async grantIssued(captioningUuid: string, grant: { uuid?: string; url: string; rendition: string }): Promise<boolean> {
+        return await this.ledger.grantIssued(captioningUuid, grant.uuid ?? null, async (captioning) => {
+            const next = captioning.status === CaptioningStatus.WAITING ? ProcessType.CAPTIONING_START : ProcessType.MEDIA_PROVISION;
 
-        if (!captioning) return false;
-
-        const next = captioning.status === CaptioningStatus.WAITING ? ProcessType.CAPTIONING_START : ProcessType.MEDIA_PROVISION;
-
-        await this.queue.enqueue(next, { captioningUuid, grant }, { priority: QUEUE_PRIORITY[captioning.priority] });
-
-        return true;
+            await this.queue.enqueue(next, { captioningUuid, grant: this.vault.keep(grant) }, { priority: QUEUE_PRIORITY[captioning.priority] });
+        });
     }
 
     /**
@@ -71,13 +69,9 @@ export class InboundService {
      * @returns Whether a captioning was waiting for it.
      */
     public async mediaRequested(requestUuid: string): Promise<boolean> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { transcriptionUuid: requestUuid, status: { in: [...TRANSCRIPTION_STATUSES] } } });
-
-        if (!captioning) return false;
-
-        await this.queue.enqueue(ProcessType.MEDIA_PROVISION, { captioningUuid: captioning.uuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
-
-        return true;
+        return await this.ledger.mediaRequested(requestUuid, async (captioning) => {
+            await this.queue.enqueue(ProcessType.MEDIA_PROVISION, { captioningUuid: captioning.uuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
+        });
     }
 
     /**
@@ -86,9 +80,7 @@ export class InboundService {
      * @param requestUuid - The `request.uuid` of the transcription.
      */
     public async transcriptionStarted(requestUuid: string): Promise<void> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { transcriptionUuid: requestUuid, status: CaptioningStatus.TRANSCRIPTION_REQUESTED } });
-
-        if (captioning) await this.ledger.move(captioning.uuid, [CaptioningStatus.TRANSCRIPTION_REQUESTED], CaptioningStatus.TRANSCRIBING);
+        await this.ledger.transcriptionStarted(requestUuid);
     }
 
     /**
@@ -97,15 +89,14 @@ export class InboundService {
      * @param requestUuid - The `request.uuid` of the translation.
      */
     public async translationStarted(requestUuid: string): Promise<void> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { translationUuid: requestUuid, status: CaptioningStatus.TRANSLATION_REQUESTED } });
-
-        if (captioning) await this.ledger.move(captioning.uuid, [CaptioningStatus.TRANSLATION_REQUESTED], CaptioningStatus.TRANSLATING);
+        await this.ledger.translationStarted(requestUuid);
     }
 
     /**
      * The file manager refused the read grant. A file whose content has not
      * arrived yet is asked for again a minute later, up to
-     * `MEDIA_GRANT_RENEWALS` times; anything else fails the captioning.
+     * `MEDIA_GRANT_RENEWALS` times; anything else fails the captioning with
+     * `file_manager_<code>`.
      *
      * @param captioningUuid - The captioning, from `request.reference`.
      * @param failure - Why.
@@ -116,17 +107,16 @@ export class InboundService {
         if (!captioning) return;
 
         if (failure.retryable && captioning.grantRenewals < this.grantRenewals) {
-            await runTransaction(async () => {
-                await activeClient().captioning.update({ where: { uuid: captioningUuid }, data: { grantRenewals: { increment: 1 } } });
-                await this.queue.enqueue(captioning.status === CaptioningStatus.WAITING ? ProcessType.CAPTIONING_START : ProcessType.MEDIA_PROVISION, { captioningUuid }, { priority: QUEUE_PRIORITY[captioning.priority], availableAt: new Date(Date.now() + 60_000) });
+            await this.ledger.grantRenewed(captioningUuid, async (current) => {
+                const next = current.status === CaptioningStatus.WAITING ? ProcessType.CAPTIONING_START : ProcessType.MEDIA_PROVISION;
+
+                await this.queue.enqueue(next, { captioningUuid }, { priority: QUEUE_PRIORITY[current.priority], availableAt: new Date(Date.now() + 60_000) });
             });
 
             return;
         }
 
-        const code = failure.reason_code === "no_audio" ? "no_audio" : `file_manager_${failure.reason_code}`.slice(0, 60);
-
-        await this.ledger.fail(captioningUuid, { reason_code: code, message: failure.message, retryable: failure.retryable });
+        await this.ledger.fail(captioningUuid, Failures.remote("file_manager", failure));
     }
 
     /**
@@ -150,7 +140,7 @@ export class InboundService {
 
         await this.manualCaptions.keep(captioningUuid, caption ? ManualCaptionAnswers.from(caption) : { found: false, reason: reason ?? "none" });
 
-        return true;
+        return await this.ledger.manualCaptionAnswered(captioningUuid);
     }
 
     /**
@@ -166,16 +156,14 @@ export class InboundService {
     public async captionStored(requester: string | undefined, reference: string | null | undefined, key: string, kept: boolean): Promise<boolean> {
         const track = this.trackOf(requester, reference);
 
-        if (!track) return false;
-
-        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: track.captioningUuid, status: { in: [...WORKING_STATUSES] } } });
-
-        return captioning ? await this.tracks.published(captioning, track.language, key, kept) : false;
+        return track ? await this.ledger.trackPublished(track.captioningUuid, track.language, key, kept) : false;
     }
 
     /**
      * The file manager refused to store a caption for another reason than a
-     * caption of a person being there: the captioning fails.
+     * caption of a person being there. A file that no longer exists fails the
+     * captioning, an attachment refused as invalid fails its track, and
+     * anything else is sent again later, as the API of the file manager is.
      *
      * @param requester - The namespace that asked.
      * @param reference - The `request.reference` of the order.
@@ -184,9 +172,7 @@ export class InboundService {
     public async captionRefused(requester: string, reference: string | null | undefined, failure: ReceivedFailure): Promise<void> {
         const track = this.trackOf(requester, reference);
 
-        if (!track) return;
-
-        await this.ledger.fail(track.captioningUuid, { reason_code: `file_manager_${failure.reason_code}`.slice(0, 60), message: failure.message, retryable: failure.retryable });
+        if (track) await this.ledger.trackStoreRefused(track.captioningUuid, track.language, failure);
     }
 
     private trackOf(requester: string | undefined, reference: string | null | undefined): { captioningUuid: string; language: string } | null {
@@ -205,13 +191,7 @@ export class InboundService {
      * @returns Whether a captioning was waiting for it.
      */
     public async transcriptionPart(requestUuid: string, part: ReceivedPart): Promise<boolean> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { transcriptionUuid: requestUuid, status: { in: [...TRANSCRIPTION_STATUSES] } } });
-
-        if (!captioning) return false;
-
-        await this.keepPart(captioning, "transcription", part, ProcessType.TRANSCRIPT_READY, { captioningUuid: captioning.uuid });
-
-        return true;
+        return await this.ledger.transcriptionPart(requestUuid, part);
     }
 
     /**
@@ -221,33 +201,33 @@ export class InboundService {
      * @param language - The language.
      */
     public async languageDetected(requestUuid: string, language: string): Promise<void> {
-        await this.prisma.captioning.updateMany({ where: { transcriptionUuid: requestUuid, language: null }, data: { language } });
+        await this.ledger.languageDetected(requestUuid, language);
     }
 
     /**
      * A transcription failed. An address that no longer gives access is asked
      * for again with a new read grant, up to `MEDIA_GRANT_RENEWALS` times;
-     * anything else fails the captioning.
+     * anything else fails the captioning with `transcription_<code>`.
      *
      * @param requestUuid - The `request.uuid` of the transcription.
      * @param failure - Why.
      */
     public async transcriptionFailed(requestUuid: string, failure: ReceivedFailure): Promise<void> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { transcriptionUuid: requestUuid, status: { in: [...TRANSCRIPTION_STATUSES] } } });
+        if (failure.reason_code === "media_access_denied" && await this.ledger.transcriptionRenewed(requestUuid, this.grantRenewals)) return;
 
-        if (!captioning) return;
+        await this.ledger.transcriptionFailed(requestUuid, Failures.remote("transcription", failure));
+    }
 
-        if (failure.reason_code === "media_access_denied" && captioning.grantRenewals < this.grantRenewals) {
-            await runTransaction(async () => {
-                const renewed = await this.ledger.move(captioning.uuid, TRANSCRIPTION_STATUSES, CaptioningStatus.WAITING, { transcriptionUuid: null, grantRenewals: { increment: 1 } }, "media_access_denied");
-
-                if (renewed) await this.queue.enqueue(ProcessType.CAPTIONING_START, { captioningUuid: captioning.uuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
-            });
-
-            return;
-        }
-
-        await this.ledger.fail(captioning.uuid, { reason_code: `transcription_${failure.reason_code}`.slice(0, 60), message: failure.message, retryable: failure.retryable });
+    /**
+     * The transcription service canceled a transcription. When the captioning
+     * asked for it, the captioning has ended and nothing happens; otherwise it
+     * fails with `transcription_canceled`.
+     *
+     * @param requestUuid - The `request.uuid` of the transcription.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async transcriptionCanceled(requestUuid: string): Promise<boolean> {
+        return await this.ledger.transcriptionFailed(requestUuid, Failures.of("transcription", "canceled", "The transcription service canceled the transcription."));
     }
 
     /**
@@ -259,17 +239,7 @@ export class InboundService {
      * @returns Whether a track was waiting for it.
      */
     public async translationPart(requestUuid: string, language: string, part: ReceivedPart): Promise<boolean> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { translationUuid: requestUuid, status: { in: [...TRANSLATION_STATUSES] } } });
-
-        if (!captioning) return false;
-
-        const track = await this.prisma.track.findUnique({ where: { captioningUuid_language: { captioningUuid: captioning.uuid, language } } });
-
-        if (!track || track.status !== TrackStatus.PENDING) return false;
-
-        await this.keepPart(captioning, `translation:${language}`, part, ProcessType.TRANSLATION_READY, { captioningUuid: captioning.uuid, language });
-
-        return true;
+        return await this.ledger.translationPart(requestUuid, language, part);
     }
 
     /**
@@ -282,69 +252,28 @@ export class InboundService {
      * @param failure - Why.
      */
     public async translationFailed(requestUuid: string, language: string | null, failure: ReceivedFailure): Promise<void> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { translationUuid: requestUuid, status: { in: [...TRANSLATION_STATUSES] } } });
-
-        if (!captioning) return;
-
-        await runTransaction(async () => {
-            await activeClient().track.updateMany({
-                where: { captioningUuid: captioning.uuid, kind: "translated", status: TrackStatus.PENDING, ...(language ? { language } : {}) },
-                data: { status: TrackStatus.FAILED, failure: { ...failure, reason_code: `translation_${failure.reason_code}`.slice(0, 60) } as unknown as Prisma.InputJsonValue },
-            });
-
-            if (!language) await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
-
-            await this.ledger.closeIfDone(captioning.uuid);
-        });
+        await this.ledger.translationFailed(requestUuid, language, Failures.remote("translation", failure));
     }
 
     /**
-     * Every target language of a translation has ended: the ones that failed
-     * fail their tracks; the ones done wait for their results, which may still
-     * be on their way.
+     * Every target language of a translation has ended.
      *
      * @param requestUuid - The `request.uuid` of the translation.
      * @param targets - How each target language ended.
      */
-    public async translationEnded(requestUuid: string, targets: readonly { language: string; status: "done" | "failed"; reason_code?: string }[]): Promise<void> {
-        const captioning = await this.prisma.captioning.findFirst({ where: { translationUuid: requestUuid, status: { in: [...TRANSLATION_STATUSES] } } });
-
-        if (!captioning) return;
-
-        await runTransaction(async () => {
-            await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
-
-            for (const target of targets.filter((one) => one.status === "failed")) {
-                await activeClient().track.updateMany({
-                    where: { captioningUuid: captioning.uuid, language: target.language, status: TrackStatus.PENDING },
-                    data: { status: TrackStatus.FAILED, failure: { reason_code: `translation_${target.reason_code ?? "failed"}`.slice(0, 60), message: "The translation into this language failed.", retryable: true } as Prisma.InputJsonValue },
-                });
-            }
-
-            await this.ledger.closeIfDone(captioning.uuid);
-        });
+    public async translationEnded(requestUuid: string, targets: readonly EndedTarget[]): Promise<void> {
+        await this.ledger.translationEnded(requestUuid, targets);
     }
 
-    private async keepPart(captioning: Captioning, origin: string, part: ReceivedPart, next: ProcessType, details: { captioningUuid: string; language?: string }): Promise<void> {
-        await runTransaction(async () => {
-            await activeClient().resultPart.createMany({
-                data: [{
-                    captioningUuid: captioning.uuid,
-                    origin,
-                    index: part.index,
-                    count: part.count,
-                    payload: { language: part.language, sha256: part.sha256, model: part.model, segments: part.segments } as unknown as Prisma.InputJsonValue,
-                }],
-                skipDuplicates: true,
-            });
-
-            const received = await activeClient().resultPart.count({ where: { captioningUuid: captioning.uuid, origin } });
-
-            if (received >= part.count) {
-                if (origin === "transcription") await this.ledger.move(captioning.uuid, TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED, { transcribedAt: new Date() });
-
-                await this.queue.enqueue(next as typeof ProcessType.TRANSCRIPT_READY, details as { captioningUuid: string }, { priority: QUEUE_PRIORITY[captioning.priority] });
-            }
-        });
+    /**
+     * The translation service canceled a translation. When the captioning
+     * asked for it, the captioning has ended and nothing happens; otherwise its
+     * open translations fail with `translation_canceled`.
+     *
+     * @param requestUuid - The `request.uuid` of the translation.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async translationCanceled(requestUuid: string): Promise<boolean> {
+        return await this.ledger.translationCanceled(requestUuid);
     }
 }

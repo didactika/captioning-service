@@ -83,7 +83,8 @@ export abstract class HttpJsonClient {
     }
 
     private static kindOf(status: number): ServiceErrorKind {
-        if (status === 429 || status === 503) return "busy";
+        if (status === 408 || status === 425 || status === 429 || status === 503) return "busy";
+        if (status === 401 || status === 403) return "denied";
         if (status === 404 || status === 410) return "missing";
         if (status === 409 || status === 412) return "conflict";
         if (status >= 400 && status < 500) return "rejected";

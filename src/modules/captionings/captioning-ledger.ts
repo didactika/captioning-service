@@ -1,46 +1,61 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningStatus, Prisma, ProcessType, TrackStatus, type Captioning } from "@prisma/client";
+import { CaptioningStatus, Prisma, ProcessType, TrackKind, TrackStatus, type Captioning, type Track } from "@prisma/client";
 import { activeClient, runTransaction } from "../../database/transaction-context";
 import { EventOutbox } from "../events/event-outbox";
 import { ProcessQueueService } from "../queue/process-queue.service";
-import type { CaptioningReferenceBody, FailureBody, ServiceEvent, TrackOutcomeBody } from "../../types/events/event.types";
+import { ACTIVE_STATUSES, FINAL_STATUSES, FINAL_TRACK_STATUSES, OPEN_TRACK_STATUSES, TRANSCRIPTION_STATUSES, TRANSLATION_STATUSES, WORKING_STATUSES } from "./captioning-statuses";
+import Failures from "./failures";
+import RequestUuids from "./request-uuids";
+import type { EndedTarget, MediaFacts, ReadyText, TranscribedOutcome } from "../../types/captionings/captioning-ledger.types";
+import type { NewCaptioning, Requester } from "../../types/captionings/captionings.types";
+import type { FailureStage } from "../../types/captionings/failure.types";
+import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbound.types";
+import type { WaitingOn } from "../../types/captionings/waiting.types";
+import type { CaptioningReferenceBody, FailureBody, ServiceEvent, TrackFailureBody, TrackOutcomeBody } from "../../types/events/event.types";
+import type { RemoteCleanupDetails } from "../../types/work/remote-cleanup.types";
 
-/** The statuses of a captioning that is still being worked on. */
-/** While the transcription service has the captioning: asked for, then started. */
-export const TRANSCRIPTION_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.TRANSCRIPTION_REQUESTED, CaptioningStatus.TRANSCRIBING];
+export { ACTIVE_STATUSES, FINAL_STATUSES, FINAL_TRACK_STATUSES, OPEN_TRACK_STATUSES, TRANSCRIPTION_STATUSES, TRANSLATION_STATUSES, WORKING_STATUSES } from "./captioning-statuses";
 
-/** While the translation service has the captioning: asked for, then started. */
-export const TRANSLATION_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.TRANSLATION_REQUESTED, CaptioningStatus.TRANSLATING];
+/** How a priority becomes a priority of the queue: lower is claimed first. */
+export const QUEUE_PRIORITY: Readonly<Record<string, number>> = { high: 50, normal: 100, low: 150 };
 
-/** Once the transcription was asked for and until the captioning ends: its tracks may be published. */
-export const WORKING_STATUSES: readonly CaptioningStatus[] = [...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED, ...TRANSLATION_STATUSES];
-
-/** Every status of a captioning that has not ended. */
-export const ACTIVE_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.WAITING, ...WORKING_STATUSES];
-
-/** The statuses a track ends in. */
-export const FINAL_TRACK_STATUSES: readonly TrackStatus[] = [TrackStatus.STORED, TrackStatus.KEPT, TrackStatus.FAILED, TrackStatus.CANCELED];
+/** The longest a store refused by the file manager for a reason that passes is tried. */
+const STORE_MAX_ATTEMPTS = 5;
 
 /**
- * The only place that moves a captioning from one status to another. Every
- * move is conditional on the status the caller saw and runs in the
- * transaction of the caller, so that a status, the events and orders it
- * writes and the jobs it queues are written together or not at all.
+ * The only place that writes the status of a captioning or of a track, what it
+ * waits for and its deadline: one method per thing that happens to a
+ * captioning. Every write is conditional on the status it expects, runs in the
+ * transaction of the caller and locks the row of the captioning first, so that
+ * a status, the events and orders it writes and the jobs it queues are written
+ * together or not at all, and an order is never written for a captioning that
+ * ended meanwhile.
+ *
+ * Every move and every sign of progress from another service writes
+ * `last_progress_at` and a new `deadline_at`, by the clock of the database, as
+ * far away as the timeout of the status (`TIMEOUT_<STATUS>_SECONDS`); a
+ * captioning that ends has none. The sweeper of the worker looks for the ones
+ * past it ({@link CaptioningLedger.deadlinePassed}).
  *
  * A captioning ends with exactly one of `captioning_completed`,
  * `captioning_failed` or `captioning_canceled`. When it fails or is canceled
  * while the other services work on it, they are told by `cancel_transcription`
- * or `cancel_translation`, if orders are sent on the bus; through their API, a
- * late result is simply discarded.
+ * or `cancel_translation` on the bus, or through their API by
+ * `REMOTE_CANCELLATION`, which also revokes its read grants when the API of the
+ * file manager is known.
  */
 @Injectable()
 export class CaptioningLedger {
     private readonly ordersOnBus: boolean;
 
+    private readonly revokesGrants: boolean;
+
     private readonly transcriptionNamespace: string;
 
     private readonly translationNamespace: string;
+
+    private readonly timeouts: Readonly<Partial<Record<CaptioningStatus, number>>>;
 
     public constructor(
         config: ConfigService,
@@ -48,8 +63,18 @@ export class CaptioningLedger {
         private readonly queue: ProcessQueueService,
     ) {
         this.ordersOnBus = config.getOrThrow<string>("SERVICES_TRANSPORT") !== "api";
+        this.revokesGrants = Boolean(config.get<string>("FILE_MANAGER_URL"));
         this.transcriptionNamespace = config.getOrThrow<string>("TRANSCRIPTION_EVENT_NAMESPACE");
         this.translationNamespace = config.getOrThrow<string>("TRANSLATION_EVENT_NAMESPACE");
+        this.timeouts = {
+            [CaptioningStatus.WAITING]: config.getOrThrow<number>("TIMEOUT_WAITING_SECONDS"),
+            [CaptioningStatus.TRANSCRIPTION_REQUESTED]: config.getOrThrow<number>("TIMEOUT_TRANSCRIPTION_REQUESTED_SECONDS"),
+            [CaptioningStatus.TRANSCRIBING]: config.getOrThrow<number>("TIMEOUT_TRANSCRIBING_SECONDS"),
+            [CaptioningStatus.TRANSCRIBED]: config.getOrThrow<number>("TIMEOUT_TRANSCRIBED_SECONDS"),
+            [CaptioningStatus.TRANSLATION_REQUESTED]: config.getOrThrow<number>("TIMEOUT_TRANSLATION_REQUESTED_SECONDS"),
+            [CaptioningStatus.TRANSLATING]: config.getOrThrow<number>("TIMEOUT_TRANSLATING_SECONDS"),
+            [CaptioningStatus.PUBLISHING]: config.getOrThrow<number>("TIMEOUT_PUBLISHING_SECONDS"),
+        };
     }
 
     /**
@@ -63,49 +88,860 @@ export class CaptioningLedger {
     }
 
     /**
-     * Moves a captioning to a status, only if it is in one of the statuses given.
+     * A step of the history, stamped now.
      *
-     * @param uuid - The captioning.
-     * @param from - The statuses it may be in.
-     * @param to - The status it moves to.
-     * @param data - Other columns to write with the move.
-     * @param reason - Why, kept in the history.
-     * @returns The captioning after the move, or `null` when it was not in any of `from`.
+     * @param status - The status reached.
+     * @param reason - Why, when it matters.
+     * @returns The step.
      */
-    public async move(uuid: string, from: readonly CaptioningStatus[], to: CaptioningStatus, data: Prisma.CaptioningUpdateInput = {}, reason?: string): Promise<Captioning | null> {
+    public static step(status: string, reason?: string): Record<string, string> {
+        return { status, at: new Date().toISOString(), ...(reason ? { reason } : {}) };
+    }
+
+    /**
+     * A new captioning was accepted: it waits, its start is queued and
+     * `captioning_started` is written. When it was refused, it is written
+     * failed at once instead, with `captioning_failed`, and nothing is queued.
+     * Throws the unique violation of the database when the uuid or a
+     * captioning of the file in progress already exists.
+     *
+     * @param requester - Who asked.
+     * @param data - The captioning.
+     * @param refusal - Why it may not start, or `null`.
+     * @returns The captioning.
+     */
+    public async opened(requester: Requester, data: NewCaptioning, refusal: FailureBody | null): Promise<Captioning> {
         return await runTransaction(async () => {
-            const step = { status: to.toLowerCase(), ...(reason ? { reason } : {}) };
-            // Raw SQL so that the step is appended to the history in the same statement that checks the status; Prisma cannot append to a JSON array.
-            const moved = await activeClient().$executeRaw(Prisma.sql`
-                UPDATE "captioning"."captioning"
-                SET "status" = ${to}::"captioning"."CaptioningStatus",
-                    "history" = "history" || jsonb_build_array(${JSON.stringify(step)}::jsonb || jsonb_build_object('at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))),
-                    "updated_at" = now()
-                WHERE "uuid" = ${uuid}::uuid
-                  AND "status" IN (${Prisma.join(from.map((status) => Prisma.sql`${status}::"captioning"."CaptioningStatus"`))})`);
+            const base = {
+                uuid: data.uuid,
+                reference: data.reference ?? null,
+                priority: data.priority,
+                source: requester.source,
+                owner: requester.subject,
+                fileUuid: data.fileUuid,
+                libraryProvider: data.library?.provider ?? null,
+                libraryExternalId: data.library?.external_id ?? null,
+                fileName: data.fileName ?? null,
+                rendition: data.rendition ?? null,
+                sourceLanguage: data.sourceLanguage ?? null,
+                targets: [...data.targets] as Prisma.InputJsonValue,
+            };
 
-            if (moved === 0) return null;
+            if (refusal) {
+                const failed = await activeClient().captioning.create({
+                    data: { ...base, status: CaptioningStatus.FAILED, failure: refusal as unknown as Prisma.InputJsonValue, finishedAt: new Date(), history: [CaptioningLedger.step("failed", refusal.reason_code)] as Prisma.InputJsonValue },
+                });
 
-            return await activeClient().captioning.update({ where: { uuid }, data });
+                await this.outbox.record([{ name: "captioning_failed", body: { captioning: CaptioningLedger.referenceOf(failed), file: { uuid: failed.fileUuid }, failure: refusal } }]);
+
+                return failed;
+            }
+
+            await activeClient().captioning.create({ data: { ...base, status: CaptioningStatus.WAITING, waitingOn: "captioning.job", history: [CaptioningLedger.step("waiting")] as Prisma.InputJsonValue } });
+
+            const captioning = await this.refreshed(data.uuid);
+
+            await this.queue.enqueue(ProcessType.CAPTIONING_START, { captioningUuid: data.uuid }, { priority: QUEUE_PRIORITY[data.priority] });
+            await this.outbox.record([{ name: "captioning_started", body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: data.fileUuid }, targets: [...data.targets] } }]);
+
+            return captioning;
         });
     }
 
     /**
-     * Fails a captioning that is still being worked on, with every open track.
+     * A cancellation arrived before its captioning: a canceled captioning is
+     * left behind, so that the order, when it arrives, starts nothing. It is
+     * not shown in lists.
+     *
+     * @param uuid - The `request.uuid` of the captioning.
+     * @param requester - Who canceled.
+     * @returns Whether it was left now; `false` when the captioning already existed.
+     */
+    public async canceledBeforeArrival(uuid: string, requester: Requester): Promise<boolean> {
+        const created = await activeClient().captioning.createManyAndReturn({
+            data: [{
+                uuid,
+                source: requester.source,
+                owner: requester.subject,
+                fileUuid: CaptioningLedger.NO_FILE,
+                targets: [],
+                status: CaptioningStatus.CANCELED,
+                finishedAt: new Date(),
+                history: [CaptioningLedger.step("canceled", "canceled before it arrived")] as Prisma.InputJsonValue,
+            }],
+            skipDuplicates: true,
+        });
+
+        return created.length > 0;
+    }
+
+    /** The file of a captioning canceled before it arrived, which is none. */
+    public static readonly NO_FILE = "00000000-0000-0000-0000-000000000000";
+
+    /**
+     * The start of a captioning asks the file manager for a read grant by the
+     * bus, or the transcription service asked for the medium and the grant is
+     * asked to hand it over.
+     *
+     * @param uuid - The captioning.
+     * @param send - Writes the order, in the same transaction.
+     * @returns Whether the captioning was still there to ask for it.
+     */
+    public async grantAsked(uuid: string, send: () => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES]);
+
+            if (!captioning) return false;
+
+            await this.touch(uuid, captioning.status === CaptioningStatus.WAITING ? "file_manager.read_grant" : "transcription.media");
+            await send();
+
+            return true;
+        });
+    }
+
+    /**
+     * The file manager issued a read grant: its uuid is kept, never its
+     * address, to revoke it when the captioning ends, and the job that uses it
+     * is queued.
+     *
+     * @param uuid - The captioning.
+     * @param grantUuid - The grant.
+     * @param enqueue - Queues the job that uses it, in the same transaction.
+     * @returns Whether the captioning was waiting for it.
+     */
+    public async grantIssued(uuid: string, grantUuid: string | null, enqueue: (captioning: Captioning) => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES]);
+
+            if (!captioning) return false;
+
+            if (grantUuid) await this.keepGrant(captioning, grantUuid);
+
+            await this.touch(uuid, captioning.status === CaptioningStatus.WAITING ? "captioning.job" : "transcription.media");
+            await enqueue(captioning);
+
+            return true;
+        });
+    }
+
+    /**
+     * A grant was issued through the API of the file manager: its uuid is kept to revoke it later.
+     *
+     * @param uuid - The captioning.
+     * @param grantUuid - The grant.
+     */
+    public async grantKept(uuid: string, grantUuid: string): Promise<void> {
+        await runTransaction(async () => {
+            const captioning = await this.locked(uuid, ACTIVE_STATUSES);
+
+            if (captioning) await this.keepGrant(captioning, grantUuid);
+        });
+    }
+
+    /**
+     * The file manager refused a read grant for a reason that passes: it is
+     * asked again later, and the renewal is counted.
+     *
+     * @param uuid - The captioning.
+     * @param enqueue - Queues the job that asks again, in the same transaction.
+     * @returns Whether the captioning was waiting for it.
+     */
+    public async grantRenewed(uuid: string, enqueue: (captioning: Captioning) => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES]);
+
+            if (!captioning) return false;
+
+            await activeClient().captioning.update({ where: { uuid }, data: { grantRenewals: { increment: 1 } } });
+            await this.touch(uuid, "captioning.job");
+            await enqueue(captioning);
+
+            return true;
+        });
+    }
+
+    /**
+     * The file manager is asked, by the bus, for the caption a person wrote in the language of the speech.
+     *
+     * @param uuid - The captioning.
+     * @param send - Writes the order, in the same transaction.
+     * @returns Whether the captioning was still there to ask for it.
+     */
+    public async manualCaptionAsked(uuid: string, send: () => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED]);
+
+            if (!captioning) return false;
+
+            await activeClient().captioning.update({ where: { uuid }, data: { manualCaptionAskedAt: new Date() } });
+            await this.touch(uuid, "file_manager.attachment");
+            await send();
+
+            return true;
+        });
+    }
+
+    /**
+     * The file manager answered about the caption a person wrote: the job that waits for it goes on.
+     *
+     * @param uuid - The captioning.
+     * @returns Whether the captioning was waiting for it.
+     */
+    public async manualCaptionAnswered(uuid: string): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED]);
+
+            if (!captioning?.manualCaptionAskedAt) return false;
+
+            await this.touch(uuid, captioning.status === CaptioningStatus.WAITING || captioning.status === CaptioningStatus.TRANSCRIBED ? "captioning.job" : undefined);
+
+            return true;
+        });
+    }
+
+    /**
+     * A job of this service is queued for a captioning that is still in one of the statuses given.
+     *
+     * @param uuid - The captioning.
+     * @param statuses - The statuses it may be in.
+     * @param enqueue - Queues the job, in the same transaction.
+     * @returns Whether the captioning was in one of them.
+     */
+    public async jobQueued(uuid: string, statuses: readonly CaptioningStatus[], enqueue: (captioning: Captioning) => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, statuses);
+
+            if (!captioning) return false;
+
+            await this.touch(uuid, "captioning.job");
+            await enqueue(captioning);
+
+            return true;
+        });
+    }
+
+    /**
+     * The `request.uuid` of the transcription of a captioning about to be sent,
+     * written before it is sent, so that a cancellation while it is on its way
+     * knows what to cancel and a job that runs again sends the same one.
+     *
+     * @param uuid - The captioning, waiting.
+     * @returns The `request.uuid`, or `null` when the captioning no longer waits.
+     */
+    public async transcriptionDispatching(uuid: string): Promise<string | null> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [CaptioningStatus.WAITING]);
+
+            if (!captioning) return null;
+
+            const transcriptionUuid = RequestUuids.of(uuid, "transcription", captioning.grantRenewals);
+
+            if (captioning.transcriptionUuid !== transcriptionUuid) await activeClient().captioning.update({ where: { uuid }, data: { transcriptionUuid } });
+
+            return transcriptionUuid;
+        });
+    }
+
+    /**
+     * The transcription was asked for: the captioning moves to `transcription_requested` and waits for its turn.
+     *
+     * @param uuid - The captioning.
+     * @param media - What is known of the file and its medium.
+     * @param record - Writes the order and queues its poll, in the same transaction.
+     * @returns The captioning, or `null` when it no longer waited.
+     */
+    public async transcriptionRequested(uuid: string, media: MediaFacts, record: (captioning: Captioning) => Promise<void>): Promise<Captioning | null> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [CaptioningStatus.WAITING]);
+
+            if (!captioning) return null;
+
+            const transcriptionUuid = RequestUuids.of(uuid, "transcription", captioning.grantRenewals);
+            const moved = await this.transition(uuid, [CaptioningStatus.WAITING], CaptioningStatus.TRANSCRIPTION_REQUESTED, "transcription.queue", undefined, {
+                transcriptionUuid,
+                ...CaptioningLedger.facts(media),
+                startedAt: captioning.startedAt ?? new Date(),
+            });
+
+            if (moved) await record(moved);
+
+            return moved;
+        });
+    }
+
+    /**
+     * Work was sent through the API of another service for a captioning that ended
+     * while the call was on its way: the other service is told to drop it.
+     *
+     * @param uuid - The captioning.
+     * @param requests - The `request.uuid` sent.
+     */
+    public async dispatchAbandoned(uuid: string, requests: { transcriptionUuid?: string; translationUuid?: string }): Promise<void> {
+        if (this.ordersOnBus) return;
+
+        const details: RemoteCleanupDetails = { captioningUuid: uuid, ...requests };
+
+        await this.queue.enqueue(ProcessType.REMOTE_CANCELLATION, details);
+    }
+
+    /**
+     * The transcription service reached the turn of a captioning ordered
+     * without the address of its medium and asked for it.
+     *
+     * @param transcriptionUuid - The `request.uuid` of the transcription.
+     * @param enqueue - Queues the provision of the medium, in the same transaction.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async mediaRequested(transcriptionUuid: string, enqueue: (captioning: Captioning) => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.lockedBy("transcription_uuid", transcriptionUuid, TRANSCRIPTION_STATUSES);
+
+            if (!captioning) return false;
+
+            await this.touch(captioning.uuid, "transcription.media");
+            await enqueue(captioning);
+
+            return true;
+        });
+    }
+
+    /**
+     * The medium was handed over to the transcription service with `provide_media`.
+     *
+     * @param uuid - The captioning.
+     * @param media - What is known of the file and its medium.
+     * @param send - Writes the order for the `request.uuid` of the transcription, in the same transaction.
+     * @returns Whether the transcription still waited for it.
+     */
+    public async mediaProvided(uuid: string, media: MediaFacts, send: (transcriptionUuid: string) => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, TRANSCRIPTION_STATUSES);
+
+            if (!captioning?.transcriptionUuid) return false;
+
+            const facts = CaptioningLedger.facts(media);
+
+            if (Object.keys(facts).length > 0) await activeClient().captioning.update({ where: { uuid }, data: facts });
+
+            await this.touch(uuid, captioning.status === CaptioningStatus.TRANSCRIPTION_REQUESTED ? "transcription.queue" : "none");
+            await send(captioning.transcriptionUuid);
+
+            return true;
+        });
+    }
+
+    /**
+     * The transcription service started the transcription, as its event or its API tells.
+     *
+     * @param transcriptionUuid - The `request.uuid` of the transcription.
+     * @returns Whether the captioning moved.
+     */
+    public async transcriptionStarted(transcriptionUuid: string): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.lockedBy("transcription_uuid", transcriptionUuid, [CaptioningStatus.TRANSCRIPTION_REQUESTED]);
+
+            return captioning ? await this.transition(captioning.uuid, [CaptioningStatus.TRANSCRIPTION_REQUESTED], CaptioningStatus.TRANSCRIBING, "none") !== null : false;
+        });
+    }
+
+    /**
+     * The main language of the speech was found.
+     *
+     * @param transcriptionUuid - The `request.uuid` of the transcription.
+     * @param language - The language.
+     */
+    public async languageDetected(transcriptionUuid: string, language: string): Promise<void> {
+        await runTransaction(async () => {
+            const captioning = await this.lockedBy("transcription_uuid", transcriptionUuid, TRANSCRIPTION_STATUSES);
+
+            if (!captioning) return;
+
+            if (captioning.language === null) await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { language } });
+
+            await this.touch(captioning.uuid);
+        });
+    }
+
+    /**
+     * A part of the result of the transcription arrived. The row of the
+     * captioning is locked before the part is kept and the parts are counted,
+     * so that parts delivered at once never each see one missing; the last
+     * one moves the captioning to `transcribed` and queues `TRANSCRIPT_READY`.
+     *
+     * @param transcriptionUuid - The `request.uuid` of the transcription.
+     * @param part - The part.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async transcriptionPart(transcriptionUuid: string, part: ReceivedPart): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.lockedBy("transcription_uuid", transcriptionUuid, TRANSCRIPTION_STATUSES);
+
+            if (!captioning) return false;
+
+            await this.keepPart(captioning.uuid, "transcription", part);
+            await this.touch(captioning.uuid);
+            await this.transcriptionPartsCounted(captioning);
+
+            return true;
+        });
+    }
+
+    /**
+     * The parts of a result were counted again, by the sweeper, for a captioning
+     * whose parts are all there and whose status did not move.
+     *
+     * @param uuid - The captioning.
+     * @param origin - `transcription`, or `translation:<language>`.
+     * @returns Whether it moved now.
+     */
+    public async partsReconciled(uuid: string, origin: string): Promise<boolean> {
+        return await runTransaction(async () => {
+            if (origin === "transcription") {
+                const captioning = await this.locked(uuid, TRANSCRIPTION_STATUSES);
+
+                return captioning ? await this.transcriptionPartsCounted(captioning) : false;
+            }
+
+            const captioning = await this.locked(uuid, TRANSLATION_STATUSES);
+            const language = origin.slice("translation:".length);
+
+            return captioning ? await this.translationPartsCounted(captioning, language) : false;
+        });
+    }
+
+    /**
+     * The transcription failed for a reason a new read grant can mend (its
+     * address no longer gives access): the captioning waits again and starts
+     * over with a new grant and a new transcription.
+     *
+     * @param transcriptionUuid - The `request.uuid` of the transcription.
+     * @param renewals - How many renewals are allowed.
+     * @returns Whether it starts over; `false` when it was not waiting for it or has no renewal left.
+     */
+    public async transcriptionRenewed(transcriptionUuid: string, renewals: number): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.lockedBy("transcription_uuid", transcriptionUuid, TRANSCRIPTION_STATUSES);
+
+            if (!captioning || captioning.grantRenewals >= renewals) return false;
+
+            const renewed = await this.transition(captioning.uuid, TRANSCRIPTION_STATUSES, CaptioningStatus.WAITING, "captioning.job", "media_access_denied", { transcriptionUuid: null, grantRenewals: { increment: 1 } });
+
+            if (renewed) await this.queue.enqueue(ProcessType.CAPTIONING_START, { captioningUuid: captioning.uuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
+
+            return renewed !== null;
+        });
+    }
+
+    /**
+     * The transcription failed, or was canceled without this service asking: the captioning fails.
+     *
+     * @param transcriptionUuid - The `request.uuid` of the transcription.
+     * @param failure - Why.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async transcriptionFailed(transcriptionUuid: string, failure: FailureBody): Promise<boolean> {
+        const captioning = await activeClient().captioning.findFirst({ where: { transcriptionUuid, status: { in: [...TRANSCRIPTION_STATUSES] } }, select: { uuid: true } });
+
+        return captioning ? await this.fail(captioning.uuid, failure) : false;
+    }
+
+    /**
+     * The text of the speech is known: the original track is written, and the
+     * captioning moves to `translation_requested` with the order of the
+     * translation, or to `publishing` when there is nothing to translate. A
+     * caption written by a person ends the original track `kept` at once.
+     *
+     * @param uuid - The captioning.
+     * @param outcome - The text and what to do with it.
+     * @param record - Writes the order of the translation and queues its poll, in the same transaction; called only when there are targets.
+     * @returns The captioning, or `null` when it was no longer in the status it was read in.
+     */
+    public async transcribed(uuid: string, outcome: TranscribedOutcome, record: (captioning: Captioning) => Promise<void>): Promise<Captioning | null> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [outcome.from]);
+
+            if (!captioning) return null;
+
+            const translating = outcome.targets.length > 0;
+            const moved = await this.transition(uuid, [outcome.from], translating ? CaptioningStatus.TRANSLATION_REQUESTED : CaptioningStatus.PUBLISHING, translating ? "translation.queue" : "captioning.job", outcome.reason, {
+                language: outcome.language,
+                ...(translating ? { translationUuid: RequestUuids.of(uuid, "translation", 0) } : {}),
+                ...(outcome.from === CaptioningStatus.WAITING ? { startedAt: captioning.startedAt ?? new Date() } : {}),
+            });
+
+            if (!moved) return null;
+
+            await activeClient().track.createMany({
+                data: [
+                    outcome.original
+                        ? { captioningUuid: uuid, language: outcome.language, kind: TrackKind.original, status: TrackStatus.READY, content: outcome.original.content, sha256: outcome.original.sha256, model: outcome.original.model }
+                        : { captioningUuid: uuid, language: outcome.language, kind: TrackKind.original, status: TrackStatus.READY },
+                    ...outcome.targets.map((target) => ({ captioningUuid: uuid, language: target, kind: TrackKind.translated, status: TrackStatus.PENDING })),
+                ],
+                skipDuplicates: true,
+            });
+            await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid, origin: "transcription" } });
+
+            if (translating) await record(moved);
+
+            if (outcome.captionKey) await this.trackPublished(uuid, outcome.language, outcome.captionKey, true);
+            else await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid: uuid, language: outcome.language }, { priority: QUEUE_PRIORITY[captioning.priority] });
+
+            await this.settle(uuid);
+
+            return moved;
+        });
+    }
+
+    /**
+     * The `request.uuid` of the translation of a captioning about to be sent,
+     * written before it is sent, like {@link CaptioningLedger.transcriptionDispatching}.
+     *
+     * @param uuid - The captioning.
+     * @param from - The status it was read in.
+     * @returns The `request.uuid`, or `null` when it is no longer in that status.
+     */
+    public async translationDispatching(uuid: string, from: CaptioningStatus): Promise<string | null> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [from]);
+
+            if (!captioning) return null;
+
+            const translationUuid = RequestUuids.of(uuid, "translation", 0);
+
+            if (captioning.translationUuid !== translationUuid) await activeClient().captioning.update({ where: { uuid }, data: { translationUuid } });
+
+            return translationUuid;
+        });
+    }
+
+    /**
+     * The translation service started the translation, as its event or its API tells.
+     *
+     * @param translationUuid - The `request.uuid` of the translation.
+     * @returns Whether the captioning moved.
+     */
+    public async translationStarted(translationUuid: string): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.lockedBy("translation_uuid", translationUuid, [CaptioningStatus.TRANSLATION_REQUESTED]);
+
+            return captioning ? await this.transition(captioning.uuid, [CaptioningStatus.TRANSLATION_REQUESTED], CaptioningStatus.TRANSLATING, "none") !== null : false;
+        });
+    }
+
+    /**
+     * A part of the result of one target language arrived; the last one queues `TRANSLATION_READY`.
+     * The row of the captioning is locked first, as for the transcription.
+     *
+     * @param translationUuid - The `request.uuid` of the translation.
+     * @param language - The target language.
+     * @param part - The part.
+     * @returns Whether a track was waiting for it.
+     */
+    public async translationPart(translationUuid: string, language: string, part: ReceivedPart): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+
+            if (!captioning) return false;
+
+            const track = await activeClient().track.findUnique({ where: { captioningUuid_language: { captioningUuid: captioning.uuid, language } } });
+
+            if (!track || track.status !== TrackStatus.PENDING) return false;
+
+            await this.keepPart(captioning.uuid, `translation:${language}`, part);
+            await this.touch(captioning.uuid);
+            await this.translationPartsCounted(captioning, language);
+
+            return true;
+        });
+    }
+
+    /**
+     * One target language failed, or, without a language, the whole
+     * translation: its open translated tracks fail by themselves.
+     *
+     * @param translationUuid - The `request.uuid` of the translation.
+     * @param language - The target language, or `null` for the whole translation.
+     * @param failure - Why.
+     */
+    public async translationFailed(translationUuid: string, language: string | null, failure: FailureBody): Promise<void> {
+        await runTransaction(async () => {
+            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+
+            if (!captioning) return;
+
+            await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], ...(language ? { language } : {}) }, Failures.ofTrack(failure, "track"));
+
+            if (!language) await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
+
+            await this.touch(captioning.uuid);
+            await this.settle(captioning.uuid);
+        });
+    }
+
+    /**
+     * Every target language of a translation ended: the ones that failed fail
+     * their tracks, the ones done wait for their results, still on their way,
+     * and a target the translation service did not name at all fails with
+     * `translation_not_reported`, so that it never waits for ever.
+     *
+     * @param translationUuid - The `request.uuid` of the translation.
+     * @param targets - How each target language ended.
+     */
+    public async translationEnded(translationUuid: string, targets: readonly EndedTarget[]): Promise<void> {
+        await runTransaction(async () => {
+            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+
+            if (!captioning) return;
+
+            await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
+
+            for (const target of targets.filter((one) => one.status === "failed")) {
+                await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], language: target.language }, Failures.ofTrack(Failures.of("translation", target.reason_code ?? "failed", "The translation into this language failed."), "track"));
+            }
+
+            const named = targets.map((target) => target.language);
+
+            await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], notIn: named }, Failures.ofTrack(Failures.of("translation", "not_reported", "The translation ended without telling how this language went."), "track"));
+            await this.touch(captioning.uuid);
+            await this.settle(captioning.uuid);
+        });
+    }
+
+    /**
+     * The translation service canceled the translation without this service
+     * asking: its open translated tracks fail with `translation_canceled`. A
+     * cancellation this service asked for finds the captioning ended, and is ignored.
+     *
+     * @param translationUuid - The `request.uuid` of the translation.
+     * @returns Whether a captioning was waiting for it.
+     */
+    public async translationCanceled(translationUuid: string): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+
+            if (!captioning) return false;
+
+            await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
+            await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING] }, Failures.ofTrack(Failures.of("translation", "canceled", "The translation service canceled the translation."), "track"));
+            await this.settle(captioning.uuid);
+
+            return true;
+        });
+    }
+
+    /**
+     * The text of a translated track is ready: it is stored next.
+     *
+     * @param uuid - The captioning.
+     * @param language - The language of the track.
+     * @param text - Its content.
+     * @returns Whether the track was waiting for it.
+     */
+    public async trackReady(uuid: string, language: string, text: ReadyText): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, TRANSLATION_STATUSES);
+
+            if (!captioning) return false;
+
+            const { count } = await activeClient().track.updateMany({
+                where: { captioningUuid: uuid, language, status: TrackStatus.PENDING },
+                data: { status: TrackStatus.READY, content: text.content, sha256: text.sha256, model: text.model },
+            });
+
+            await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid, origin: `translation:${language}` } });
+
+            if (count === 0) return false;
+
+            await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid: uuid, language }, { priority: QUEUE_PRIORITY[captioning.priority] });
+            await this.settle(uuid);
+
+            return true;
+        });
+    }
+
+    /**
+     * A track failed by itself: its captioning goes on with the others, and
+     * ends `completed_with_failures`, or `failed` when no track was stored.
+     *
+     * @param uuid - The captioning.
+     * @param language - The language of the track.
+     * @param failure - Why.
+     * @returns Whether the track was open.
+     */
+    public async trackFailed(uuid: string, language: string, failure: FailureBody): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, WORKING_STATUSES);
+
+            if (!captioning) return false;
+
+            const count = await this.failTracks(uuid, { statuses: OPEN_TRACK_STATUSES, language }, Failures.ofTrack(failure, "track"));
+
+            await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid, origin: `translation:${language}` } });
+            await this.settle(uuid);
+
+            return count > 0;
+        });
+    }
+
+    /**
+     * A ready track is sent to the file manager by the bus: it is `storing`
+     * until the answer arrives. Sent again, by the sweeper or after a refusal
+     * that passes, it stays `storing`.
+     *
+     * @param uuid - The captioning.
+     * @param language - The language of the track.
+     * @param send - Writes the order with the content of the track, in the same transaction.
+     * @returns Whether the track was still to store.
+     */
+    public async trackStoring(uuid: string, language: string, send: (captioning: Captioning, track: Track) => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, WORKING_STATUSES);
+
+            if (!captioning) return false;
+
+            const track = await activeClient().track.findUnique({ where: { captioningUuid_language: { captioningUuid: uuid, language } } });
+
+            if (!track?.content || (track.status !== TrackStatus.READY && track.status !== TrackStatus.STORING)) return false;
+
+            const storing = await activeClient().track.update({ where: { captioningUuid_language: { captioningUuid: uuid, language } }, data: { status: TrackStatus.STORING, storeAttempts: { increment: 1 } } });
+
+            await send(captioning, storing);
+            await this.settle(uuid);
+
+            return true;
+        });
+    }
+
+    /**
+     * The file manager refused, by the bus, to store a track. A file that no
+     * longer exists fails the captioning; an attachment it does not accept
+     * fails the track; anything else is tried again later, up to five times,
+     * and then fails the track with `publication_retries_exhausted`.
+     *
+     * @param uuid - The captioning.
+     * @param language - The language of the track.
+     * @param failure - What the file manager told.
+     * @returns Whether the track was waiting for it.
+     */
+    public async trackStoreRefused(uuid: string, language: string, failure: ReceivedFailure): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, WORKING_STATUSES);
+
+            if (!captioning) return false;
+
+            const track = await activeClient().track.findUnique({ where: { captioningUuid_language: { captioningUuid: uuid, language } } });
+
+            if (!track || track.status !== TrackStatus.STORING) return false;
+
+            if (failure.reason_code === "file_not_found") return await this.fail(uuid, Failures.remote("publication", failure));
+
+            if (failure.reason_code === "invalid_attachment") return await this.trackFailed(uuid, language, Failures.remote("publication", failure));
+
+            if (track.storeAttempts >= STORE_MAX_ATTEMPTS) return await this.trackFailed(uuid, language, Failures.of("publication", "retries_exhausted", `The file manager refused the caption ${track.storeAttempts} times; the last time: ${failure.reason_code}: ${failure.message}`));
+
+            await this.touch(uuid, "captioning.job");
+            await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid: uuid, language }, { priority: QUEUE_PRIORITY[captioning.priority], availableAt: new Date(Date.now() + 30_000 * 2 ** (track.storeAttempts - 1)) });
+
+            return true;
+        });
+    }
+
+    /**
+     * A track was stored, or the caption a person put there was kept: the
+     * track ends, `caption_published` is written and the captioning closes
+     * when it was the last one. When the store answers after the captioning
+     * ended (it was canceled or failed while the caption was on its way), the
+     * attachment exists all the same: the track is recorded `stored` and
+     * `caption_published` says `after_end`. A second answer changes nothing.
+     *
+     * @param uuid - The captioning.
+     * @param language - The language of the track.
+     * @param key - The key of the attachment.
+     * @param kept - Whether the caption of a person was kept instead.
+     * @returns Whether the track was waiting for it.
+     */
+    public async trackPublished(uuid: string, language: string, key: string, kept: boolean): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, [...WORKING_STATUSES, CaptioningStatus.CANCELED, CaptioningStatus.FAILED]);
+
+            if (!captioning) return false;
+
+            const ended = captioning.status === CaptioningStatus.CANCELED || captioning.status === CaptioningStatus.FAILED;
+            const from: TrackStatus[] = ended ? [TrackStatus.READY, TrackStatus.STORING, TrackStatus.CANCELED, TrackStatus.FAILED] : [TrackStatus.READY, TrackStatus.STORING];
+            const { count } = await activeClient().track.updateMany({
+                where: { captioningUuid: uuid, language, status: { in: from }, storedAt: null },
+                data: { status: kept ? TrackStatus.KEPT : TrackStatus.STORED, content: null, key, storedAt: new Date(), ...(ended ? { failure: Prisma.DbNull } : {}) },
+            });
+
+            if (count === 0) return false;
+
+            const track = await activeClient().track.findUniqueOrThrow({ where: { captioningUuid_language: { captioningUuid: uuid, language } } });
+
+            await this.outbox.record([{
+                name: "caption_published",
+                body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: captioning.fileUuid }, track: { language, kind: track.kind, key, status: kept ? "kept" : "stored" }, ...(ended ? { after_end: true } : {}) },
+            }]);
+
+            if (ended) await this.noted(uuid, captioning.status, `track ${language} ${kept ? "kept" : "stored"} after the captioning ended`);
+            else await this.settle(uuid);
+
+            return true;
+        });
+    }
+
+    /**
+     * Moves a captioning on once its tracks changed: with no track waiting for
+     * its text, it moves to `publishing`; with every track ended, it closes.
+     * Locks the row first, so that two tracks ending at once do not both miss it.
+     *
+     * @param uuid - The captioning.
+     * @returns Whether it moved or closed now.
+     */
+    public async settle(uuid: string): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, WORKING_STATUSES);
+
+            if (!captioning || TRANSCRIPTION_STATUSES.includes(captioning.status)) return false;
+
+            const tracks = await activeClient().track.findMany({ where: { captioningUuid: uuid }, orderBy: [{ kind: "asc" }, { language: "asc" }] });
+
+            if (tracks.length === 0 || tracks.some((track) => track.status === TrackStatus.PENDING)) return false;
+            if (tracks.every((track) => FINAL_TRACK_STATUSES.includes(track.status))) return await this.close(captioning, tracks);
+
+            const waitingOn: WaitingOn = tracks.some((track) => track.status === TrackStatus.STORING) ? "file_manager.store" : "captioning.job";
+
+            if (captioning.status === CaptioningStatus.PUBLISHING) {
+                if (captioning.waitingOn !== waitingOn) await this.touch(uuid, waitingOn);
+
+                return false;
+            }
+
+            return await this.transition(uuid, [captioning.status], CaptioningStatus.PUBLISHING, waitingOn) !== null;
+        });
+    }
+
+    /**
+     * Fails a captioning that has not ended, with every open track, and tells
+     * the other services to drop what they do for it.
      *
      * @param uuid - The captioning.
      * @param failure - Why.
-     * @returns Whether it was still being worked on.
+     * @returns Whether it had not ended.
      */
     public async fail(uuid: string, failure: FailureBody): Promise<boolean> {
         return await runTransaction(async () => {
-            const before = await activeClient().captioning.findUnique({ where: { uuid } });
-            const failed = await this.move(uuid, ACTIVE_STATUSES, CaptioningStatus.FAILED, { failure: failure as unknown as Prisma.InputJsonValue, finishedAt: new Date() }, failure.reason_code);
+            const before = await this.locked(uuid, ACTIVE_STATUSES);
 
-            if (!failed || !before) return false;
+            if (!before) return false;
 
-            await this.closeTracks(uuid, TrackStatus.FAILED, failure);
-            await this.cancelThroughApi(before);
+            const failed = await this.transition(uuid, ACTIVE_STATUSES, CaptioningStatus.FAILED, "none", failure.reason_code, { failure: failure as unknown as Prisma.InputJsonValue, finishedAt: new Date() });
+
+            if (!failed) return false;
+
+            await this.closeTracks(uuid, TrackStatus.FAILED, Failures.ofTrack(failure, "captioning"));
+            await this.remoteCleanup(before);
             await this.outbox.record([...this.cancelOrders(before), { name: "captioning_failed", body: { captioning: CaptioningLedger.referenceOf(failed), file: { uuid: failed.fileUuid }, failure } }]);
 
             return true;
@@ -113,22 +949,24 @@ export class CaptioningLedger {
     }
 
     /**
-     * Cancels a captioning that is still being worked on, and the work the
-     * other services are doing for it.
+     * Cancels a captioning that has not ended, and the work the other services do for it.
      *
      * @param uuid - The captioning.
      * @param reason - Why, kept in the history.
-     * @returns The captioning after the cancellation, or `null` when it was not being worked on.
+     * @returns The captioning after the cancellation, or `null` when it had ended.
      */
     public async cancel(uuid: string, reason = "canceled"): Promise<Captioning | null> {
         return await runTransaction(async () => {
-            const before = await activeClient().captioning.findUnique({ where: { uuid } });
-            const canceled = await this.move(uuid, ACTIVE_STATUSES, CaptioningStatus.CANCELED, { finishedAt: new Date() }, reason);
+            const before = await this.locked(uuid, ACTIVE_STATUSES);
 
-            if (!canceled || !before) return null;
+            if (!before) return null;
 
-            await this.closeTracks(uuid, TrackStatus.CANCELED, null);
-            await this.cancelThroughApi(before);
+            const canceled = await this.transition(uuid, ACTIVE_STATUSES, CaptioningStatus.CANCELED, "none", reason, { finishedAt: new Date() });
+
+            if (!canceled) return null;
+
+            await this.closeTracks(uuid, TrackStatus.CANCELED, Failures.ofTrack(Failures.of("captioning", "canceled", "The captioning was canceled.", false), "captioning"));
+            await this.remoteCleanup(before);
             await this.outbox.record([...this.cancelOrders(before), { name: "captioning_canceled", body: { captioning: CaptioningLedger.referenceOf(canceled), file: { uuid: canceled.fileUuid } } }]);
 
             return canceled;
@@ -136,90 +974,370 @@ export class CaptioningLedger {
     }
 
     /**
-     * Closes a captioning once every one of its tracks has ended: `completed` when at least one track was stored
-     * or kept, `failed` otherwise. The row is locked first, so that two tracks
-     * ending at once do not both miss the close.
+     * Completes a captioning whose medium holds no speech and whose file has no
+     * caption written by a person: there is nothing to caption, and it is not a failure.
      *
      * @param uuid - The captioning.
-     * @returns Whether it was closed now.
+     * @param from - The status it was read in.
+     * @returns Whether it was completed now.
      */
-    public async closeIfDone(uuid: string): Promise<boolean> {
+    public async completedWithoutSpeech(uuid: string, from: CaptioningStatus): Promise<boolean> {
         return await runTransaction(async () => {
-            // Raw SQL to lock the row; Prisma has no SELECT ... FOR UPDATE.
-            await activeClient().$executeRaw(Prisma.sql`SELECT 1 FROM "captioning"."captioning" WHERE "uuid" = ${uuid}::uuid FOR UPDATE`);
+            const before = await this.locked(uuid, [from]);
 
-            const captioning = await activeClient().captioning.findUnique({ where: { uuid }, include: { tracks: { orderBy: [{ kind: "asc" }, { language: "asc" }] } } });
+            if (!before) return false;
 
-            if (!captioning || !WORKING_STATUSES.includes(captioning.status)) return false;
-            if (captioning.tracks.length === 0 || captioning.tracks.some((track) => !(FINAL_TRACK_STATUSES as TrackStatus[]).includes(track.status))) return false;
-
-            const ok = captioning.tracks.some((track) => track.status === TrackStatus.STORED || track.status === TrackStatus.KEPT);
-            const outcomes: TrackOutcomeBody[] = captioning.tracks.map((track) => ({
-                language: track.language,
-                kind: track.kind,
-                status: track.status === TrackStatus.STORED ? "stored" : track.status === TrackStatus.KEPT ? "kept" : "failed",
-                ...(track.key ? { key: track.key } : {}),
-                ...(track.status === TrackStatus.FAILED ? { reason_code: (track.failure as { reason_code?: string } | null)?.reason_code ?? "failed" } : {}),
-            }));
-
-            if (!ok) {
-                const failure: FailureBody = { reason_code: "no_track_stored", message: "No caption track could be stored.", retryable: true };
-                const failed = await this.move(uuid, [captioning.status], CaptioningStatus.FAILED, { failure: failure as unknown as Prisma.InputJsonValue, finishedAt: new Date() }, failure.reason_code);
-
-                if (failed) await this.outbox.record([{ name: "captioning_failed", body: { captioning: CaptioningLedger.referenceOf(failed), file: { uuid: failed.fileUuid }, failure } }]);
-
-                return failed !== null;
-            }
-
-            const closed = await this.move(uuid, [captioning.status], CaptioningStatus.COMPLETED, { finishedAt: new Date() });
+            const closed = await this.transition(uuid, [from], CaptioningStatus.COMPLETED, "none", "no_speech", { finishedAt: new Date() });
 
             if (!closed) return false;
 
+            await activeClient().track.deleteMany({ where: { captioningUuid: uuid } });
             await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid } });
-            await this.outbox.record([{ name: "captioning_completed", body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, language: closed.language, tracks: outcomes } }]);
+            await this.remoteCleanup(before, true);
+            await this.outbox.record([{ name: "captioning_completed", body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, status: "completed", language: null, tracks: [] } }]);
 
             return true;
         });
     }
 
     /**
-     * Completes a captioning whose medium holds no speech: there is nothing to
-     * caption, and it is not a failure.
+     * The deadline of a captioning passed, by the clock of the database. The
+     * first time, the order of its stage is sent again (`resend`, the same
+     * request, which the other service takes only once) and a new deadline is
+     * set; the second time, the stage times out: before the translation the
+     * captioning fails with `<stage>_timeout`; from the translation on, its open
+     * tracks fail with it, and the captioning closes with what was stored.
      *
      * @param uuid - The captioning.
-     * @returns Whether it was completed now.
+     * @param resend - Sends the order of the stage again, in the same transaction.
+     * @returns `resent`, `timed_out`, or `null` when the deadline had not passed or moved meanwhile.
      */
-    public async completeWithoutSpeech(uuid: string): Promise<boolean> {
+    public async deadlinePassed(uuid: string, resend: (captioning: Captioning) => Promise<void>): Promise<"resent" | "timed_out" | null> {
         return await runTransaction(async () => {
-            const closed = await this.move(uuid, [...TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED], CaptioningStatus.COMPLETED, { finishedAt: new Date() }, "no_speech");
+            const captioning = await this.locked(uuid, ACTIVE_STATUSES);
 
-            if (!closed) return false;
+            if (!captioning || !await this.isDue(uuid)) return null;
 
-            await activeClient().track.deleteMany({ where: { captioningUuid: uuid } });
-            await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid } });
-            await this.outbox.record([{ name: "captioning_completed", body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, language: null, tracks: [] } }]);
+            const stage = CaptioningLedger.stageOf(captioning);
 
-            return true;
+            if (!captioning.resentAt) {
+                await this.touch(uuid, undefined, true);
+                await resend(captioning);
+
+                return "resent";
+            }
+
+            await this.stageFailed(uuid, Failures.of(stage, "timeout", `Nothing moved the captioning while it was ${captioning.status.toLowerCase()}${captioning.waitingOn === "none" ? "" : `, waiting on ${captioning.waitingOn}`}, not even after its order was sent again.`));
+
+            return "timed_out";
         });
     }
 
-    private async closeTracks(uuid: string, status: TrackStatus, failure: FailureBody | null): Promise<void> {
+    /**
+     * The stage a captioning is in cannot go on (its deadline passed twice, or
+     * its order could not be delivered). Before the translation the captioning
+     * fails; in the translation its open translated tracks fail by themselves,
+     * and in the publication every open track does, and the captioning goes
+     * on, or closes, with what was stored.
+     *
+     * @param uuid - The captioning.
+     * @param failure - Why.
+     * @returns Whether the captioning had not ended.
+     */
+    public async stageFailed(uuid: string, failure: FailureBody): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, ACTIVE_STATUSES);
+
+            if (!captioning) return false;
+
+            if (TRANSLATION_STATUSES.includes(captioning.status) || captioning.status === CaptioningStatus.PUBLISHING) {
+                const translating = TRANSLATION_STATUSES.includes(captioning.status);
+
+                await this.failTracks(uuid, { statuses: OPEN_TRACK_STATUSES, ...(translating ? { kind: TrackKind.translated } : {}) }, Failures.ofTrack(failure, "track"));
+
+                if (translating) await activeClient().captioning.update({ where: { uuid }, data: { translationDone: true } });
+                if (await this.settle(uuid)) return true;
+            }
+
+            return await this.fail(uuid, failure);
+        });
+    }
+
+    /**
+     * The stage of a captioning, as failures name it.
+     *
+     * @param captioning - The captioning.
+     * @returns The stage it is in.
+     */
+    public static stageOf(captioning: Pick<Captioning, "status" | "waitingOn">): FailureStage {
+        switch (captioning.status) {
+            case CaptioningStatus.WAITING:
+                return captioning.waitingOn.startsWith("file_manager.") ? "file_manager" : "captioning";
+            case CaptioningStatus.TRANSCRIPTION_REQUESTED:
+            case CaptioningStatus.TRANSCRIBING:
+                return "transcription";
+            case CaptioningStatus.TRANSLATION_REQUESTED:
+            case CaptioningStatus.TRANSLATING:
+                return "translation";
+            case CaptioningStatus.PUBLISHING:
+                return "publication";
+            default:
+                return "captioning";
+        }
+    }
+
+    private async transcriptionPartsCounted(captioning: Captioning): Promise<boolean> {
+        if (!await this.partsComplete(captioning.uuid, "transcription")) return false;
+
+        const moved = await this.transition(captioning.uuid, TRANSCRIPTION_STATUSES, CaptioningStatus.TRANSCRIBED, "captioning.job", undefined, { transcribedAt: new Date() });
+
+        if (moved) await this.queue.enqueue(ProcessType.TRANSCRIPT_READY, { captioningUuid: captioning.uuid }, { priority: QUEUE_PRIORITY[captioning.priority] });
+
+        return moved !== null;
+    }
+
+    private async translationPartsCounted(captioning: Captioning, language: string): Promise<boolean> {
+        if (!await this.partsComplete(captioning.uuid, `translation:${language}`)) return false;
+
+        await this.queue.enqueue(ProcessType.TRANSLATION_READY, { captioningUuid: captioning.uuid, language }, { priority: QUEUE_PRIORITY[captioning.priority] });
+
+        return true;
+    }
+
+    private async keepPart(uuid: string, origin: string, part: ReceivedPart): Promise<void> {
+        await activeClient().resultPart.createMany({
+            data: [{ captioningUuid: uuid, origin, index: part.index, count: part.count, payload: { language: part.language, sha256: part.sha256, model: part.model, segments: part.segments } as unknown as Prisma.InputJsonValue }],
+            skipDuplicates: true,
+        });
+    }
+
+    private async partsComplete(uuid: string, origin: string): Promise<boolean> {
+        const [received, first] = await Promise.all([
+            activeClient().resultPart.count({ where: { captioningUuid: uuid, origin } }),
+            activeClient().resultPart.findFirst({ where: { captioningUuid: uuid, origin }, select: { count: true } }),
+        ]);
+
+        return first !== null && received >= first.count;
+    }
+
+    private async close(captioning: Captioning, tracks: readonly Track[]): Promise<boolean> {
+        const stored = tracks.filter((track) => track.status === TrackStatus.STORED || track.status === TrackStatus.KEPT).length;
+        const outcomes: TrackOutcomeBody[] = tracks.map((track) => ({
+            language: track.language,
+            kind: track.kind,
+            status: track.status === TrackStatus.STORED ? "stored" : track.status === TrackStatus.KEPT ? "kept" : "failed",
+            ...(track.key ? { key: track.key } : {}),
+            ...(track.status === TrackStatus.FAILED ? { reason_code: (track.failure as { reason_code?: string } | null)?.reason_code ?? "captioning_failed" } : {}),
+        }));
+
+        if (stored === 0) return await this.fail(captioning.uuid, Failures.strongest(tracks));
+
+        const status = stored === tracks.length ? CaptioningStatus.COMPLETED : CaptioningStatus.COMPLETED_WITH_FAILURES;
+        const closed = await this.transition(captioning.uuid, [captioning.status], status, "none", status === CaptioningStatus.COMPLETED ? undefined : `${tracks.length - stored} of ${tracks.length} tracks failed`, { finishedAt: new Date() });
+
+        if (!closed) return false;
+
+        await activeClient().resultPart.deleteMany({ where: { captioningUuid: captioning.uuid } });
+        await this.remoteCleanup(captioning, true);
+        await this.outbox.record([{
+            name: "captioning_completed",
+            body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, status: status === CaptioningStatus.COMPLETED ? "completed" : "completed_with_failures", language: closed.language, tracks: outcomes },
+        }]);
+
+        return true;
+    }
+
+    private async failTracks(uuid: string, which: { statuses: readonly TrackStatus[]; kind?: TrackKind; language?: string; notIn?: readonly string[] }, failure: TrackFailureBody): Promise<number> {
+        const { count } = await activeClient().track.updateMany({
+            where: {
+                captioningUuid: uuid,
+                status: { in: [...which.statuses] },
+                ...(which.kind ? { kind: which.kind } : {}),
+                ...(which.language ? { language: which.language } : which.notIn ? { language: { notIn: [...which.notIn] } } : {}),
+            },
+            data: { status: TrackStatus.FAILED, content: null, failure: failure as unknown as Prisma.InputJsonValue },
+        });
+
+        return count;
+    }
+
+    private async closeTracks(uuid: string, status: TrackStatus, failure: TrackFailureBody): Promise<void> {
         await activeClient().track.updateMany({
-            where: { captioningUuid: uuid, status: { in: [TrackStatus.PENDING, TrackStatus.READY] } },
-            data: { status, content: null, ...(failure ? { failure: failure as unknown as Prisma.InputJsonValue } : {}) },
+            where: { captioningUuid: uuid, status: { in: [...OPEN_TRACK_STATUSES] } },
+            data: { status, content: null, failure: failure as unknown as Prisma.InputJsonValue },
         });
         await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid } });
     }
 
-    private async cancelThroughApi(captioning: Captioning): Promise<void> {
-        if (this.ordersOnBus) return;
+    private async keepGrant(captioning: Captioning, grantUuid: string): Promise<void> {
+        const grants = (captioning.grants as unknown as string[]) ?? [];
 
-        const transcriptionUuid = TRANSCRIPTION_STATUSES.includes(captioning.status) ? captioning.transcriptionUuid : null;
-        const translationUuid = TRANSLATION_STATUSES.includes(captioning.status) && !captioning.translationDone ? captioning.translationUuid : null;
+        if (!grants.includes(grantUuid)) await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { grants: [...grants, grantUuid] } });
+    }
 
-        if (!transcriptionUuid && !translationUuid) return;
+    /**
+     * Whether the deadline of a captioning passed, by the clock of the database.
+     * Raw SQL because the comparison must use the clock of the database, which
+     * wrote the deadline, and not the clock of this host.
+     *
+     * @param uuid - The captioning.
+     * @returns Whether it passed.
+     */
+    private async isDue(uuid: string): Promise<boolean> {
+        const [row] = await activeClient().$queryRaw<{ due: boolean | null }[]>(Prisma.sql`SELECT ("deadline_at" <= now()) AS "due" FROM "captioning"."captioning" WHERE "uuid" = ${uuid}::uuid`);
 
-        await this.queue.enqueue(ProcessType.REMOTE_CANCELLATION, { captioningUuid: captioning.uuid, ...(transcriptionUuid ? { transcriptionUuid } : {}), ...(translationUuid ? { translationUuid } : {}) });
+        return row?.due === true;
+    }
+
+    /**
+     * Locks the row of a captioning and reads it, when it is in one of the
+     * statuses given. Raw SQL for the lock, which Prisma cannot take
+     * (`SELECT ... FOR UPDATE`).
+     *
+     * @param uuid - The captioning.
+     * @param statuses - The statuses it may be in.
+     * @returns The captioning, or `null`.
+     */
+    private async locked(uuid: string, statuses: readonly CaptioningStatus[]): Promise<Captioning | null> {
+        await activeClient().$executeRaw(Prisma.sql`SELECT 1 FROM "captioning"."captioning" WHERE "uuid" = ${uuid}::uuid FOR UPDATE`);
+
+        const captioning = await activeClient().captioning.findUnique({ where: { uuid } });
+
+        return captioning && statuses.includes(captioning.status) ? captioning : null;
+    }
+
+    /**
+     * Locks the row of the captioning that sent a request, by its
+     * `request.uuid`. Raw SQL for the lock, which Prisma cannot take; the
+     * column is one of two fixed names.
+     *
+     * @param column - Which request.
+     * @param requestUuid - The `request.uuid`.
+     * @param statuses - The statuses it may be in.
+     * @returns The captioning, or `null`.
+     */
+    private async lockedBy(column: "transcription_uuid" | "translation_uuid", requestUuid: string, statuses: readonly CaptioningStatus[]): Promise<Captioning | null> {
+        const rows = await activeClient().$queryRaw<{ uuid: string }[]>(Prisma.sql`
+            SELECT "uuid" FROM "captioning"."captioning"
+            WHERE ${Prisma.raw(`"${column}"`)} = ${requestUuid}::uuid
+              AND "status"::text IN (${Prisma.join(statuses.map((status) => Prisma.sql`${status}`))})
+            LIMIT 1
+            FOR UPDATE`);
+
+        return rows[0] ? await this.locked(rows[0].uuid, statuses) : null;
+    }
+
+    private async refreshed(uuid: string): Promise<Captioning> {
+        return await activeClient().captioning.findUniqueOrThrow({ where: { uuid } });
+    }
+
+    /**
+     * Moves a captioning from one of the statuses given to another, with what
+     * it waits for, a new deadline and the step in its history. Raw SQL so
+     * that the step is appended to the history, and the deadline counted by
+     * the clock of the database, in the statement that checks the status;
+     * Prisma can do neither.
+     *
+     * @param uuid - The captioning.
+     * @param from - The statuses it may be in.
+     * @param to - The status it moves to.
+     * @param waitingOn - What it waits for then.
+     * @param reason - Why, kept in the history.
+     * @param data - Other columns to write with the move.
+     * @returns The captioning after the move, or `null` when it was not in any of `from`.
+     */
+    private async transition(uuid: string, from: readonly CaptioningStatus[], to: CaptioningStatus, waitingOn: WaitingOn, reason?: string, data: Prisma.CaptioningUpdateInput = {}): Promise<Captioning | null> {
+        const step = { status: to.toLowerCase(), ...(reason ? { reason } : {}) };
+        const final = FINAL_STATUSES.includes(to);
+        const deadline = final ? Prisma.sql`NULL` : Prisma.sql`now() + (${this.timeouts[to] ?? 0}::int * interval '1 second')`;
+        const moved = await activeClient().$executeRaw(Prisma.sql`
+            UPDATE "captioning"."captioning"
+            SET "status" = ${to}::"captioning"."CaptioningStatus",
+                "history" = "history" || jsonb_build_array(${JSON.stringify(step)}::jsonb || jsonb_build_object('at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))),
+                "waiting_on" = ${final ? "none" : waitingOn},
+                "deadline_at" = ${deadline},
+                "last_progress_at" = now(),
+                "resent_at" = NULL,
+                "updated_at" = now()
+            WHERE "uuid" = ${uuid}::uuid
+              AND "status"::text IN (${Prisma.join(from.map((status) => Prisma.sql`${status}`))})`);
+
+        if (moved === 0) return null;
+
+        return Object.keys(data).length > 0 ? await activeClient().captioning.update({ where: { uuid }, data }) : await this.refreshed(uuid);
+    }
+
+    /**
+     * Records progress of a captioning that has not ended: a new deadline from
+     * now for its status, and, when given, what it waits for. Raw SQL so that
+     * the deadline is counted from the clock of the database for the status
+     * the row is in, which Prisma cannot express.
+     *
+     * @param uuid - The captioning.
+     * @param waitingOn - What it waits for now, when it changed.
+     * @param resent - Whether the order of its stage was just sent again; any other progress clears the mark.
+     */
+    private async touch(uuid: string, waitingOn?: WaitingOn, resent = false): Promise<void> {
+        const seconds = Prisma.join(Object.entries(this.timeouts).map(([status, value]) => Prisma.sql`WHEN ${status} THEN ${value}::int`), " ");
+        await activeClient().$executeRaw(Prisma.sql`
+            UPDATE "captioning"."captioning"
+            SET "waiting_on" = COALESCE(${waitingOn ?? null}::varchar, "waiting_on"),
+                "deadline_at" = now() + ((CASE "status"::text ${seconds} ELSE 0 END) * interval '1 second'),
+                "last_progress_at" = now(),
+                "resent_at" = CASE WHEN ${resent} THEN now() ELSE NULL END,
+                "updated_at" = now()
+            WHERE "uuid" = ${uuid}::uuid
+              AND "status"::text IN (${Prisma.join(ACTIVE_STATUSES.map((status) => Prisma.sql`${status}`))})`);
+    }
+
+    /**
+     * Notes in the history of a captioning something that happened without a
+     * move. Raw SQL to append to a JSON array, which Prisma cannot do.
+     *
+     * @param uuid - The captioning.
+     * @param status - Its status.
+     * @param reason - What happened.
+     */
+    private async noted(uuid: string, status: CaptioningStatus, reason: string): Promise<void> {
+        const step = { status: status.toLowerCase(), reason };
+        await activeClient().$executeRaw(Prisma.sql`
+            UPDATE "captioning"."captioning"
+            SET "history" = "history" || jsonb_build_array(${JSON.stringify(step)}::jsonb || jsonb_build_object('at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))),
+                "updated_at" = now()
+            WHERE "uuid" = ${uuid}::uuid`);
+    }
+
+    private static facts(media: MediaFacts): Prisma.CaptioningUpdateInput {
+        return {
+            ...(media.rendition !== undefined ? { rendition: media.rendition } : {}),
+            ...(media.libraryProvider !== undefined ? { libraryProvider: media.libraryProvider, libraryExternalId: media.libraryExternalId ?? null } : {}),
+            ...(media.fileName !== undefined ? { fileName: media.fileName } : {}),
+        };
+    }
+
+    /**
+     * Queues what the other services must be told through their API once a
+     * captioning ended: the requests still running (also one whose call was
+     * on its way when the captioning ended) and its read grants.
+     *
+     * @param captioning - The captioning, as it was before it ended.
+     * @param completed - Whether it completed, so that nothing runs any more.
+     */
+    private async remoteCleanup(captioning: Captioning, completed = false): Promise<void> {
+        const transcriptionUuid = !completed && !this.ordersOnBus && captioning.transcriptionUuid && (captioning.status === CaptioningStatus.WAITING || TRANSCRIPTION_STATUSES.includes(captioning.status)) ? captioning.transcriptionUuid : null;
+        const translationUuid = !completed && !this.ordersOnBus && captioning.translationUuid && !captioning.translationDone && (TRANSLATION_STATUSES.includes(captioning.status) || captioning.status === CaptioningStatus.TRANSCRIBED || captioning.status === CaptioningStatus.WAITING) ? captioning.translationUuid : null;
+        const grantUuids = this.revokesGrants ? (captioning.grants as unknown as string[]) ?? [] : [];
+
+        if (!transcriptionUuid && !translationUuid && grantUuids.length === 0) return;
+
+        const details: RemoteCleanupDetails = {
+            captioningUuid: captioning.uuid,
+            ...(transcriptionUuid ? { transcriptionUuid } : {}),
+            ...(translationUuid ? { translationUuid } : {}),
+            ...(grantUuids.length > 0 ? { grantUuids } : {}),
+        };
+
+        await this.queue.enqueue(ProcessType.REMOTE_CANCELLATION, details);
     }
 
     private cancelOrders(captioning: Captioning): ServiceEvent[] {

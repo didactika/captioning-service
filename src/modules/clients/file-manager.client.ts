@@ -8,8 +8,10 @@ import type { AttachmentRecord, AttachmentWrite, IssuedGrant, ManagedFile } from
 
 /**
  * The client of the API of the file manager: files with their renditions,
- * read grants for the audio, and attachments written with a condition so that
- * a caption put there by a person is never replaced unless allowed.
+ * read grants for the audio and their revocation, and attachments written
+ * with a condition so that a caption put there by a person is never replaced
+ * unless allowed. Its key is read whenever `FILE_MANAGER_URL` is set, also with
+ * `FILE_MANAGER_TRANSPORT=bus`, where it only revokes read grants.
  */
 @Injectable()
 export class FileManagerClient extends HttpJsonClient {
@@ -17,7 +19,7 @@ export class FileManagerClient extends HttpJsonClient {
         super({
             name: "file-manager",
             baseUrl: config.get<string>("FILE_MANAGER_URL") ?? "http://file-manager.invalid",
-            key: config.get<string>("FILE_MANAGER_TRANSPORT") === "api" ? HttpJsonClient.keyFrom(config.get<string>("FILE_MANAGER_KEY_FILE"), config.get<string>("FILE_MANAGER_KEY")) : "",
+            key: config.get<string>("FILE_MANAGER_URL") ? HttpJsonClient.keyFrom(config.get<string>("FILE_MANAGER_KEY_FILE"), config.get<string>("FILE_MANAGER_KEY")) : "",
             timeoutMs: config.getOrThrow<number>("SERVICE_TIMEOUT_MS"),
         }, prisma);
     }
@@ -38,12 +40,21 @@ export class FileManagerClient extends HttpJsonClient {
      * @param uuid - The file.
      * @param rendition - The key of the rendition, or `audio` for the lightest one with audio, which the file manager chooses.
      * @param seconds - How long the grant lasts.
-     * @returns The address of the grant and the rendition it reads.
+     * @returns The grant: its uuid, its address and the rendition it reads.
      */
     public async grant(uuid: string, rendition: string, seconds: number): Promise<IssuedGrant> {
-        const { url, rendition: read } = (await this.call<IssuedGrant>("grant", "POST", `/v1/files/${uuid}/grants`, { body: { rendition, expires_in_seconds: seconds } })).body;
+        const { uuid: grantUuid, url, rendition: read } = (await this.call<IssuedGrant>("grant", "POST", `/v1/files/${uuid}/grants`, { body: { rendition, expires_in_seconds: seconds } })).body;
 
-        return { url, rendition: read };
+        return { ...(grantUuid ? { uuid: grantUuid } : {}), url, rendition: read };
+    }
+
+    /**
+     * Revokes a read grant; one the file manager no longer knows counts as revoked.
+     *
+     * @param uuid - The grant.
+     */
+    public async revokeGrant(uuid: string): Promise<void> {
+        await this.call("revoke_grant", "DELETE", `/v1/grants/${uuid}`, { accept: [404] });
     }
 
     /**

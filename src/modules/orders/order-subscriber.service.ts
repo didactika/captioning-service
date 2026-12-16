@@ -15,6 +15,7 @@ import {
     FileDeletedSchema,
     LanguageDetectedSchema,
     MediaRequestedSchema,
+    WorkCanceledSchema,
     WorkStartedSchema,
     ReadGrantIssuedSchema,
     ReadGrantRefusedSchema,
@@ -33,7 +34,8 @@ import type { z } from "zod";
  * `cancel_captioning`) and the events it works with: `file_available` and
  * `file_deleted` of the file manager (and, with `FILE_MANAGER_TRANSPORT=bus`,
  * its answers to the orders of this service), and the events of transcription and
- * translation, each bound to `EVENT_EXCHANGE` with its exact routing key.
+ * translation (`transcription_canceled` and `translation_canceled` included), each bound to
+ * `EVENT_EXCHANGE` with its exact routing key.
  * Each message is validated against its schema and applied through the inbox,
  * so a repeated delivery does nothing twice; nothing here calls the network.
  * A message that does not validate is acknowledged and logged, never retried.
@@ -136,7 +138,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
 
         const answers = this.config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus"
             ? [
-                on(`${files}.read_grant_issued`, ReadGrantIssuedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.grantIssued(event.request.reference, { url: event.grant.url, rendition: event.grant.rendition })),
+                on(`${files}.read_grant_issued`, ReadGrantIssuedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.grantIssued(event.request.reference, { uuid: event.grant.uuid, url: event.grant.url, rendition: event.grant.rendition })),
                 on(`${files}.read_grant_refused`, ReadGrantRefusedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.grantRefused(event.request.reference, event.failure)),
                 on(`${files}.attachment_read`, AttachmentReadSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.manualCaptionAnswered(event.request.reference, { key: event.attachment.key, language: event.attachment.language ?? "", content: event.content })),
                 on(`${files}.attachment_read_refused`, AttachmentReadRefusedSchema, async (event) => event.requester === namespace && event.request.reference && await this.inbound.manualCaptionAnswered(event.request.reference, null, event.failure.reason_code)),
@@ -164,6 +166,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             on(`${transcription}.transcription_failed`, TranscriptionFailedSchema, async (event) => await this.inbound.transcriptionFailed(event.request.uuid, event.failure)),
             on(`${transcription}.media_requested`, MediaRequestedSchema, async (event) => { await this.inbound.mediaRequested(event.request.uuid); }),
             on(`${transcription}.transcription_started`, WorkStartedSchema, async (event) => await this.inbound.transcriptionStarted(event.request.uuid)),
+            on(`${transcription}.transcription_canceled`, WorkCanceledSchema, async (event) => await this.inbound.transcriptionCanceled(event.request.uuid)),
             on(`${transcription}.language_detected`, LanguageDetectedSchema, async (event) => await this.inbound.languageDetected(event.request.uuid, event.language)),
             on(`${translation}.translation_started`, WorkStartedSchema, async (event) => await this.inbound.translationStarted(event.request.uuid)),
             on(`${translation}.translation_completed`, TranslationCompletedSchema, async (event) => await this.inbound.translationPart(event.request.uuid, event.target.language, {
@@ -176,6 +179,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             })),
             on(`${translation}.translation_failed`, TranslationFailedSchema, async (event) => await this.inbound.translationFailed(event.request.uuid, event.target_language ?? null, event.failure)),
             on(`${translation}.translation_request_completed`, TranslationRequestCompletedSchema, async (event) => await this.inbound.translationEnded(event.request.uuid, event.targets)),
+            on(`${translation}.translation_canceled`, WorkCanceledSchema, async (event) => await this.inbound.translationCanceled(event.request.uuid)),
         ];
     }
 

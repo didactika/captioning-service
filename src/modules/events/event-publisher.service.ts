@@ -4,6 +4,7 @@ import { ResilientEventPublisher } from "@resilientmq/core";
 import { EventStores } from "./event-stores";
 import { OutboxSettlement } from "./outbox-settlement";
 import ResilientMqLoggingAdapter from "./resilient-mq-logging.adapter";
+import { UndeliveredOrders } from "./undelivered-orders";
 
 /**
  * Sends the facts of the outbox to the broker, in batches, with the delivery
@@ -20,6 +21,7 @@ export class EventPublisherService implements OnApplicationShutdown {
     public constructor(
         private readonly config: ConfigService,
         private readonly stores: EventStores,
+        private readonly undelivered: UndeliveredOrders,
     ) {}
 
     /**
@@ -47,6 +49,9 @@ export class EventPublisherService implements OnApplicationShutdown {
             store: OutboxSettlement.over(stores.publisherOptions.store, {
                 namespace: this.config.getOrThrow<string>("EVENT_NAMESPACE"),
                 orderRetryMs: this.config.getOrThrow<number>("OUTBOX_ORDER_RETRY_MS"),
+                orderMaxAttempts: this.config.getOrThrow<number>("OUTBOX_ORDER_MAX_ATTEMPTS"),
+                attemptsOf: async (messageId) => await this.undelivered.attemptsOf(messageId),
+                giveUp: async (request) => await this.undelivered.giveUp(request),
             }),
             instantPublish: false,
             pendingEventsCheckIntervalMs: this.config.getOrThrow<number>("PUBLISH_INTERVAL_MS"),

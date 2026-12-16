@@ -101,7 +101,8 @@ describe("captionings with the file manager on the bus", () => {
         expect(store).toMatchObject({ type: "file-manager.store_attachment", payload: { request: { reference: `${captioningUuid}:es` }, requester: "captioning", file: { uuid: FILE }, attachment: { kind: "caption", key: "es-auto", origin: "generated", media_type: "text/vtt" }, replace: "generated_only" } });
 
         await deliver("file-manager.attachment_stored", { request: { uuid: randomUUID(), reference: `${captioningUuid}:es` }, requester: "another-service", file: { uuid: FILE }, attachment: { kind: "caption", key: "es-auto", origin: "generated", sha256: null } });
-        expect((await app.get(PrismaService).track.findFirstOrThrow()).status).toBe("READY");
+        expect((await app.get(PrismaService).track.findFirstOrThrow()).status).toBe("STORING");
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "PUBLISHING", waitingOn: "file_manager.store" });
 
         await deliver("file-manager.attachment_refused", { request: { uuid: store!.payload.request.uuid, reference: `${captioningUuid}:es` }, requester: "captioning", file: { uuid: FILE }, attachment: { kind: "caption", key: "es-auto" }, failure: { reason_code: "manual_exists", message: "A caption put there by a person is kept.", retryable: false } });
 
@@ -119,6 +120,6 @@ describe("captionings with the file manager on the bus", () => {
 
         await deliver("file-manager.read_grant_refused", { request: { uuid: randomUUID(), reference: captioningUuid }, requester: "captioning", file: { uuid: FILE }, failure: { reason_code: "no_audio", message: "No rendition of the file has audio.", retryable: false } });
 
-        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { reason_code: "no_audio" } });
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { stage: "file_manager", reason_code: "file_manager_no_audio", retryable: false } });
     });
 });

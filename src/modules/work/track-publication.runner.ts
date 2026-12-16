@@ -2,14 +2,13 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { TrackStatus, type ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
-import { runTransaction } from "../../database/transaction-context";
 import { CaptioningLedger, WORKING_STATUSES } from "../captionings/captioning-ledger";
+import Failures from "../captionings/failures";
 import { FileManagerClient } from "../clients/file-manager.client";
 import { ServiceError } from "../clients/service.error";
-import { TrackLedger } from "../captionings/track-ledger";
 import { FileManagerOrders } from "./file-manager-orders";
 import TrackNaming from "../tracks/track-naming";
-import ServiceOutcomes from "./service-outcomes";
+import { ServiceOutcomes } from "./service-outcomes";
 import type { TrackJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
 
@@ -20,8 +19,13 @@ import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-qu
  * generated and has not changed since it was read. A caption put there by a
  * person is never replaced. Once stored, its content is forgotten and only its
  * fingerprint stays; the captioning closes when it was the last track.
- * With `FILE_MANAGER_TRANSPORT=bus` the job sends `store_attachment`, the
- * file manager applies the same rule, and its answer ends the track.
+ *
+ * With `FILE_MANAGER_TRANSPORT=bus` the job sends `store_attachment` and the
+ * track is `storing` until the file manager answers; the order is written only
+ * while the captioning is in progress, in the transaction that checks it. A
+ * store that changed under it is tried again, through the API as by the bus;
+ * a file that no longer exists fails the captioning, a caption the file
+ * manager does not accept fails the track.
  */
 @Injectable()
 export class TrackPublicationRunner implements ProcessRunner {
@@ -36,8 +40,8 @@ export class TrackPublicationRunner implements ProcessRunner {
         private readonly prisma: PrismaService,
         private readonly files: FileManagerClient,
         private readonly ledger: CaptioningLedger,
-        private readonly tracks: TrackLedger,
         private readonly fileManager: FileManagerOrders,
+        private readonly outcomes: ServiceOutcomes,
     ) {
         this.keyTemplate = config.getOrThrow<string>("CAPTION_KEY_TEMPLATE");
         this.labelTemplate = config.getOrThrow<string>("CAPTION_LABEL_TEMPLATE");
@@ -58,16 +62,17 @@ export class TrackPublicationRunner implements ProcessRunner {
         ]);
 
         if (!captioning || !WORKING_STATUSES.includes(captioning.status)) return { id: process.id, result: "skipped", reason: "the captioning is no longer in progress" };
-        if (!track || track.status !== TrackStatus.READY || !track.content) return { id: process.id, result: "succeeded", reason: "nothing to store" };
+        if (!track || (track.status !== TrackStatus.READY && track.status !== TrackStatus.STORING) || !track.content) return { id: process.id, result: "succeeded", reason: "nothing to store" };
 
         const key = TrackNaming.key(language, this.keyTemplate);
+        const label = TrackNaming.label(language, this.labelTemplate);
 
         if (this.fileManagerByBus) {
-            const caption = { key, label: TrackNaming.label(language, this.labelTemplate), language, content: track.content };
+            const sent = await this.ledger.trackStoring(captioningUuid, language, async (current, storing) => {
+                await this.fileManager.storeCaption(current.uuid, current.fileUuid, { key, label, language, content: storing.content ?? "" });
+            });
 
-            await runTransaction(async () => await this.fileManager.storeCaption(captioningUuid, captioning.fileUuid, caption));
-
-            return { id: process.id, result: "succeeded", reason: `${key} sent to the file manager` };
+            return sent ? { id: process.id, result: "succeeded", reason: `${key} sent to the file manager` } : { id: process.id, result: "skipped", reason: "the captioning ended meanwhile" };
         }
 
         let kept: boolean;
@@ -78,27 +83,22 @@ export class TrackPublicationRunner implements ProcessRunner {
             kept = existing?.origin === "manual";
 
             if (!kept) {
-                await this.files.putAttachment(captioning.fileUuid, "caption", key, {
-                    label: TrackNaming.label(language, this.labelTemplate),
-                    language,
-                    origin: "generated",
-                    media_type: "text/vtt",
-                    content: track.content,
-                }, existing?.etag ?? null);
+                await this.files.putAttachment(captioning.fileUuid, "caption", key, { label, language, origin: "generated", media_type: "text/vtt", content: track.content }, existing?.etag ?? null);
             }
         } catch (error) {
-            if (error instanceof ServiceError && error.kind === "conflict") return { id: process.id, result: "retry", reason: "the caption changed while it was stored", error };
+            if (error instanceof ServiceError && error.kind === "conflict") return { id: process.id, result: "retry", reason: "the caption changed while it was stored", error, newDetails: { ...process.details as unknown as TrackJobDetails, failureCode: Failures.of("publication", "retries_exhausted", "").reason_code } };
 
-            const verdict = ServiceOutcomes.judge(process, error);
+            const verdict = await this.outcomes.judge(process, error, "publication");
 
             if (verdict.action !== "fail") return verdict.outcome;
 
-            await this.ledger.fail(captioningUuid, { reason_code: verdict.code, message: verdict.message, retryable: true });
+            if (verdict.failure.reason_code === "publication_file_not_found") await this.ledger.fail(captioningUuid, verdict.failure);
+            else await this.ledger.trackFailed(captioningUuid, language, verdict.failure);
 
-            return { id: process.id, result: "skipped", reason: verdict.code };
+            return { id: process.id, result: "skipped", reason: verdict.failure.reason_code };
         }
 
-        await this.tracks.published(captioning, language, key, kept);
+        await this.ledger.trackPublished(captioningUuid, language, key, kept);
 
         return { id: process.id, result: "succeeded", reason: kept ? `${key} kept: it was put there by a person` : `${key} stored` };
     }

@@ -1,18 +1,19 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningSource, CaptioningStatus, Prisma, ProcessType, TrackStatus, type Captioning, type Track } from "@prisma/client";
+import { CaptioningSource, CaptioningStatus, type Captioning, type Prisma, type Track } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
-import { activeClient, runTransaction } from "../../database/transaction-context";
+import { runTransaction } from "../../database/transaction-context";
 import { ProblemError } from "../../shared/http/problem.error";
 import CursorUtils from "../../shared/utils/cursor.utils";
-import { EventOutbox } from "../events/event-outbox";
-import { ProcessQueueService } from "../queue/process-queue.service";
 import CaptionChoice from "../tracks/caption-choice";
+import { AdmissionPolicy } from "./admission-policy";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
+import Failures from "./failures";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
 import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
+import type { Refusal } from "../../types/captionings/failure.types";
 import type { PageSlice } from "../../types/http/hal.types";
 
 /** The requester of every order that arrives through the bus. */
@@ -21,48 +22,44 @@ export const ORDER_REQUESTER: Requester = { subject: "order", source: Captioning
 /** The requester of every captioning started by a new file. */
 export const FILE_REQUESTER: Requester = { subject: "file-manager", source: CaptioningSource.event, seesAll: true };
 
-/** How a priority becomes a priority of the queue: lower is claimed first. */
-export const QUEUE_PRIORITY: Readonly<Record<string, number>> = { high: 50, normal: 100, low: 150 };
-
 /**
  * Starts, cancels and reads captionings. A captioning starts from the API,
  * from the order `caption_file`, or on its own when the file manager says a
  * new medium is available and `AUTO_CAPTION` is on. A repeated `request.uuid`
- * creates no new work; a file never has two captionings at once.
+ * creates no new work, not even after the captioning was removed by the
+ * retention; a file never has two captionings in progress at once.
+ *
+ * Whether a request may start is decided by the {@link AdmissionPolicy} in the
+ * transaction that creates it: through the API a refusal is an answer (`409`,
+ * `422`) and nothing is written; an order refused is written failed at once,
+ * with `captioning_failed`, and nothing is queued for it.
  *
  * A file whose automatic captions this service already stored is captioned
  * again, and the new automatic captions replace the old ones, when
  * `EXISTING_AUTO_CAPTIONS=replace`. With `keep` it is captioned again only
- * when the request says `force`: the API answers `409 auto_captions_exist`,
- * the order ends in `captioning_failed` with that code, and a new medium
- * announced again is left alone. A caption put there by a person is never
+ * when the request says `force`. A caption put there by a person is never
  * replaced, whatever the setting.
  */
 @Injectable()
 export class CaptioningsService {
+    private readonly logger = new Logger(CaptioningsService.name);
+
     private readonly autoCaption: boolean;
 
     private readonly mediaTypes: readonly string[];
 
     private readonly defaultTargets: readonly string[];
 
-    private readonly maxTargets: number;
-
-    private readonly keepExisting: boolean;
-
     public constructor(
         config: ConfigService,
         private readonly prisma: PrismaService,
         private readonly ledger: CaptioningLedger,
-        private readonly outbox: EventOutbox,
-        private readonly queue: ProcessQueueService,
+        private readonly policy: AdmissionPolicy,
         private readonly manualCaptions: ManualCaptionAnswers,
     ) {
         this.autoCaption = config.getOrThrow<boolean>("AUTO_CAPTION");
         this.mediaTypes = config.getOrThrow<string[]>("CAPTION_MEDIA_TYPES");
         this.defaultTargets = config.getOrThrow<string[]>("DEFAULT_TARGET_LANGUAGES").map((language) => language.toLowerCase());
-        this.maxTargets = config.getOrThrow<number>("MAX_TARGETS");
-        this.keepExisting = config.getOrThrow<string>("EXISTING_AUTO_CAPTIONS") === "keep";
     }
 
     /**
@@ -71,127 +68,124 @@ export class CaptioningsService {
      * @param requester - Who asks.
      * @param body - The request.
      * @returns The captioning and whether it is new.
+     * @throws ProblemError 409 or 422 when the request may not start.
      */
     public async submit(requester: Requester, body: CaptioningBody): Promise<Submission> {
         const targets = body.target_languages ?? this.defaultTargets;
-
-        if (targets.length > this.maxTargets) throw ProblemError.unprocessable("too_many_languages", `At most ${this.maxTargets} target languages.`);
-
-        const repeated = body.request.uuid ? await this.prisma.captioning.findUnique({ where: { uuid: body.request.uuid } }) : null;
-
-        if (!repeated && await this.inProgress(body.file.uuid)) throw ProblemError.conflict("captioning_in_progress", "The file already has a captioning in progress; cancel it or wait for it to end.");
-        if (!repeated && !body.force && await this.keeps(body.file.uuid)) {
-            throw ProblemError.conflict("auto_captions_exist", "The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them.");
-        }
-
-        return await this.create(requester, {
+        const data: NewCaptioning = {
             uuid: body.request.uuid ?? randomUUID(),
             ...(body.request.reference ? { reference: body.request.reference } : {}),
             priority: body.request.priority,
             fileUuid: body.file.uuid,
             ...(body.source_language ? { sourceLanguage: body.source_language } : {}),
             targets,
-        });
+        };
+
+        try {
+            return await runTransaction(async () => {
+                const known = await this.known(requester, data.uuid);
+
+                if (known) return known;
+
+                const refusal = await this.policy.refusal(data.fileUuid, targets.length, body.force);
+
+                if (refusal) throw CaptioningsService.problemOf(refusal);
+
+                return { captioning: await this.ledger.opened(requester, data, null), created: true };
+            });
+        } catch (error) {
+            if (!AdmissionPolicy.isUniqueViolation(error)) throw error;
+
+            const known = await this.known(requester, data.uuid);
+
+            if (known) return known;
+
+            throw CaptioningsService.problemOf(AdmissionPolicy.inProgress());
+        }
     }
 
     /**
-     * Takes the order `caption_file`.
+     * Takes the order `caption_file`. A refused order leaves a failed
+     * captioning, so that the requester hears why in `captioning_failed`. An
+     * order delivered again after the retention removed its captioning starts
+     * nothing.
      *
      * @param order - The order.
-     * @returns The captioning and whether it is new.
+     * @returns The captioning and whether it is new, or `null` when its captioning was removed.
      */
-    public async submitOrder(order: CaptionFileOrder): Promise<Submission> {
+    public async submitOrder(order: CaptionFileOrder): Promise<Submission | null> {
         const targets = order.target_languages ?? this.defaultTargets;
-        const refusal = await this.prisma.captioning.findUnique({ where: { uuid: order.request.uuid } }) ? null : await this.refusalOf(order, targets.length);
-        const submission = await this.create(ORDER_REQUESTER, {
+        const data: NewCaptioning = {
             uuid: order.request.uuid,
             ...(order.request.reference ? { reference: order.request.reference } : {}),
             priority: order.request.priority,
             fileUuid: order.file.uuid,
             ...(order.source_language ? { sourceLanguage: order.source_language } : {}),
-            targets: targets.slice(0, this.maxTargets),
-        });
+            targets: targets.slice(0, this.policy.maxTargets),
+        };
 
-        if (refusal && submission.created) await this.ledger.fail(order.request.uuid, { ...refusal, retryable: false });
+        try {
+            return await runTransaction(async () => {
+                const known = await this.known(ORDER_REQUESTER, data.uuid);
 
-        return submission;
-    }
+                if (known !== undefined) return known;
 
-    /**
-     * Why an order may not start, when it may not: too many languages, a
-     * captioning of the file already in progress, or automatic captions kept.
-     * The captioning is then created and failed at once, so that the requester
-     * hears it in `captioning_failed`.
-     *
-     * @param order - The order.
-     * @param targets - How many target languages it asks for.
-     * @returns The reason, or `null`.
-     */
-    private async refusalOf(order: CaptionFileOrder, targets: number): Promise<{ reason_code: string; message: string } | null> {
-        if (targets > this.maxTargets) return { reason_code: "too_many_languages", message: `At most ${this.maxTargets} target languages.` };
-        if (await this.inProgress(order.file.uuid)) return { reason_code: "captioning_in_progress", message: "The file already has a captioning in progress." };
-        if (!order.force && await this.keeps(order.file.uuid)) return { reason_code: "auto_captions_exist", message: "The file already has automatic captions and EXISTING_AUTO_CAPTIONS is keep; send force: true to replace them." };
+                const refusal = await this.policy.refusal(data.fileUuid, targets.length, order.force ?? false);
 
-        return null;
-    }
+                return { captioning: await this.ledger.opened(ORDER_REQUESTER, data, refusal ? CaptioningsService.failureOf(refusal) : null), created: true };
+            });
+        } catch (error) {
+            if (!AdmissionPolicy.isUniqueViolation(error)) throw error;
 
-    /**
-     * Whether a file has a captioning in progress: a file never has two at once.
-     *
-     * @param fileUuid - The file.
-     * @returns Whether it has.
-     */
-    private async inProgress(fileUuid: string): Promise<boolean> {
-        return await this.prisma.captioning.count({ where: { fileUuid, status: { in: [...ACTIVE_STATUSES] } } }) > 0;
-    }
+            const known = await this.known(ORDER_REQUESTER, data.uuid);
 
-    /**
-     * Whether a new captioning of a file must be refused because its automatic
-     * captions are kept: `EXISTING_AUTO_CAPTIONS=keep` and this service has
-     * stored automatic captions of the file before.
-     *
-     * @param fileUuid - The file.
-     * @returns Whether to refuse it.
-     */
-    private async keeps(fileUuid: string): Promise<boolean> {
-        if (!this.keepExisting) return false;
+            if (known !== undefined) return known;
 
-        return await this.prisma.track.count({ where: { status: TrackStatus.STORED, captioning: { fileUuid } } }) > 0;
+            return { captioning: await this.ledger.opened(ORDER_REQUESTER, data, CaptioningsService.failureOf(AdmissionPolicy.inProgress())), created: true };
+        }
     }
 
     /**
      * Takes `file_available`: starts a captioning when `AUTO_CAPTION` is on, the
      * media type is one of `CAPTION_MEDIA_TYPES`, a rendition has audio and the
-     * file has no captioning in progress. Otherwise does nothing. When the
-     * event lists the attachments of the file and none is a caption written by
-     * a person, that is kept, so that the file manager is not asked later.
+     * file has no captioning in progress nor automatic captions kept.
+     * Otherwise does nothing. When the event lists the attachments of the file
+     * and none is a caption written by a person, that is kept, so that the file
+     * manager is not asked later.
      *
      * @param event - The event.
      * @returns The captioning started, or `null`.
      */
     public async fromFileAvailable(event: FileAvailable): Promise<Captioning | null> {
         if (!this.autoCaption || !this.mediaTypes.some((prefix) => event.file.media_type.startsWith(prefix))) return null;
-
         if (!event.renditions.some((one) => one.has_audio)) return null;
 
-        const active = await this.prisma.captioning.count({ where: { fileUuid: event.file.uuid, status: { in: [...ACTIVE_STATUSES] } } });
+        let captioning: Captioning | null;
 
-        if (active > 0 || await this.keeps(event.file.uuid)) return null;
+        try {
+            captioning = await runTransaction(async () => {
+                if (await this.policy.leavesAlone(event.file.uuid)) return null;
 
-        const submission = await this.create(FILE_REQUESTER, {
-            uuid: randomUUID(),
-            priority: "normal",
-            fileUuid: event.file.uuid,
-            targets: this.defaultTargets.slice(0, this.maxTargets),
-            library: event.file.library,
-            fileName: event.file.name,
-        });
+                return await this.ledger.opened(FILE_REQUESTER, {
+                    uuid: randomUUID(),
+                    priority: "normal",
+                    fileUuid: event.file.uuid,
+                    targets: this.defaultTargets.slice(0, this.policy.maxTargets),
+                    library: event.file.library,
+                    fileName: event.file.name,
+                }, null);
+            });
+        } catch (error) {
+            if (AdmissionPolicy.isUniqueViolation(error)) return null;
 
-        if (submission.created && event.attachments && !CaptionChoice.hasManual(event.attachments)) {
-            await this.manualCaptions.keep(submission.captioning.uuid, { found: false, reason: "none" });
+            throw error;
         }
 
-        return submission.captioning;
+        if (captioning && event.attachments && !CaptionChoice.hasManual(event.attachments)) {
+            await this.manualCaptions.keep(captioning.uuid, { found: false, reason: "none" });
+        }
+
+        return captioning;
     }
 
     /**
@@ -232,29 +226,8 @@ export class CaptioningsService {
      */
     public async cancelOrder(uuid: string): Promise<void> {
         await runTransaction(async () => {
-            const existing = await activeClient().captioning.findUnique({ where: { uuid } });
-
-            if (existing) {
-                await this.ledger.cancel(uuid);
-
-                return;
-            }
-
-            const created = await activeClient().captioning.createManyAndReturn({
-                data: [{
-                    uuid,
-                    source: CaptioningSource.order,
-                    owner: ORDER_REQUESTER.subject,
-                    fileUuid: "00000000-0000-0000-0000-000000000000",
-                    targets: [],
-                    status: CaptioningStatus.CANCELED,
-                    finishedAt: new Date(),
-                    history: [CaptioningsService.step("canceled", "canceled before it arrived")] as Prisma.InputJsonValue,
-                }],
-                skipDuplicates: true,
-            });
-
-            if (created.length === 0) await this.ledger.cancel(uuid);
+            if (await this.prisma.captioningTombstone.findUnique({ where: { uuid } })) return;
+            if (!await this.ledger.canceledBeforeArrival(uuid, ORDER_REQUESTER)) await this.ledger.cancel(uuid);
         });
     }
 
@@ -273,7 +246,8 @@ export class CaptioningsService {
 
     /**
      * Lists the captionings the requester may see, newest first, one page by
-     * number or, with a cursor, the page after the one the cursor ends.
+     * number or, with a cursor, the page after the one the cursor ends. A
+     * cancellation that arrived before its captioning is not listed.
      *
      * @param requester - Who asks.
      * @param query - Filters and page.
@@ -287,7 +261,7 @@ export class CaptioningsService {
             ...(requester.seesAll ? {} : { owner: requester.subject }),
             ...(query.status ? { status: query.status.toUpperCase() as CaptioningStatus } : {}),
             ...(query.reference !== undefined ? { reference: query.reference } : {}),
-            ...(query.file_uuid ? { fileUuid: query.file_uuid } : {}),
+            ...(query.file_uuid ? { fileUuid: query.file_uuid } : { fileUuid: { not: CaptioningLedger.NO_FILE } }),
         };
         const after = query.cursor ? CursorUtils.decode(query.cursor, ["created_at", "uuid"]) : null;
         const page = query.page ?? 1;
@@ -316,60 +290,51 @@ export class CaptioningsService {
     }
 
     /**
-     * A step of the history, stamped now.
+     * The answer of the API to a refusal.
      *
-     * @param status - The status reached.
-     * @param reason - Why, when it matters.
-     * @returns The step.
+     * @param refusal - Why the request may not start.
+     * @returns The problem: `422` for too many languages, `409` otherwise.
      */
-    public static step(status: string, reason?: string): Record<string, string> {
-        return { status, at: new Date().toISOString(), ...(reason ? { reason } : {}) };
+    private static problemOf(refusal: Refusal): ProblemError {
+        return refusal.code === "too_many_languages" ? ProblemError.unprocessable(refusal.code, refusal.message) : ProblemError.conflict(refusal.code, refusal.message);
     }
 
-    private async create(requester: Requester, data: NewCaptioning): Promise<Submission> {
-        try {
-            return await runTransaction(async () => {
-                const existing = await activeClient().captioning.findUnique({ where: { uuid: data.uuid } });
-
-                if (existing) return this.repeated(requester, existing);
-
-                const captioning = await activeClient().captioning.create({
-                    data: {
-                        uuid: data.uuid,
-                        reference: data.reference ?? null,
-                        priority: data.priority,
-                        source: requester.source,
-                        owner: requester.subject,
-                        fileUuid: data.fileUuid,
-                        libraryProvider: data.library?.provider ?? null,
-                        libraryExternalId: data.library?.external_id ?? null,
-                        fileName: data.fileName ?? null,
-                        rendition: data.rendition ?? null,
-                        sourceLanguage: data.sourceLanguage ?? null,
-                        targets: [...data.targets] as Prisma.InputJsonValue,
-                        status: CaptioningStatus.WAITING,
-                        history: [CaptioningsService.step("waiting")] as Prisma.InputJsonValue,
-                    },
-                });
-
-                await this.queue.enqueue(ProcessType.CAPTIONING_START, { captioningUuid: data.uuid }, { priority: QUEUE_PRIORITY[data.priority] });
-                await this.outbox.record([{ name: "captioning_started", body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: data.fileUuid }, targets: [...data.targets] } }]);
-
-                return { captioning, created: true };
-            });
-        } catch (error) {
-            if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
-
-            return this.repeated(requester, await this.prisma.captioning.findUniqueOrThrow({ where: { uuid: data.uuid } }));
-        }
+    /**
+     * The failure of an order refused: `request_<code>`.
+     *
+     * @param refusal - Why the order may not start.
+     * @returns The failure.
+     */
+    private static failureOf(refusal: Refusal): ReturnType<typeof Failures.of> {
+        return Failures.of("request", refusal.code, refusal.message);
     }
 
-    private repeated(requester: Requester, existing: Captioning): Submission {
-        if (!requester.seesAll && existing.owner !== requester.subject) {
-            throw ProblemError.conflict("request_uuid_taken", "Another requester already used this request.uuid.");
+    /**
+     * The captioning a `request.uuid` already names, when it does: the
+     * captioning itself, or, once the retention removed it, a sign that it
+     * existed, so that the same request never starts twice.
+     *
+     * @param requester - Who asks.
+     * @param uuid - The `request.uuid`.
+     * @returns The submission that stands, `null` when its captioning was removed, or `undefined` when the uuid is new.
+     * @throws ProblemError 409 when the captioning belongs to another requester, or, through the API, was removed.
+     */
+    private async known(requester: Requester, uuid: string): Promise<Submission | null | undefined> {
+        const existing = await this.prisma.captioning.findUnique({ where: { uuid } });
+
+        if (existing) {
+            if (!requester.seesAll && existing.owner !== requester.subject) throw ProblemError.conflict("request_uuid_taken", "Another requester already used this request.uuid.");
+
+            return { captioning: existing, created: false };
         }
 
-        return { captioning: existing, created: false };
+        if (!await this.prisma.captioningTombstone.findUnique({ where: { uuid } })) return undefined;
+
+        if (requester.source === CaptioningSource.api) throw ProblemError.conflict("request_uuid_taken", "This request.uuid was used by a captioning that ended and was removed.");
+
+        this.logger.warn(`Ignored the request ${uuid} delivered again after its captioning was removed`);
+
+        return null;
     }
 
     private async visible(requester: Requester, uuid: string): Promise<Captioning> {

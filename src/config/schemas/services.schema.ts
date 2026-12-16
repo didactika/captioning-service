@@ -24,7 +24,8 @@ export const NamespacesEnvironmentSchema: EnvironmentSection = {
  * `api`. Transcription and
  * translation are asked by orders on the bus (`bus`), through their API
  * (`api`), or by orders with their API as a fallback when no event arrives in
- * `POLL_FALLBACK_MS` (`both`). Keys are read from their `*_KEY_FILE` when it is
+ * `POLL_FALLBACK_MS` (`both`); a poll waits `POLL_INTERVAL_MS` while the remote work is young
+ * and longer as it ages, a tenth of its age, up to `POLL_MAX_INTERVAL_MS`. Keys are read from their `*_KEY_FILE` when it is
  * set, otherwise from `*_KEY`.
  */
 export const DependenciesEnvironmentSchema: EnvironmentSection = {
@@ -40,6 +41,7 @@ export const DependenciesEnvironmentSchema: EnvironmentSection = {
         TRANSLATION_KEY_FILE: z.string().optional(),
         SERVICE_TIMEOUT_MS: EnvironmentValues.integer(60_000, 1000),
         POLL_INTERVAL_MS: EnvironmentValues.integer(15_000, 100),
+        POLL_MAX_INTERVAL_MS: EnvironmentValues.integer(600_000, 100),
         POLL_FALLBACK_MS: EnvironmentValues.integer(600_000, 1000),
         MEDIA_GRANT_SECONDS: EnvironmentValues.integer(3_600, 60, 7 * 86_400),
         TRANSCRIPTION_MEDIA_ON_DEMAND: EnvironmentValues.flag(true),

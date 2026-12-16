@@ -1,26 +1,25 @@
 import { Injectable } from "@nestjs/common";
-import { Prisma, ProcessType, TrackStatus, type ProcessQueue } from "@prisma/client";
+import type { ProcessQueue } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
-import { activeClient, runTransaction } from "../../database/transaction-context";
 import { CaptioningLedger, TRANSLATION_STATUSES } from "../captionings/captioning-ledger";
-import { QUEUE_PRIORITY } from "../captionings/captionings.service";
-import { ProcessQueueService } from "../queue/process-queue.service";
+import Failures from "../captionings/failures";
 import SubtitleFormats from "../tracks/subtitle-formats";
-import { TranscriptReadyRunner } from "./transcript-ready.runner";
+import { ResultParts } from "./result-parts";
 import type { TrackJobDetails } from "../../types/queue/process-details.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
 
 /**
  * `TRANSLATION_READY`: once every part of the translation into one language
- * arrived, joins them, checks their fingerprint, writes the track as WebVTT
- * and queues its publication. A result that does not match fails only its track.
+ * arrived, joins them a page at a time, checks their fingerprint, writes the
+ * track as WebVTT and queues its publication. A result that does not match
+ * fails only its track, with `translation_result_mismatch`.
  */
 @Injectable()
 export class TranslationReadyRunner implements ProcessRunner {
     public constructor(
         private readonly prisma: PrismaService,
         private readonly ledger: CaptioningLedger,
-        private readonly queue: ProcessQueueService,
+        private readonly parts: ResultParts,
     ) {}
 
     /**
@@ -35,27 +34,16 @@ export class TranslationReadyRunner implements ProcessRunner {
 
         if (!captioning || !TRANSLATION_STATUSES.includes(captioning.status)) return { id: process.id, result: "skipped", reason: "the captioning is no longer translating" };
 
-        const origin = `translation:${language}`;
-        const joined = TranscriptReadyRunner.join(await this.prisma.resultPart.findMany({ where: { captioningUuid, origin } }));
+        const joined = await this.parts.join(captioningUuid, `translation:${language}`);
 
-        await runTransaction(async () => {
-            if (joined) {
-                await activeClient().track.updateMany({
-                    where: { captioningUuid, language, status: TrackStatus.PENDING },
-                    data: { status: TrackStatus.READY, content: SubtitleFormats.vtt(joined.segments), sha256: joined.first.sha256, model: joined.first.model },
-                });
-                await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid, language }, { priority: QUEUE_PRIORITY[captioning.priority] });
-            } else {
-                await activeClient().track.updateMany({
-                    where: { captioningUuid, language, status: TrackStatus.PENDING },
-                    data: { status: TrackStatus.FAILED, failure: { reason_code: "result_mismatch", message: "The parts of the translation do not match its fingerprint.", retryable: true } as Prisma.InputJsonValue },
-                });
-                await this.ledger.closeIfDone(captioningUuid);
-            }
+        if (!joined) {
+            await this.ledger.trackFailed(captioningUuid, language, Failures.of("translation", "result_mismatch", "The parts of the translation do not match its fingerprint."));
 
-            await activeClient().resultPart.deleteMany({ where: { captioningUuid, origin } });
-        });
+            return { id: process.id, result: "skipped", reason: "translation_result_mismatch" };
+        }
 
-        return joined ? { id: process.id, result: "succeeded", reason: `${joined.segments.length} segments` } : { id: process.id, result: "skipped", reason: "result_mismatch" };
+        await this.ledger.trackReady(captioningUuid, language, { content: SubtitleFormats.vtt(joined.segments), sha256: joined.first.sha256, model: joined.first.model });
+
+        return { id: process.id, result: "succeeded", reason: `${joined.segments.length} segments` };
     }
 }

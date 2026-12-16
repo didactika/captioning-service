@@ -5,7 +5,12 @@ enum CaptioningStatus {
   TRANSCRIBED
   TRANSLATION_REQUESTED
   TRANSLATING
+  /// Every text is ready, or failed, and the stores of the tracks are awaited.
+  PUBLISHING
+  /// Every track was stored or kept.
   COMPLETED
+  /// At least one track was stored or kept and at least one failed.
+  COMPLETED_WITH_FAILURES
   FAILED
   CANCELED
 
@@ -38,6 +43,8 @@ enum TrackKind {
 enum TrackStatus {
   PENDING
   READY
+  /// Sent to the file manager by the bus; its answer is awaited.
+  STORING
   STORED
   KEPT
   FAILED
@@ -47,6 +54,9 @@ enum TrackStatus {
 }
 
 /// The captioning of one file: from its audio to its caption tracks stored in the file manager.
+///
+/// A file has at most one captioning that has not ended: the partial unique index
+/// `captioning_one_active_per_file` (migration 20261216100100), which Prisma cannot declare.
 model Captioning {
   uuid              String             @id @db.Uuid
   reference         String?            @db.VarChar(200)
@@ -75,6 +85,16 @@ model Captioning {
   transcribedAt     DateTime?          @map("transcribed_at") @db.Timestamptz(3)
   startedAt         DateTime?          @map("started_at") @db.Timestamptz(3)
   finishedAt        DateTime?          @map("finished_at") @db.Timestamptz(3)
+  /// What the captioning waits for: none, file_manager.read_grant, file_manager.attachment, transcription.queue, transcription.media, translation.queue, file_manager.store or captioning.job. Written only by the ledger.
+  waitingOn         String             @default("none") @map("waiting_on") @db.VarChar(40)
+  /// When the captioning is given up on unless something moves it first; null once it ended. Written only by the ledger, by the clock of the database.
+  deadlineAt        DateTime?          @map("deadline_at") @db.Timestamptz(3)
+  /// When the captioning last moved, or last heard of progress from another service.
+  lastProgressAt    DateTime?          @map("last_progress_at") @db.Timestamptz(3)
+  /// When the order of the current stage was sent again because its deadline passed; null until then.
+  resentAt          DateTime?          @map("resent_at") @db.Timestamptz(3)
+  /// The uuids of the read grants issued for the captioning, revoked when it ends. Never their addresses.
+  grants            Json               @default("[]")
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -88,6 +108,7 @@ model Captioning {
   @@index([createdAt, uuid])
   @@index([status, finishedAt])
   @@index([reference])
+  @@index([deadlineAt])
   @@map("captioning")
   @@schema("captioning")
 }
@@ -104,6 +125,8 @@ model Track {
   key            String?     @db.VarChar(100)
   failure        Json?
   storedAt       DateTime?   @map("stored_at") @db.Timestamptz(3)
+  /// How many times the track was sent to the file manager by the bus.
+  storeAttempts  Int         @default(0) @map("store_attempts")
 
   captioning Captioning @relation(fields: [captioningUuid], references: [uuid], onDelete: Cascade)
 
@@ -124,5 +147,16 @@ model ResultPart {
 
   @@id([captioningUuid, origin, index])
   @@map("result_part")
+  @@schema("captioning")
+}
+
+/// The uuid of a captioning the retention removed, so that its order delivered again starts nothing.
+model CaptioningTombstone {
+  uuid       String    @id @db.Uuid
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  removedAt  DateTime  @default(now()) @map("removed_at") @db.Timestamptz(3)
+
+  @@index([removedAt])
+  @@map("captioning_tombstone")
   @@schema("captioning")
 }

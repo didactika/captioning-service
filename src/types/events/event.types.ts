@@ -1,3 +1,5 @@
+import type { FailureStage, TrackFailureCause } from "../captionings/failure.types";
+
 /** What a message says of a captioning; nothing else of it travels. */
 export interface CaptioningReferenceBody {
     /** The `uuid` of the captioning: the `request.uuid` of whoever asked, or one of the service. */
@@ -11,11 +13,22 @@ export interface FileReferenceBody {
     uuid: string;
 }
 
-/** Why a captioning could not be completed. */
+/** Why a captioning, or one of its tracks, could not be completed. */
 export interface FailureBody {
+    /** The stage it failed in. */
+    stage: FailureStage;
+    /** Stable code, always `<stage>_<cause>`. */
     reason_code: string;
+    /** What happened, in words. */
     message: string;
+    /** Whether asking again for the captioning of the file, with a new `request.uuid`, may succeed. */
     retryable: boolean;
+}
+
+/** Why a track failed: its failure, and whether it failed by itself or with its captioning. */
+export interface TrackFailureBody extends FailureBody {
+    /** `track` when the track failed by itself, `captioning` when the captioning failed or was canceled with the track open. */
+    cause: TrackFailureCause;
 }
 
 /** How one track of a captioning ended. */
@@ -35,14 +48,23 @@ export interface SegmentBody {
     language?: string;
 }
 
+/** An alert for the operators, published as `notification_generated`. */
+export interface NotificationBody {
+    /** `captioning_job_failed`, `remote_cancel_undelivered` or `service_access_denied`. */
+    kind: "captioning_job_failed" | "remote_cancel_undelivered" | "service_access_denied";
+    severity: "warning" | "error";
+    details_version: number;
+    details: Record<string, unknown>;
+}
+
 /** Every message the service writes to its outbox: its own events, and the orders it sends to other services. */
 export type ServiceEvent =
     | { name: "captioning_started"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; targets: string[] } }
-    | { name: "caption_published"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: { language: string; kind: "original" | "translated"; key: string; status: "stored" | "kept" } } }
-    | { name: "captioning_completed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; language: string | null; tracks: TrackOutcomeBody[] } }
+    | { name: "caption_published"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: { language: string; kind: "original" | "translated"; key: string; status: "stored" | "kept" }; after_end?: boolean } }
+    | { name: "captioning_completed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; status: "completed" | "completed_with_failures"; language: string | null; tracks: TrackOutcomeBody[] } }
     | { name: "captioning_failed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; failure: FailureBody } }
     | { name: "captioning_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody } }
-    | { name: "notification_generated"; body: { notification: { kind: string; severity: "warning" | "error"; details_version: number; details: Record<string, unknown> } } }
+    | { name: "notification_generated"; body: { notification: NotificationBody } }
     | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url?: string; content_type?: string }; options: { languages: string[] } } }
     | { name: "provide_media"; namespace: string; body: { request: { uuid: string }; media: { url: string } } }
     | { name: "cancel_transcription"; namespace: string; body: { request: { uuid: string } } }
