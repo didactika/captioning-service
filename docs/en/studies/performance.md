@@ -103,3 +103,15 @@ The time of one captioning in this run is that of the queue it waits in, not of 
 2. `DATABASE_URL=<database> npx prisma migrate deploy`.
 3. `BENCH_DATABASE_URL=<database> BENCH_RABBITMQ_URL=<broker> BENCH_CAPTIONINGS=2000 BENCH_MANUAL=1050 node tools/bench-flow.mjs`. The database is emptied, so its name must contain `bench`. `BENCH_LATENCY_MS` delays every answer of the stand-ins, `BENCH_STAGGER_MS` spaces the events of one answer, and with `pg_stat_statements` installed the busiest statements are printed too.
 4. `BENCH_DATABASE_URL=<database> BENCH_CAPTIONINGS=20000 node tools/bench-database.mjs` for the statements.
+
+## The worker, the pool and the queue tables, as in the other services
+
+Measured on 16 December 2026 in the same way, after the transcription and translation services found these in their own queues: `jit=off` on every connection, the claim of every kind updating its rows by an array of ids, kinds found empty skipped for a second unless a job that feeds them ends, a single result written without a transaction, the operations counting only open jobs and the bus figures of the namespace, and autovacuum thresholds for the busiest tables.
+
+| Statement, 20 000 captionings and 3 050 starts waiting | Before (ms) | After (ms) |
+|---|---|---|
+| Claim of every kind | 3.9 (joined to the picked set) | 4.6 (by an array of ids) |
+| Queue counts of the operations | 26.9 | 1.5 |
+| Bus figures of the last hour | 4.1 | 0.5 |
+
+The claims of this service are cheap enough that PostgreSQL never compiled them (with JIT on or off they take the same) and the planner joined the picked rows through the primary key, so neither change moves them here; they are kept so that a larger queue or a worse estimate cannot turn them into the slow plans the other services met. A bulk of 450 captionings drained in 95 s on average both before and after (84, 92 and 110 s before; 97, 91 and 98 s after), with the same statements and commits: almost every job of this service is queued by the subscriber, not by another job, so a kind found empty is asked for again at most a second later, which this run did not show.

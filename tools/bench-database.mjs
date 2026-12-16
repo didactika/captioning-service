@@ -10,7 +10,8 @@
  *   BENCH_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/captioning_bench \
  *   BENCH_CAPTIONINGS=20000 node tools/bench-database.mjs
  *
- * BENCH_RUNS (default 5) is how many times each statement is timed; the median
+ * Every statement runs without the JIT compiler, as the service runs them;
+ * BENCH_JIT=on times them with it. BENCH_RUNS (default 5) is how many times each statement is timed; the median
  * is printed. BENCH_SEED=false times the statements on what is already there.
  */
 import pg from "pg";
@@ -25,7 +26,7 @@ if (!/bench/.test(new URL(url || "postgresql://x/none").pathname)) {
     process.exit(1);
 }
 
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: url, ...(process.env.BENCH_JIT === "on" ? {} : { options: "-c jit=off" }) });
 
 await client.connect();
 
@@ -115,6 +116,12 @@ if (seed) {
     await client.query(`
         INSERT INTO "operations"."audit_log" ("subject", "action", "target", "target_uuid", "result", "created_at")
         SELECT 'client-1', 'captioning.create', 'captioning', md5('captioning' || i)::uuid, 'ok', now() - ((i % 525600) || ' minutes')::interval FROM generate_series(1, $1::int) AS i`, [size]);
+    if (process.env.BENCH_BULK) {
+        await client.query(`INSERT INTO "operations"."process_queue" ("type", "status", "details", "priority", "attempts", "dedupe_key", "available_at", "created_at", "updated_at")
+            SELECT 'CAPTIONING_START', 'PENDING', jsonb_build_object('captioningUuid', md5('bulk' || i)::uuid), 100, 0, 'CAPTIONING_START|bulk|' || i, now(), now(), now()
+            FROM generate_series(1, $1::int) AS i`, [Number(process.env.BENCH_BULK)]);
+    }
+
     await client.query("SET session_replication_role = origin");
     await client.query("VACUUM ANALYZE");
     console.log(`Seeded ${size} captionings in ${((Date.now() - started) / 1000).toFixed(1)} s`);
@@ -149,15 +156,20 @@ const statements = {
             ORDER BY candidate."priority" ASC, candidate."available_at" ASC, candidate."id" ASC LIMIT 8 FOR UPDATE SKIP LOCKED)
         UPDATE "operations"."process_queue" SET "status" = 'PROCESSING', "locked_by" = 'bench', "locked_at" = NOW(), "updated_at" = NOW()
         FROM "candidates" WHERE "process_queue"."id" = "candidates"."id" RETURNING "process_queue"."id"`,
-    "queue: claim every kind in one statement": `WITH "candidates" AS MATERIALIZED (SELECT "picked"."id" FROM unnest('{CAPTIONING_START,MEDIA_PROVISION,TRANSCRIPTION_POLL,TRANSCRIPT_READY,TRANSLATION_POLL,TRANSLATION_READY,TRACK_PUBLICATION,RETENTION_CLEANUP,REMOTE_CANCELLATION}'::"operations"."ProcessType"[], '{2,2,8,2,8,2,8,1,8}'::int[]) AS "kind"("type", "room")
+    "queue: claim every kind, joined to the picked set (before)": `WITH "candidates" AS MATERIALIZED (SELECT "picked"."id" FROM unnest('{CAPTIONING_START,MEDIA_PROVISION,TRANSCRIPTION_POLL,TRANSCRIPT_READY,TRANSLATION_POLL,TRANSLATION_READY,TRACK_PUBLICATION,RETENTION_CLEANUP,REMOTE_CANCELLATION}'::"operations"."ProcessType"[], '{2,2,8,2,8,2,8,1,8}'::int[]) AS "kind"("type", "room")
         CROSS JOIN LATERAL (SELECT c."id" FROM "operations"."process_queue" c WHERE c."type" = "kind"."type" AND c."status" IN ('PENDING','RETRYING') AND c."available_at" <= NOW()
         ORDER BY c."priority", c."available_at", c."id" LIMIT "kind"."room" FOR UPDATE SKIP LOCKED) AS "picked")
         UPDATE "operations"."process_queue" SET "status" = 'PROCESSING', "locked_by" = 'bench', "locked_at" = NOW() FROM "candidates" WHERE "process_queue"."id" = "candidates"."id"`,
+    "queue: claim every kind, by an array of ids": `WITH "candidates" AS MATERIALIZED (SELECT "picked"."id" FROM unnest('{CAPTIONING_START,MEDIA_PROVISION,TRANSCRIPTION_POLL,TRANSCRIPT_READY,TRANSLATION_POLL,TRANSLATION_READY,TRACK_PUBLICATION,RETENTION_CLEANUP,REMOTE_CANCELLATION}'::"operations"."ProcessType"[], '{2,2,8,2,8,2,8,1,8}'::int[]) AS "kind"("type", "room")
+        CROSS JOIN LATERAL (SELECT c."id" FROM "operations"."process_queue" c WHERE c."type" = "kind"."type" AND c."status" IN ('PENDING','RETRYING') AND c."available_at" <= NOW()
+        ORDER BY c."priority", c."available_at", c."id" LIMIT "kind"."room" FOR UPDATE SKIP LOCKED) AS "picked")
+        UPDATE "operations"."process_queue" SET "status" = 'PROCESSING', "locked_by" = 'bench', "locked_at" = NOW() WHERE "process_queue"."id" = ANY(ARRAY(SELECT "id" FROM "candidates"))`,
     "queue: recover expired leases": `UPDATE "operations"."process_queue" SET "status" = 'PENDING', "attempts" = "attempts" + 1, "locked_by" = NULL, "locked_at" = NULL, "updated_at" = NOW()
         WHERE "status" = 'PROCESSING' AND "type" = ANY('{CAPTIONING_START,MEDIA_PROVISION,TRANSCRIPTION_POLL,TRANSCRIPT_READY,TRANSLATION_POLL,TRANSLATION_READY,TRACK_PUBLICATION,RETENTION_CLEANUP,REMOTE_CANCELLATION}'::"operations"."ProcessType"[])
           AND "locked_at" <= NOW() - interval '5 minutes'`,
     "queue: count waiting": `SELECT COUNT(*) FROM "operations"."process_queue" WHERE "type" IN ('CAPTIONING_START','MEDIA_PROVISION','TRANSCRIPTION_POLL','TRANSCRIPT_READY','TRANSLATION_POLL','TRANSLATION_READY','TRACK_PUBLICATION','RETENTION_CLEANUP','REMOTE_CANCELLATION') AND "status" IN ('PENDING','RETRYING')`,
-    "queue: operations by type and status": "SELECT \"type\", \"status\", COUNT(*), MIN(\"available_at\") FROM \"operations\".\"process_queue\" GROUP BY \"type\", \"status\"",
+    "queue: operations by type and status, whole table (before)": "SELECT \"type\", \"status\", COUNT(*), MIN(\"available_at\") FROM \"operations\".\"process_queue\" GROUP BY \"type\", \"status\"",
+    "queue: operations by type and status, open jobs only": "SELECT \"type\", \"status\", COUNT(*), MIN(\"available_at\") FROM \"operations\".\"process_queue\" WHERE \"status\" IN ('PENDING', 'PROCESSING', 'RETRYING', 'FAILED') GROUP BY \"type\", \"status\"",
     "sweeper: past deadline": `SELECT "uuid" FROM "captioning"."captioning" WHERE "deadline_at" <= now() AND "status"::text IN (${ACTIVE}) ORDER BY "deadline_at" LIMIT 100`,
     "sweeper: complete parts": `SELECT "part"."captioning_uuid"::text AS "uuid", "part"."origin" FROM "captioning"."result_part" AS "part"
         JOIN "captioning"."captioning" AS "captioning" ON "captioning"."uuid" = "part"."captioning_uuid"
@@ -193,6 +205,7 @@ const statements = {
     "outbox: claim one": `UPDATE "resilientmq"."outbox_events" SET "status" = 'PUBLISHING', "fencingToken" = 'bench', "attempt" = "attempt" + 1 WHERE "namespace" = 'captioning' AND "messageId" = '${(await client.query("SELECT \"messageId\" FROM \"resilientmq\".\"outbox_events\" WHERE \"status\" = 'PENDING_PUBLICATION' LIMIT 1")).rows[0]?.messageId}'
         AND (("status" IN ('PENDING_PUBLICATION','PUBLICATION_ERROR') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= now())) OR ("status" = 'PUBLISHING' AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= now())))`,
     "inbox: claim one": `UPDATE "resilientmq"."inbox_events" SET "status" = 'PROCESSING' WHERE "namespace" = 'captioning' AND "serviceId" = 'subscriber' AND "messageId" = '${(await client.query("SELECT \"messageId\" FROM \"resilientmq\".\"inbox_events\" LIMIT 1")).rows[0]?.messageId}' AND "status" IN ('RECEIVED','RETRY')`,
+    "operations: messages of the last hour of the namespace": "SELECT \"name\", COUNT(*) FROM \"resilientmq\".\"metric_events\" WHERE \"namespace\" = 'captioning' AND \"timestamp\" >= now() - interval '1 hour' GROUP BY \"name\"",
     "operations: messages of the last hour": "SELECT \"name\", COUNT(*) FROM \"resilientmq\".\"metric_events\" WHERE \"timestamp\" >= now() - interval '1 hour' GROUP BY \"name\"",
     "operations: calls of the last hour": "SELECT \"service\", count(*), count(*) FILTER (WHERE \"status\" = 'failed'), avg((\"details\"->>'durationMs')::numeric)::float FROM \"operations\".\"service_call\" WHERE \"created_at\" >= now() - interval '1 hour' GROUP BY 1 ORDER BY 1",
     "retention: finished jobs": "DELETE FROM \"operations\".\"process_queue\" WHERE \"id\" IN (SELECT \"id\" FROM \"operations\".\"process_queue\" WHERE \"status\" IN ('COMPLETED', 'CANCELED', 'SKIPPED') AND \"updated_at\" < now() - make_interval(days => 7) LIMIT 5000)",
