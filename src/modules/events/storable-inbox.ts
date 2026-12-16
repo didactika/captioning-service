@@ -4,12 +4,14 @@ import StorableText from "../../shared/utils/storable-text.utils";
 /**
  * The inbox of the subscriber, which keeps every message it takes as JSON
  * before its handler runs. PostgreSQL refuses to store a NUL character or
- * broken UTF-16 in JSON, and the library answers a message it could not
- * record by putting it back in the queue: one such message would come back
- * for ever. This store records a copy of the message in which those
- * characters are written as U+FFFD, so the message is recorded once and its
- * handler sets it aside as off its schema. The handler always reads the
- * message as it came.
+ * broken UTF-16, and the library answers a message it could not record by
+ * putting it back in the queue: one such message would come back for ever.
+ * This store records a copy of the message in which those characters are
+ * written as U+FFFD, in its payload, its properties, its id, its type and its
+ * routing key, and in the error a transition records, so the message is
+ * recorded once and its handler answers it or sets it aside. The handler
+ * always reads the message as it came, so that its signature is checked on
+ * what was signed.
  */
 export class StorableInbox implements ConsumerEventStore {
     /**
@@ -24,9 +26,18 @@ export class StorableInbox implements ConsumerEventStore {
      * @returns The message, or a copy that can be stored.
      */
     public static recordOf(event: EventMessage): EventMessage {
-        if (StorableText.within(event.payload) && StorableText.within(event.properties ?? null)) return event;
+        const texts = [event.messageId, event.type ?? "", event.routingKey ?? ""];
 
-        return { ...event, payload: StorableText.cleaned(event.payload), ...(event.properties ? { properties: StorableText.cleaned(event.properties) as EventMessage["properties"] } : {}) };
+        if (texts.every((text) => StorableText.is(text)) && StorableText.within(event.payload) && StorableText.within(event.properties ?? null)) return event;
+
+        return {
+            ...event,
+            messageId: StorableText.cleaned(event.messageId),
+            ...(event.type !== undefined ? { type: StorableText.cleaned(event.type) } : {}),
+            ...(event.routingKey !== undefined ? { routingKey: StorableText.cleaned(event.routingKey) } : {}),
+            payload: StorableText.cleaned(event.payload),
+            ...(event.properties ? { properties: StorableText.cleaned(event.properties) } : {}),
+        };
     }
 
     /** @inheritdoc */
@@ -36,7 +47,7 @@ export class StorableInbox implements ConsumerEventStore {
 
     /** @inheritdoc */
     public async transitionConsumeEvent(request: ConsumeTransitionRequest): Promise<boolean> {
-        return await this.store.transitionConsumeEvent({ ...request, event: StorableInbox.recordOf(request.event) });
+        return await this.store.transitionConsumeEvent({ ...request, event: StorableInbox.recordOf(request.event), ...(request.error ? { error: StorableInbox.errorOf(request.error) } : {}) });
     }
 
     /** @inheritdoc */
@@ -57,5 +68,23 @@ export class StorableInbox implements ConsumerEventStore {
     /** @inheritdoc */
     public async deleteEvent(event: EventMessage): Promise<void> {
         await this.store.deleteEvent(StorableInbox.recordOf(event));
+    }
+
+    /**
+     * The error a transition records, with its texts made storable: its
+     * message may quote what a sender wrote, such as the key it signed with.
+     *
+     * @param error - The error.
+     * @returns The error, or a copy that can be stored.
+     */
+    private static errorOf(error: Error): Error {
+        if (StorableText.is(error.name) && StorableText.is(error.message) && StorableText.is(error.stack ?? "")) return error;
+
+        const copy = new Error(StorableText.cleaned(error.message));
+
+        copy.name = StorableText.cleaned(error.name);
+        copy.stack = error.stack === undefined ? undefined : StorableText.cleaned(error.stack);
+
+        return copy;
     }
 }
