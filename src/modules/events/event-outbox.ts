@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import DatabaseClock from "../../database/database-clock";
 import { activeClient, getActiveTransaction, runTransaction } from "../../database/transaction-context";
+import { EventTooLargeError } from "./event-too-large.error";
 import { MessageSigner } from "./security/message-signer";
 import type { ServiceEvent } from "../../types/events/event.types";
 
@@ -40,6 +41,7 @@ export class EventOutbox {
      * @param when - When they happened; now, by the clock of the database, when omitted.
      * @returns Resolves once they are in the outbox.
      * @throws Error when no transaction is open.
+     * @throws EventTooLargeError when a message would be larger than `EVENT_MAX_BYTES`; nothing is written.
      */
     public async record(events: readonly ServiceEvent[], when?: Date): Promise<void> {
         if (!getActiveTransaction()) throw new Error("EventOutbox.record runs in the transaction of the change it tells about; a fact that stands alone uses recordAlone");
@@ -55,7 +57,7 @@ export class EventOutbox {
             const payload = { uuid, fired_at: firedAt.toISOString(), ...event.body };
             const size = Buffer.byteLength(JSON.stringify(payload));
 
-            if (size > limit) throw new Error(`The event ${type} takes ${size} bytes, over EVENT_MAX_BYTES (${limit})`);
+            if (size > limit) throw new EventTooLargeError(type, size, limit);
 
             return {
                 namespace,

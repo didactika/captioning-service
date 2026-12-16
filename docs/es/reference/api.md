@@ -10,12 +10,12 @@ La API HTTP es la versión 1. Todas las rutas empiezan por `/v1`, salvo las ruta
 
 | Tema | Regla |
 |---|---|
-| Credencial | `Authorization: Bearer <service key or JWT>` en todas las rutas salvo `/health/live` y `/health/ready`. Véase [Autenticación](page:guides/authentication) |
-| Cuerpos | JSON, `content-type: application/json`, como máximo `BODY_LIMIT_BYTES`. Se rechazan los campos que no figuran en el contrato |
+| Credencial | `Authorization: Bearer <service key or JWT>` en todas las rutas salvo `/health/live` y `/health/ready`. Una petición con cuerpo tiene su credencial comprobada antes de que se lea el cuerpo, y sin ella recibe `401`. Véase [Autenticación](page:guides/authentication) |
+| Cuerpos | JSON, `content-type: application/json`, como máximo `BODY_LIMIT_BYTES` (`413` por encima); cualquier otro tipo recibe `415`. Se rechazan los campos que no figuran en el contrato. Un cuerpo vacío con `content-type: application/json`, como el que envían algunos clientes con `GET` o `DELETE`, cuenta como ausencia de cuerpo |
 | Identificadores | Cada identificador es un uuid llamado `uuid`. Nunca se devuelve ningún identificador interno de la base de datos |
 | Nombres | Campos en snake_case; estados y enumeraciones en minúsculas |
 | Tiempos | ISO 8601 en UTC con milisegundos, como `2026-12-11T09:00:00.100Z`, según el reloj de la base de datos en el historial |
-| Listas | Primero los más recientes, paginadas con un `cursor` opaco |
+| Listas | Primero los más recientes, paginadas por `page` y `limit` (solo cifras decimales) o con un `cursor` opaco, devuelto tal cual |
 | Errores | `application/problem+json` con un `code` estable; véase [Errores](page:reference/errors) |
 | Límites | `RATE_LIMIT_PER_MINUTE` peticiones por minuto por identidad; `429 rate_limited` por encima |
 | Cabeceras de cada respuesta | `cache-control: no-store`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `content-security-policy: default-src 'none'; frame-ancestors 'none'` |
@@ -35,7 +35,7 @@ La API HTTP es la versión 1. Todas las rutas empiezan por `/v1`, salvo las ruta
 | `GET` | `/health/live` | Ninguno | El proceso está activo |
 | `GET` | `/health/ready` | Ninguno | El proceso puede atender: la base de datos responde |
 
-Con `captionings:read_all`, las rutas de subtitulados ven los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos; sin él, solo los propios.
+Con `captionings:read_all`, las rutas de subtitulados leen los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos; sin él, solo los propios. Nunca permite cancelar el subtitulado de otro (`404`) ni usar su `request.uuid` (`409 request_uuid_taken`).
 
 ## Subtitulados
 

@@ -50,6 +50,15 @@ export class ProblemError extends Error {
     }
 
     /**
+     * The caller has used up its requests for now.
+     *
+     * @returns The error.
+     */
+    public static rateLimited(): ProblemError {
+        return new ProblemError(429, "rate_limited", "Too many requests; try again later.");
+    }
+
+    /**
      * The state of the object does not allow the operation.
      *
      * @param code - The stable code.

@@ -18,7 +18,7 @@ A *service key* is a random credential created by the operator with the `keys` c
 |---|---|
 | Storage | The keys file (`AUTH_KEYS_FILE`) holds only an Argon2id fingerprint of each secret, never the key |
 | Checking | The `id` says which entry to check, so a key costs one check, not one per entry. Checking an Argon2id fingerprint takes tens of milliseconds on purpose |
-| Memory | A key that passed is remembered for one minute by the SHA-256 of the whole key, so that a busy client does not pay the check on every call |
+| Memory | A key that passed is remembered for one minute by the SHA-256 of the whole key, so that a busy client does not pay the check on every call. Its expiry date and its revocation still apply while it is remembered |
 | Changes | The file is read again when it changes, at most once every `AUTH_KEYS_RELOAD_SECONDS` (30 seconds); reading it again also forgets the keys remembered. Keys are added, rotated and revoked without a restart |
 | Expiry and switch | An entry may carry `expires_at` and `disabled: true` |
 | A broken file | A file that cannot be read leaves the keys as they were, and the log says so |
@@ -56,7 +56,7 @@ Every captioning belongs to the identity that started it: `key:<id>` for a servi
 
 ## Limits on requests
 
-Every identity may make `RATE_LIMIT_PER_MINUTE` requests per minute (600 by default). Calls without a credential, such as the health routes, are counted by address. Above the limit the API answers `429 rate_limited`.
+Every identity may make `RATE_LIMIT_PER_MINUTE` requests per minute (600 by default), counted by its subject once its credential is checked, so callers behind one address do not share a budget. Failed authentications are counted by address, as many per minute; an address past that is answered `429 rate_limited` before any credential is checked, so trying keys costs nothing. The health routes are not limited. The counts live in each replica of the API.
 
 With `TRUST_PROXY=true`, the address of the client is read from the headers a reverse proxy adds. Set it only when the API is behind a proxy you control; otherwise callers could forge their address.
 

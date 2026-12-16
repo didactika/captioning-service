@@ -1,19 +1,45 @@
 import { z } from "zod";
 import { PageQuerySchema } from "../../shared/http/page-query.schema";
+import StorableText from "../../shared/utils/storable-text.utils";
 
 /** A language code as the catalogues write it: ISO 639-1 or 639-3, with an optional region. */
 export const LanguageCodeSchema = z.string().trim().toLowerCase().regex(/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/, "must be a language code such as es or pt-br");
 
+/**
+ * Free text, at most `max` characters, that can be stored as it came:
+ * without NUL characters nor broken UTF-16.
+ *
+ * @param max - The most characters.
+ * @returns The schema.
+ */
+export const textSchema = (max: number): z.ZodString => z.string().max(max).refine((value) => StorableText.is(value), "must be text without NUL characters or broken UTF-16");
+
+/** `request.reference`: opaque text of the requester, given back unchanged. */
+export const ReferenceSchema = textSchema(200);
+
+/**
+ * The uuid of a file of the file manager. The nil uuid is refused: it names no
+ * file, and this service keeps it for the cancellations that arrived before
+ * their captioning.
+ */
+export const FileUuidSchema = z.uuid().refine((value) => value !== "00000000-0000-0000-0000-000000000000", "must not be the nil uuid");
+
+/**
+ * A language as another service tells it: at most 16 characters, the size
+ * this service stores. Its own catalogue decides which ones exist.
+ */
+export const ReceivedLanguageSchema = z.string().min(1).max(16);
+
 const RequestObjectSchema = z.object({
     uuid: z.uuid().optional(),
-    reference: z.string().max(200).optional(),
+    reference: ReferenceSchema.optional(),
     priority: z.enum(["high", "normal", "low"]).default("normal"),
 }).strict();
 
 /** The body of `POST /v1/captionings`, the same as the order without its envelope. */
 export const CaptioningBodySchema = z.object({
     request: RequestObjectSchema.default({ priority: "normal" }),
-    file: z.object({ uuid: z.uuid() }).strict(),
+    file: z.object({ uuid: FileUuidSchema }).strict(),
     source_language: LanguageCodeSchema.optional(),
     target_languages: z.array(LanguageCodeSchema).transform((languages) => [...new Set(languages)]).optional(),
     force: z.boolean().default(false),
@@ -21,10 +47,10 @@ export const CaptioningBodySchema = z.object({
 
 const EnvelopeSchema = z.object({ uuid: z.uuid(), fired_at: z.iso.datetime({ offset: true }) });
 
-/** The order `caption_file`. */
+/** The order `caption_file`, read tolerantly: a field this version does not know, at any level, is dropped. */
 export const CaptionFileOrderSchema = EnvelopeSchema.extend({
-    request: RequestObjectSchema.extend({ uuid: z.uuid() }),
-    file: z.object({ uuid: z.uuid() }),
+    request: z.object({ uuid: z.uuid(), reference: ReferenceSchema.optional(), priority: z.enum(["high", "normal", "low"]).default("normal") }),
+    file: z.object({ uuid: FileUuidSchema }),
     source_language: LanguageCodeSchema.optional(),
     target_languages: z.array(LanguageCodeSchema).transform((languages) => [...new Set(languages)]).optional(),
     force: z.boolean().optional(),
@@ -75,9 +101,9 @@ export const AttachmentRefusedSchema = FileManagerReplySchema.extend({
 /** `file_available` of the file manager: only what the captioning reads of it. */
 export const FileAvailableSchema = EnvelopeSchema.extend({
     file: z.object({
-        uuid: z.uuid(),
-        library: z.object({ provider: z.string(), external_id: z.string() }),
-        name: z.string(),
+        uuid: FileUuidSchema,
+        library: z.object({ provider: z.string().max(40), external_id: z.string().max(255) }),
+        name: textSchema(1024),
         media_type: z.string(),
     }),
     renditions: z.array(z.object({ key: z.string(), kind: z.string(), has_audio: z.boolean(), has_video: z.boolean(), size_bytes: z.number().nullable().optional() })).default([]),
@@ -85,40 +111,43 @@ export const FileAvailableSchema = EnvelopeSchema.extend({
 });
 
 /** `file_deleted` of the file manager. */
-export const FileDeletedSchema = EnvelopeSchema.extend({ file: z.object({ uuid: z.uuid() }) });
+export const FileDeletedSchema = EnvelopeSchema.extend({ file: z.object({ uuid: FileUuidSchema }) });
 
 /** `file_created` of the file manager: the file exists and its content has not arrived. */
 export const FileCreatedSchema = FileDeletedSchema;
 
 /** `file_imported` of the file manager: only the status of the file is read. */
 export const FileImportedSchema = EnvelopeSchema.extend({
-    file: z.object({ uuid: z.uuid(), status: z.enum(["pending_upload", "processing", "available", "failed", "expired"]) }),
+    file: z.object({ uuid: FileUuidSchema, status: z.enum(["pending_upload", "processing", "available", "failed", "expired"]) }),
 });
 
 /** `file_failed` of the file manager: the file will not become available. */
 export const FileFailedSchema = EnvelopeSchema.extend({
-    file: z.object({ uuid: z.uuid() }),
+    file: z.object({ uuid: FileUuidSchema }),
     failure: z.object({ reason_code: z.string(), message: z.string().optional() }),
 });
 
 /** `file_expired` of the file manager: the content did not arrive before its upload closed. */
 export const FileExpiredSchema = EnvelopeSchema.extend({
-    file: z.object({ uuid: z.uuid() }),
+    file: z.object({ uuid: FileUuidSchema }),
     expired_at: z.iso.datetime({ offset: true }).optional(),
 });
 
 const RequestReferenceSchema = z.object({ uuid: z.uuid(), reference: z.string().optional() });
 
-const SegmentSchema = z.object({ start_ms: z.number().int(), end_ms: z.number().int(), text: z.string(), language: z.string().optional() });
+const SegmentSchema = z.object({ start_ms: z.number().int().min(0), end_ms: z.number().int().min(0), text: z.string(), language: z.string().optional() });
+
+/** Which part of a result a message carries: its index, from 0, among `count`. */
+const PartSchema = z.object({ index: z.number().int().min(0), count: z.number().int().min(1) }).refine((part) => part.index < part.count, { message: "index must be lower than count", path: ["index"] });
 
 /** `transcription_completed`, or one of its parts. */
 export const TranscriptionCompletedSchema = EnvelopeSchema.extend({
     request: RequestReferenceSchema,
     transcript: z.object({
-        language: z.string().nullable(),
+        language: ReceivedLanguageSchema.nullable(),
         segment_count: z.number().int(),
         sha256: z.string(),
-        part: z.object({ index: z.number().int().min(0), count: z.number().int().min(1) }),
+        part: PartSchema,
         segments: z.array(SegmentSchema),
     }),
     metrics: z.object({ model: z.string().nullable().optional() }).optional(),
@@ -140,7 +169,7 @@ export const WorkCanceledSchema = WorkStartedSchema;
 export const MediaRequestedSchema = EnvelopeSchema.extend({ request: RequestReferenceSchema, attempt: z.number().int().min(1) });
 
 /** `language_detected`. */
-export const LanguageDetectedSchema = EnvelopeSchema.extend({ request: RequestReferenceSchema, language: z.string() });
+export const LanguageDetectedSchema = EnvelopeSchema.extend({ request: RequestReferenceSchema, language: ReceivedLanguageSchema });
 
 /** `translation_completed`, or one of its parts. */
 export const TranslationCompletedSchema = EnvelopeSchema.extend({
@@ -150,7 +179,7 @@ export const TranslationCompletedSchema = EnvelopeSchema.extend({
         routes: z.array(z.object({ model: z.string() })).default([]),
         item_count: z.number().int(),
         sha256: z.string(),
-        part: z.object({ index: z.number().int().min(0), count: z.number().int().min(1) }),
+        part: PartSchema,
         content: z.object({ type: z.literal("segments"), items: z.array(SegmentSchema) }),
     }),
 });
@@ -171,9 +200,12 @@ export const TranslationRequestCompletedSchema = EnvelopeSchema.extend({
     targets: z.array(z.object({ language: z.string(), status: z.enum(["done", "failed"]), reason_code: z.string().optional() })),
 });
 
+/** The position a cursor of `GET /v1/captionings` holds: the last captioning of the page before. */
+export const CaptioningCursorSchema = z.object({ created_at: z.iso.datetime({ offset: true }), uuid: z.uuid() });
+
 /** The filters of `GET /v1/captionings`. */
 export const CaptioningListQuerySchema = PageQuerySchema.extend({
     status: z.enum(["waiting", "transcription_requested", "transcribing", "transcribed", "translation_requested", "translating", "publishing", "completed", "completed_with_failures", "failed", "canceled"]).optional(),
-    reference: z.string().max(200).optional(),
+    reference: ReferenceSchema.optional(),
     file_uuid: z.uuid().optional(),
 }).strict();

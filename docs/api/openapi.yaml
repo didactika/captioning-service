@@ -10,8 +10,17 @@ info:
     on the message bus can be asked here with the same body, and followed afterwards.
 
     **Access.** Every route asks for `Authorization: Bearer`, with scopes by action; the only
-    exceptions are the health routes. Requests are limited by identity (`429`). A requester sees
-    only its own captionings unless it has `captionings:read_all`.
+    exceptions are the health routes. A request that carries a body has its credential checked
+    before the body is read: without a valid one it is answered `401` whatever the body. Requests
+    are limited to `RATE_LIMIT_PER_MINUTE` per identity once its credential is checked, and failed
+    authentications to as many per address; an address past that is answered `429` before any
+    credential is checked. A requester sees only its own captionings unless it has
+    `captionings:read_all`, which lets it read those of others, never take their `request.uuid`
+    nor cancel them.
+
+    **Bodies.** A body is JSON (`Content-Type: application/json`) of at most `BODY_LIMIT_BYTES`
+    (`413` beyond it); any other type is answered `415`. An empty body with
+    `Content-Type: application/json`, as some clients send with `GET` or `DELETE`, is no body.
 
     **Captionings.** `request.uuid` is chosen by the requester, or by the service when left out,
     and is the `uuid` of the captioning. A repeated `request.uuid` creates no new work. A file
@@ -95,8 +104,10 @@ paths:
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '409':
-          description: Another requester already used this `request.uuid`, the file already has a captioning in progress, or it already has automatic captions and `EXISTING_AUTO_CAPTIONS` is `keep`.
+          description: Another requester already used this `request.uuid` (whatever the scopes of the caller), the file already has a captioning in progress, or it already has automatic captions and `EXISTING_AUTO_CAPTIONS` is `keep`.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -135,6 +146,7 @@ paths:
           example: completed
         - name: reference
           in: query
+          description: Only the captionings with exactly this `request.reference`.
           schema: { type: string, maxLength: 200 }
           example: course-2026/unit-01
         - name: file_uuid
@@ -208,7 +220,7 @@ paths:
       tags: [captionings]
       operationId: cancelCaptioning
       summary: Cancel a captioning in progress, and the work asked of the other services
-      description: The same as the order `cancel_captioning`. A captioning that has ended stays as it is.
+      description: 'The same as the order `cancel_captioning`. A captioning that has ended stays as it is. Only its own requester may cancel it, whatever its scopes: one of another requester (also one started by an order or a new file) answers `404`, and is canceled with the order `cancel_captioning`.'
       security: [{bearer: ['captionings:write']}]
       responses:
         '202':
@@ -426,26 +438,26 @@ components:
 
         - `captionings:read`: read the own captionings.
         - `captionings:write`: ask for and cancel captionings.
-        - `captionings:read_all`: read the captionings of every requester, also those started by orders or by new files.
+        - `captionings:read_all`: read the captionings of every requester, also those started by orders or by new files; not cancel them nor take their `request.uuid`.
         - `operations:read`: read the queue and the metrics.
   parameters:
     Limit:
       name: limit
       in: query
-      description: Size of the page.
+      description: Size of the page, in decimal digits.
       schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
       example: 50
     Page:
       name: page
       in: query
-      description: The page, from 1. Not together with `cursor`.
+      description: The page, from 1, in decimal digits. Not together with `cursor`.
       schema: { type: integer, minimum: 1, default: 1 }
       example: 1
     Cursor:
       name: cursor
       in: query
-      description: 'The `pagination.nextCursor` of the previous page, to read the list by cursor instead of by page. Not together with `page`.'
-      schema: { type: string }
+      description: 'The `pagination.nextCursor` of the previous page, to read the list by cursor instead of by page, passed back untouched; one the service did not write is answered `400`. Not together with `page`.'
+      schema: { type: string, maxLength: 512 }
       example: eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9
     CaptioningUuid:
       name: uuid
@@ -534,7 +546,7 @@ components:
         finished_at: '2026-12-11T09:03:10.000Z'
   responses:
     Invalid:
-      description: The request does not match the contract. Whatever is not in the schema is rejected.
+      description: 'The request does not match the contract. Whatever is not in the schema is rejected: an unknown field or query parameter, a `page` or `limit` not written in decimal digits, a `cursor` the service did not write, text with the NUL character.'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -547,7 +559,7 @@ components:
                 detail: 'file.uuid: Invalid UUID'
                 code: invalid_request
     Unauthorized:
-      description: There is no valid service key or token.
+      description: 'There is no valid service key or token. A request with a body is answered this before its body is read.'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -585,8 +597,34 @@ components:
                 status: 404
                 detail: Captioning not found.
                 code: not_found
+    PayloadTooLarge:
+      description: The body is larger than `BODY_LIMIT_BYTES`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            tooLarge:
+              value:
+                type: 'https://captioning.example.org/problems/payload-too-large'
+                title: Payload too large
+                status: 413
+                detail: Request body is too large
+                code: payload_too_large
+    UnsupportedMediaType:
+      description: The body is not `application/json`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            notJson:
+              value:
+                type: 'https://captioning.example.org/problems/unsupported-media-type'
+                title: Unsupported media type
+                status: 415
+                detail: Unsupported Media Type
+                code: unsupported_media_type
     RateLimited:
-      description: Too many requests from this identity or address.
+      description: 'Too many requests from this identity, or too many failed authentications from this address.'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -653,7 +691,7 @@ components:
             type: object
             required: [type, pending, processing, retrying, failed, oldest_pending_seconds]
             properties:
-              type: { type: string, enum: [CAPTIONING_START, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, RETENTION_CLEANUP, REMOTE_CANCELLATION] }
+              type: { type: string, enum: [CAPTIONING_START, MEDIA_PROVISION, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, RETENTION_CLEANUP, REMOTE_CANCELLATION] }
               pending: { type: integer }
               processing: { type: integer }
               retrying: { type: integer }
@@ -692,8 +730,8 @@ components:
 
     LanguageCode:
       type: string
-      description: Language code (ISO 639-1 where it exists), in lower case.
-      pattern: '^[a-z]{2,3}(-[a-z0-9]{2,8})?$'
+      description: 'Language code (ISO 639-1 where it exists), with an optional region. Read without surrounding spaces and in lower case, so `PT-BR` is `pt-br`.'
+      pattern: '^\s*[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?\s*$'
     Status:
       type: string
       enum: [waiting, transcription_requested, transcribing, transcribed, translation_requested, translating, publishing, completed, completed_with_failures, failed, canceled]
@@ -730,18 +768,18 @@ components:
           additionalProperties: false
           properties:
             uuid: { type: string, format: uuid, description: 'The uuid of the captioning; the service creates one when left out.' }
-            reference: { type: string, maxLength: 200, description: 'Opaque text of the requester, given back unchanged. No secrets or personal data.' }
+            reference: { type: string, maxLength: 200, description: 'Opaque text of the requester, given back unchanged, without the NUL character. No secrets or personal data.' }
             priority: { type: string, enum: [high, normal, low], default: normal }
         file:
           type: object
           required: [uuid]
           additionalProperties: false
-          properties: { uuid: {type: string, format: uuid, description: The `uuid` of the file in the file manager.} }
+          properties: { uuid: {type: string, format: uuid, not: {const: '00000000-0000-0000-0000-000000000000'}, description: 'The `uuid` of the file in the file manager; never the nil uuid.'} }
         force: { type: boolean, default: false, description: 'Caption the file again even when its automatic captions exist and EXISTING_AUTO_CAPTIONS is keep. Captions written by people are never replaced.' }
         source_language: { $ref: '#/components/schemas/LanguageCode' }
         target_languages:
           type: array
-          description: 'The languages to caption the file into; `DEFAULT_TARGET_LANGUAGES` when left out. Repeated ones are counted once.'
+          description: 'The languages to caption the file into; `DEFAULT_TARGET_LANGUAGES` when left out. Repeated ones are counted once. An empty list asks only for the track in the language of the speech.'
           items: { $ref: '#/components/schemas/LanguageCode' }
     Failure:
       type: object

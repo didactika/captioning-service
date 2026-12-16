@@ -3,6 +3,8 @@ import { ConfigService } from "@nestjs/config";
 import { IgnoredEventError, ResilientConsumer, type EventMessage, type EventProcessConfig } from "@resilientmq/core";
 import { EventStores } from "../events/event-stores";
 import { MessageGuard } from "../events/security/message-guard";
+import { StorableInbox } from "../events/storable-inbox";
+import StorableText from "../../shared/utils/storable-text.utils";
 import ResilientMqLoggingAdapter from "../events/resilient-mq-logging.adapter";
 import {
     AttachmentReadRefusedSchema,
@@ -44,7 +46,10 @@ import type { z } from "zod";
  * `EVENT_EXCHANGE` with its exact routing key.
  * Each message is validated against its schema and applied through the inbox,
  * so a repeated delivery does nothing twice; nothing here calls the network.
- * A message that does not validate is acknowledged and logged, never retried.
+ * A message that does not validate, or that holds a NUL character or broken
+ * UTF-16 anywhere, is acknowledged and logged, never retried; the inbox
+ * records such a message with those characters replaced, so that recording it
+ * never fails ({@link StorableInbox}).
  * A message whose storage fails goes to `ORDER_RETRY_QUEUE` and, after
  * `ORDER_MAX_ATTEMPTS`, to `ORDER_DEAD_LETTER_QUEUE`; unset, they are
  * `<ORDER_QUEUE>.retry` and `<ORDER_QUEUE>.dead`.
@@ -103,6 +108,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             ignoreUnknownEvents: true,
             middleware: [this.guard.middleware({ [`${this.config.getOrThrow<string>("FILE_MANAGER_EVENT_NAMESPACE")}.read_grant_issued`]: ["grant.url"] })],
             ...stores.consumerOptions,
+            store: new StorableInbox(stores.consumerOptions.store),
             eventsToProcess: this.handlers(namespace),
         });
 
@@ -177,7 +183,7 @@ export class OrderSubscriberService implements OnApplicationShutdown {
             on(`${transcription}.media_requested`, MediaRequestedSchema, async (event) => { await this.inbound.mediaRequested(event.request.uuid); }),
             on(`${transcription}.transcription_started`, WorkStartedSchema, async (event) => await this.inbound.transcriptionStarted(event.request.uuid)),
             on(`${transcription}.transcription_canceled`, WorkCanceledSchema, async (event) => await this.inbound.transcriptionCanceled(event.request.uuid)),
-            on(`${transcription}.language_detected`, LanguageDetectedSchema, async (event) => await this.inbound.languageDetected(event.request.uuid, event.language)),
+            on(`${transcription}.language_detected`, LanguageDetectedSchema, async (event) => await this.inbound.languageDetected(event.request.uuid, event.language, new Date(event.fired_at))),
             on(`${translation}.translation_started`, WorkStartedSchema, async (event) => await this.inbound.translationStarted(event.request.uuid)),
             on(`${translation}.translation_completed`, TranslationCompletedSchema, async (event) => await this.inbound.translationPart(event.request.uuid, event.target.language, {
                 index: event.target.part.index,
@@ -194,6 +200,12 @@ export class OrderSubscriberService implements OnApplicationShutdown {
     }
 
     private parse<T extends z.ZodType>(schema: T, event: EventMessage): z.infer<T> {
+        if (!StorableText.within(event.payload)) {
+            this.logger.warn(`Ignored the order ${event.type ?? "(no type)"} ${event.messageId}: it holds a NUL character or broken UTF-16`);
+
+            throw new IgnoredEventError("The order holds a NUL character or broken UTF-16, which cannot be stored");
+        }
+
         const parsed = schema.safeParse(event.payload);
 
         if (parsed.success) return parsed.data;

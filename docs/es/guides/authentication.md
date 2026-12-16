@@ -62,10 +62,9 @@ La API vuelve a leer el archivo cuando cambia, como máximo cada `AUTH_KEYS_RELO
 |---|---|
 | Una aplicación que pide subtitulados y sigue los suyos | `captionings:read`, `captionings:write` |
 | Un panel que muestra todos los subtitulados, incluidos los automáticos | `captionings:read`, `captionings:read_all` |
-| Un operador que también puede cancelar cualquier subtitulado | `captionings:read`, `captionings:write`, `captionings:read_all` |
 | Monitorización | `operations:read` |
 
-Una clave solo ve los subtitulados pedidos con ella. Los subtitulados iniciados por órdenes pertenecen a `order` y los iniciados por archivos nuevos a `file-manager`; solo `captionings:read_all` los muestra.
+Una clave solo ve los subtitulados pedidos con ella. Los subtitulados iniciados por órdenes pertenecen a `order` y los iniciados por archivos nuevos a `file-manager`; solo `captionings:read_all` los muestra. Una clave solo cancela sus propios subtitulados, tenga los ámbitos que tenga; cualquier otro se cancela con la orden `cancel_captioning` del bus.
 
 ## Rotar una clave
 

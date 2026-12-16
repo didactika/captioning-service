@@ -521,18 +521,23 @@ export class CaptioningLedger {
     }
 
     /**
-     * The main language of the speech was found.
+     * The main language of the speech was found. Of several for one
+     * transcription the newest by `fired_at` counts, whatever the order they
+     * arrive in; the row is locked, so two never both pass the comparison.
      *
      * @param transcriptionUuid - The `request.uuid` of the transcription.
      * @param language - The language.
+     * @param firedAt - When the transcription service found it.
      */
-    public async languageDetected(transcriptionUuid: string, language: string): Promise<void> {
+    public async languageDetected(transcriptionUuid: string, language: string, firedAt: Date): Promise<void> {
         await runTransaction(async () => {
             const captioning = await this.lockedBy("transcription_uuid", transcriptionUuid, TRANSCRIPTION_STATUSES);
 
             if (!captioning) return;
 
-            if (captioning.language === null) await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { language } });
+            if (captioning.languageDetectedAt === null || captioning.languageDetectedAt < firedAt) {
+                await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { language, languageDetectedAt: firedAt } });
+            }
 
             await this.touch(captioning.uuid);
         });

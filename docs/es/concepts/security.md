@@ -18,7 +18,7 @@ Una *clave de servicio* es una credencial aleatoria que crea el operador con el 
 |---|---|
 | Almacenamiento | El archivo de claves (`AUTH_KEYS_FILE`) contiene solo una huella Argon2id de cada secreto, nunca la clave |
 | Comprobación | El `id` indica qué entrada comprobar, así que una clave cuesta una comprobación, no una por entrada. Comprobar una huella Argon2id tarda decenas de milisegundos a propósito |
-| Memoria | Una clave que ha superado la comprobación se recuerda durante un minuto por el SHA-256 de la clave completa, para que un cliente con mucha actividad no pague la comprobación en cada llamada |
+| Memoria | Una clave que ha superado la comprobación se recuerda durante un minuto por el SHA-256 de la clave completa, para que un cliente con mucha actividad no pague la comprobación en cada llamada. Su fecha de caducidad y su revocación se aplican igualmente mientras se recuerda |
 | Cambios | El archivo se vuelve a leer cuando cambia, como máximo una vez cada `AUTH_KEYS_RELOAD_SECONDS` (30 segundos); al volver a leerlo también se olvidan las claves recordadas. Las claves se añaden, se rotan y se revocan sin reiniciar |
 | Caducidad e interruptor | Una entrada puede llevar `expires_at` y `disabled: true` |
 | Un archivo dañado | Un archivo que no puede leerse deja las claves como estaban, y el registro lo indica |
@@ -56,7 +56,7 @@ Cada subtitulado pertenece a la identidad que lo inició: `key:<id>` para una cl
 
 ## Límites de peticiones
 
-Cada identidad puede hacer `RATE_LIMIT_PER_MINUTE` peticiones por minuto (600 por defecto). Las llamadas sin credencial, como las rutas de estado de salud, se cuentan por dirección. Por encima del límite, la API responde `429 rate_limited`.
+Cada identidad puede hacer `RATE_LIMIT_PER_MINUTE` peticiones por minuto (600 por defecto), contadas por su sujeto una vez comprobada su credencial, de modo que quienes llaman desde una misma dirección no comparten presupuesto. Las autenticaciones fallidas se cuentan por dirección, las mismas por minuto; una dirección que las supera recibe `429 rate_limited` antes de comprobar ninguna credencial, así que probar claves no cuesta nada. Las rutas de estado de salud no se limitan. Los contadores viven en cada réplica de la API.
 
 Con `TRUST_PROXY=true`, la dirección del cliente se lee de las cabeceras que añade un proxy inverso. Actívelo solo cuando la API esté detrás de un proxy que usted controle; de lo contrario, quien llama podría falsificar su dirección.
 

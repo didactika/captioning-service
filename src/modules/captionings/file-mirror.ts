@@ -3,6 +3,9 @@ import { Prisma, type FileStatus } from "@prisma/client";
 import { activeClient } from "../../database/transaction-context";
 import type { FileFact, FileFactOutcome, KnownFile } from "../../types/files/file-mirror.types";
 
+/** The longest reason of a failure kept, the size of `failure_reason`; a longer one is cut, never refused. */
+const MAX_FAILURE_REASON = 80;
+
 /**
  * The status of the files of the file manager, mirrored in
  * `mirror_file_manager.file` from its events (`file_created`,
@@ -33,7 +36,7 @@ export class FileMirror {
     public async apply(fact: FileFact): Promise<FileFactOutcome> {
         const rows = await activeClient().$queryRaw<{ uuid: string }[]>(Prisma.sql`
             INSERT INTO "mirror_file_manager"."file" ("uuid", "status", "failure_reason", "last_event_fired_at", "last_event_uuid", "created_at", "updated_at")
-            VALUES (${fact.uuid}::uuid, ${fact.status}::"mirror_file_manager"."FileStatus", ${fact.failureReason ?? null}, ${fact.firedAt}::timestamptz, ${fact.eventUuid}::uuid, now(), now())
+            VALUES (${fact.uuid}::uuid, ${fact.status}::"mirror_file_manager"."FileStatus", ${fact.failureReason?.slice(0, MAX_FAILURE_REASON) ?? null}, ${fact.firedAt}::timestamptz, ${fact.eventUuid}::uuid, now(), now())
             ON CONFLICT ("uuid") DO UPDATE
             SET "status" = EXCLUDED."status",
                 "failure_reason" = EXCLUDED."failure_reason",
@@ -64,7 +67,7 @@ export class FileMirror {
     public async read(uuid: string, status: FileStatus, failureReason: string | null, readAt: Date): Promise<void> {
         await activeClient().$executeRaw(Prisma.sql`
             INSERT INTO "mirror_file_manager"."file" ("uuid", "status", "failure_reason", "last_synced_at", "created_at", "updated_at")
-            VALUES (${uuid}::uuid, ${status}::"mirror_file_manager"."FileStatus", ${failureReason}, ${readAt}::timestamptz, now(), now())
+            VALUES (${uuid}::uuid, ${status}::"mirror_file_manager"."FileStatus", ${failureReason?.slice(0, MAX_FAILURE_REASON) ?? null}, ${readAt}::timestamptz, now(), now())
             ON CONFLICT ("uuid") DO UPDATE
             SET "status" = EXCLUDED."status",
                 "failure_reason" = EXCLUDED."failure_reason",

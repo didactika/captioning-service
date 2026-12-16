@@ -53,6 +53,22 @@ info:
     once, and the same state is reached with any permutation; a cancellation that arrives
     before its captioning leaves it canceled.
 
+    **Validation.** A message that does not follow its schema is acknowledged, logged and set
+    aside, never retried. That includes what the service could not store: a NUL character or
+    broken UTF-16 anywhere in the message (the inbox records it with those characters written as
+    U+FFFD, so recording it never fails), the nil uuid as a file, a file name over 1024 characters, a library provider over
+    40 or an `external_id` over 255, a language over 16 characters, a part whose `index` is not
+    lower than its `count`, a negative time. An answer of the file manager whose
+    `request.reference` names no captioning of this service is ignored. A `failure.reason_code`
+    of `file_failed` longer than 80 characters is kept cut to 80. Every message is read
+    tolerantly: a field this version does not know, at any level, is dropped. Of several
+    `language_detected` for one transcription, the newest by `fired_at` counts.
+
+    **Size.** No order is larger than `EVENT_MAX_BYTES`. A `translate_content` that would be is
+    not sent, and the translated tracks fail with `translation_content_too_large`; a
+    `store_attachment` that would be is not sent, and its track fails with
+    `publication_caption_too_large`. Neither is tried again: the same text gives the same size.
+
     Every example uses invented data.
 defaultContentType: application/json
 servers: { broker: {host: 'rabbitmq.example.org:5671', protocol: amqps, description: Example RabbitMQ broker} }
@@ -407,11 +423,11 @@ components:
                 required: [uuid]
                 properties:
                   uuid: { type: string, format: uuid }
-                  reference: { type: string, maxLength: 200 }
+                  reference: { type: string, maxLength: 200, description: 'Opaque text of the requester, without the NUL character.' }
                   priority: { type: string, enum: [high, normal, low] }
-              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
-              source_language: { type: string }
-              target_languages: { type: array, items: {type: string}, description: '`DEFAULT_TARGET_LANGUAGES` when left out.' }
+              file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid, not: {const: '00000000-0000-0000-0000-000000000000'}}} }
+              source_language: { $ref: '#/components/schemas/LanguageCode' }
+              target_languages: { type: array, items: {$ref: '#/components/schemas/LanguageCode'}, description: '`DEFAULT_TARGET_LANGUAGES` when left out; an empty list asks only for the track in the language of the speech.' }
               force: { type: boolean, default: false, description: 'Caption again even when the automatic captions of the file exist and EXISTING_AUTO_CAPTIONS is keep; without it such an order ends in captioning_failed with request_auto_captions_exist.' }
       examples:
         - name: explicit
@@ -445,9 +461,9 @@ components:
                 type: object
                 required: [uuid, library, name, media_type]
                 properties:
-                  uuid: { type: string, format: uuid }
-                  library: { type: object, required: [provider, external_id], description: 'The library, as the file manager names it: by its provider and by what identifies it there.', properties: {provider: {type: string}, external_id: {type: string}} }
-                  name: { type: string }
+                  uuid: { type: string, format: uuid, not: {const: '00000000-0000-0000-0000-000000000000'} }
+                  library: { type: object, required: [provider, external_id], description: 'The library, as the file manager names it: by its provider and by what identifies it there.', properties: {provider: {type: string, maxLength: 40}, external_id: {type: string, maxLength: 255}} }
+                  name: { type: string, maxLength: 1024 }
                   media_type: { type: string }
               renditions:
                 type: array
@@ -662,6 +678,7 @@ components:
       title: Store attachment (to the file manager)
       tags: [{$ref: '#/components/tags/command'}]
       traits: [{$ref: '#/components/messageTraits/Signed'}]
+      description: 'At most `EVENT_MAX_BYTES` whole: a caption that does not fit is not sent, and its track fails with `publication_caption_too_large`. The file manager takes captions of up to 5 MiB, so raise `EVENT_MAX_BYTES` for long media.'
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -761,7 +778,7 @@ components:
             required: [request, media, options]
             properties:
               request: { $ref: '#/components/schemas/OutgoingRequest' }
-              media: { type: object, properties: {url: {type: string, description: 'The address of the grant, sealed for the transcription service (sealed:v1:…) when this service has its key in EVENT_RECIPIENT_KEYS_FILE. Left out with TRANSCRIPTION_MEDIA_ON_DEMAND: it is given later with provide_media.'}} }
+              media: { type: object, properties: {url: {type: string, description: 'The address of the grant as the file manager issued it, sealed for the transcription service (sealed:v1:…) when this service has its key in EVENT_RECIPIENT_KEYS_FILE. The transcription service takes only https addresses, so the file manager has to issue https grants. Left out with TRANSCRIPTION_MEDIA_ON_DEMAND: it is given later with provide_media.'}} }
               options: { type: object, required: [languages], properties: {languages: {type: array, items: {type: string}}} }
       examples:
         - name: onDemand
@@ -878,7 +895,7 @@ components:
           - { $ref: '#/components/schemas/Envelope' }
           - type: object
             required: [request, language]
-            properties: { request: {$ref: '#/components/schemas/RequestReference'}, language: {type: string} }
+            properties: { request: {$ref: '#/components/schemas/RequestReference'}, language: {type: string, minLength: 1, maxLength: 16} }
       examples:
         - name: detected
           payload: { uuid: e2e7c064-c934-4ee5-b6b1-ab8a54eb4d5b, fired_at: '2026-12-11T09:00:39.800Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c}, language: es }
@@ -898,7 +915,7 @@ components:
                 type: object
                 required: [language, segment_count, sha256, part, segments]
                 properties:
-                  language: { type: [string, 'null'] }
+                  language: { type: [string, 'null'], minLength: 1, maxLength: 16 }
                   segment_count: { type: integer }
                   sha256: { type: string }
                   part: { $ref: '#/components/schemas/Part' }
@@ -942,6 +959,7 @@ components:
       title: Translate content (to the translation service)
       tags: [{$ref: '#/components/tags/command'}]
       traits: [{$ref: '#/components/messageTraits/Signed'}]
+      description: 'At most `EVENT_MAX_BYTES` whole: a text that does not fit is not sent, and the translated tracks fail with `translation_content_too_large` while the original track is stored.'
       payload:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
@@ -1203,14 +1221,19 @@ components:
       type: object
       required: [uuid]
       properties: { uuid: {type: string, format: uuid} }
+    LanguageCode:
+      type: string
+      description: 'Language code (ISO 639-1 where it exists), with an optional region, read without surrounding spaces and in lower case.'
+      pattern: '^\s*[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?\s*$'
     Part:
       type: object
       required: [index, count]
+      description: 'Which part of a result a message carries; `index` is lower than `count`.'
       properties: { index: {type: integer, minimum: 0}, count: {type: integer, minimum: 1} }
     Segment:
       type: object
       required: [start_ms, end_ms, text]
-      properties: { start_ms: {type: integer}, end_ms: {type: integer}, text: {type: string}, language: {type: string} }
+      properties: { start_ms: {type: integer, minimum: 0}, end_ms: {type: integer, minimum: 0}, text: {type: string}, language: {type: string} }
     Failure:
       type: object
       required: [reason_code, message, retryable]

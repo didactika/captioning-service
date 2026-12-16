@@ -68,10 +68,12 @@ model Captioning {
   libraryProvider   String?            @map("library_provider") @db.VarChar(40)
   /// What identifies that library at its provider.
   libraryExternalId String?            @map("library_external_id") @db.VarChar(255)
-  fileName          String?            @map("file_name") @db.VarChar(500)
+  fileName          String?            @map("file_name") @db.VarChar(1024)
   rendition         String?            @db.VarChar(100)
   sourceLanguage    String?            @map("source_language") @db.VarChar(16)
   language          String?            @db.VarChar(16)
+  /// The fired_at of the language_detected applied; an older one changes nothing.
+  languageDetectedAt DateTime?         @map("language_detected_at") @db.Timestamptz(3)
   targets           Json
   status            CaptioningStatus
   history           Json
