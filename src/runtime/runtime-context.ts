@@ -2,7 +2,9 @@ import { Logger, type INestApplicationContext } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
 import qs from "qs";
+import type { RawServerDefault } from "fastify";
 import LoggingConfig from "../config/logging.config";
+import CredentialFirst from "../modules/auth/credential-first";
 import SecurityHeaders from "../shared/http/security-headers";
 import type { RuntimeName } from "../types/config/runtime.types";
 
@@ -49,17 +51,64 @@ export default class RuntimeContext {
      */
     public static async createHttp(runtime: RuntimeName): Promise<NestFastifyApplication> {
         const { AppModule } = await RuntimeContext.prepare(runtime);
-        const adapter = new FastifyAdapter({
-            routerOptions: { querystringParser: (str: string) => qs.parse(str) },
-            bodyLimit: Number(process.env.BODY_LIMIT_BYTES ?? 16 * 1024 * 1024),
-            trustProxy: process.env.TRUST_PROXY === "true",
-        });
-        const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, { bufferLogs: false });
+        const app = await NestFactory.create<NestFastifyApplication>(AppModule, RuntimeContext.httpAdapter(), { bufferLogs: false });
 
-        SecurityHeaders.apply(app);
+        RuntimeContext.configureHttp(app);
         app.enableShutdownHooks();
 
         return app;
+    }
+
+    /**
+     * The Fastify adapter of the HTTP API: query strings read with `qs`, the
+     * largest body `BODY_LIMIT_BYTES`, and the proxy trusted when `TRUST_PROXY` says so.
+     *
+     * @returns The adapter.
+     */
+    public static httpAdapter(): FastifyAdapter {
+        return new FastifyAdapter({
+            routerOptions: { querystringParser: (str: string) => qs.parse(str) },
+            bodyLimit: RuntimeContext.bodyLimit(),
+            trustProxy: process.env.TRUST_PROXY === "true",
+        });
+    }
+
+    /**
+     * What the HTTP API does to every request before its route: the headers
+     * of every answer, the credential checked before a body is read, and the
+     * bodies it reads. A body is JSON only (any other type is answered
+     * `415`), and an empty body with `Content-Type: application/json`, as
+     * some clients send with `GET` or `DELETE`, is no body rather than
+     * invalid JSON. Applied before the application starts, by the API and by
+     * the tests alike.
+     *
+     * @param app - The HTTP application, not yet initialised.
+     */
+    public static configureHttp(app: NestFastifyApplication): void {
+        const fastify = app.getHttpAdapter().getInstance();
+        const json = fastify.getDefaultJsonParser("error", "error");
+
+        SecurityHeaders.apply(app);
+        CredentialFirst.apply(app);
+        fastify.removeContentTypeParser("text/plain");
+        app.useBodyParser<RawServerDefault>("application/json", { bodyLimit: RuntimeContext.bodyLimit() }, (request, body, done) => {
+            if (body.length === 0) {
+                done(null, undefined);
+
+                return;
+            }
+
+            json(request, body as unknown as string, done);
+        });
+    }
+
+    /**
+     * The largest body the API reads, `BODY_LIMIT_BYTES`.
+     *
+     * @returns Bytes.
+     */
+    private static bodyLimit(): number {
+        return Number(process.env.BODY_LIMIT_BYTES ?? 16 * 1024 * 1024);
     }
 
     /**
