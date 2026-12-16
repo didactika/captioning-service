@@ -73,4 +73,11 @@ export type ServiceEvent =
     | { name: "issue_read_grant"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; rendition: string; expires_in_seconds: number } }
     | { name: "read_attachment"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; attachment: { kind: string; language: string; origin: "manual" } } }
     | { name: "store_attachment"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; attachment: { kind: string; key: string; label: string; language: string; origin: "generated"; media_type: string; content: string }; replace: "generated_only" } }
-    | { name: "revoke_read_grant"; namespace: string; body: { request: { uuid: string; reference: string }; requester: string; file: { uuid: string }; grant: { uuid: string } } };
+    | { name: "revoke_read_grant"; namespace: string; body: RevokeReadGrantBody };
+
+/**
+ * The body of the order `revoke_read_grant`: the captioning it comes from in
+ * `request.reference`, the requester, and its grant in `grant` or its
+ * grants in `grants`, never both.
+ */
+export type RevokeReadGrantBody = { request: { uuid: string; reference: string }; requester: string } & ({ grant: { uuid: string }; grants?: never } | { grants: { uuid: string }[]; grant?: never });

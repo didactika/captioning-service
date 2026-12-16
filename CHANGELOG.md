@@ -22,7 +22,9 @@ Every change that matters to whoever deploys or calls the service. The format fo
 - `FILE_MANAGER_REVOKES_BY_BUS` (default `false`): with `FILE_MANAGER_TRANSPORT=bus`, the read grants
   of a captioning that ended are revoked with the order `revoke_read_grant`, in the transaction
   that ends it. Turn it on once the file manager takes that order. A grant issued after its
-  captioning ended is now revoked at once, by the bus or through the API.
+  captioning ended is now revoked at once, by the bus or through the API. The order follows the
+  contract of the file manager: one per captioning, with its grant in `grant` or its grants in
+  `grants` (up to 100), and no `file`.
 - `transcription.finished_at` in the API: when the whole transcript arrived.
 
 ### Fixed

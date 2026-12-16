@@ -17,6 +17,9 @@ import type { WaitingOn } from "../../types/captionings/waiting.types";
 import type { CaptioningReferenceBody, FailureBody, ServiceEvent, TrackFailureBody, TrackOutcomeBody } from "../../types/events/event.types";
 import type { RemoteCancellationDetails } from "../../types/queue/process-details.types";
 
+/** How many grants one `revoke_read_grant` names at most, as the file manager takes them. */
+const REVOKE_MAX_GRANTS = 100;
+
 export { ACTIVE_STATUSES, FINAL_STATUSES, FINAL_TRACK_STATUSES, OPEN_TRACK_STATUSES, TRANSCRIPTION_STATUSES, TRANSLATION_STATUSES, WORKING_STATUSES } from "./captioning-statuses";
 
 /** How a priority becomes a priority of the queue: lower is claimed first. */
@@ -1405,7 +1408,7 @@ export class CaptioningLedger {
         const translationUuid = !completed && !this.ordersOnBus && captioning.translationUuid && !captioning.translationDone && (TRANSLATION_STATUSES.includes(captioning.status) || captioning.status === CaptioningStatus.TRANSCRIBED || captioning.status === CaptioningStatus.WAITING) ? captioning.translationUuid : null;
         const grants = this.revokesGrants ? (captioning.grants as unknown as string[]) ?? [] : [];
 
-        if (this.revokesByBus) await this.outbox.record(grants.map((grantUuid) => this.revokeOrder(captioning, grantUuid)));
+        if (this.revokesByBus && grants.length > 0) await this.outbox.record(this.revokeOrders(captioning, grants));
 
         const grantUuids = this.revokesByBus ? [] : grants;
 
@@ -1440,7 +1443,7 @@ export class CaptioningLedger {
         await this.noted(uuid, captioning.status, `read grant ${grantUuid} issued after the captioning ended, revoked`);
 
         if (this.revokesByBus) {
-            await this.outbox.record([this.revokeOrder(captioning, grantUuid)]);
+            await this.outbox.record(this.revokeOrders(captioning, [grantUuid]));
 
             return;
         }
@@ -1449,21 +1452,33 @@ export class CaptioningLedger {
     }
 
     /**
-     * The order `revoke_read_grant` of one grant of a captioning. The file
-     * manager answers it with `read_grant_revoked`, which this service does
-     * not need: a grant the file manager does not know counts as revoked, and
-     * every grant expires after `MEDIA_GRANT_SECONDS` anyway.
+     * The orders `revoke_read_grant` of read grants of a captioning: the
+     * grant in `grant` when there is one, otherwise in `grants`, at most
+     * `REVOKE_MAX_GRANTS` per order. The file manager answers with
+     * `read_grant_revoked` or `read_grant_revocation_refused`, which this
+     * service does not need: a grant the file manager does not know counts as
+     * revoked, and every grant expires after `MEDIA_GRANT_SECONDS` anyway.
      *
      * @param captioning - The captioning.
-     * @param grantUuid - The grant.
-     * @returns The order.
+     * @param grantUuids - The grants, at least one.
+     * @returns The orders.
      */
-    public revokeOrder(captioning: Pick<Captioning, "uuid" | "fileUuid">, grantUuid: string): ServiceEvent {
-        return {
-            name: "revoke_read_grant",
-            namespace: this.fileManagerNamespace,
-            body: { request: { uuid: randomUUID(), reference: captioning.uuid }, requester: this.namespace, file: { uuid: captioning.fileUuid }, grant: { uuid: grantUuid } },
-        };
+    public revokeOrders(captioning: Pick<Captioning, "uuid">, grantUuids: readonly string[]): ServiceEvent[] {
+        const orders: ServiceEvent[] = [];
+
+        for (let start = 0; start < grantUuids.length; start += REVOKE_MAX_GRANTS) {
+            const chunk = grantUuids.slice(start, start + REVOKE_MAX_GRANTS);
+            const [only] = chunk;
+            const named = chunk.length === 1 && only !== undefined ? { grant: { uuid: only } } : { grants: chunk.map((uuid) => ({ uuid })) };
+
+            orders.push({
+                name: "revoke_read_grant",
+                namespace: this.fileManagerNamespace,
+                body: { request: { uuid: randomUUID(), reference: captioning.uuid }, requester: this.namespace, ...named },
+            });
+        }
+
+        return orders;
     }
 
     private cancelOrders(captioning: Captioning): ServiceEvent[] {
