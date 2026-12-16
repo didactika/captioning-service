@@ -30,11 +30,14 @@ describe("the background work", () => {
         const old = new Date(Date.now() - 400 * 86_400_000);
         const kept = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091";
 
-        await prisma.processQueue.create({ data: { type: ProcessType.CAPTIONING_START, status: ProcessStatus.COMPLETED, details: { captioningUuid: kept }, updatedAt: old } });
-        await prisma.serviceCall.create({ data: { service: "file-manager", operation: "grant", status: "completed", createdAt: old } });
-        await prisma.captioning.create({ data: { uuid: CAPTIONING, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: old } });
-        await prisma.captioning.create({ data: { uuid: kept, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: new Date() } });
-        await prisma.processQueue.createMany({ data: ["finished_job", "service_call", "captioning"].map((target) => ({ type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PENDING, details: { target } })) });
+        await prisma.$transaction([
+            prisma.$executeRaw`SET LOCAL session_replication_role = replica`,
+            prisma.processQueue.create({ data: { type: ProcessType.CAPTIONING_START, status: ProcessStatus.COMPLETED, details: { captioningUuid: kept }, updatedAt: old } }),
+            prisma.serviceCall.create({ data: { service: "file-manager", operation: "grant", status: "completed", createdAt: old } }),
+            prisma.captioning.create({ data: { uuid: CAPTIONING, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: old } }),
+            prisma.captioning.create({ data: { uuid: kept, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], finishedAt: new Date() } }),
+            prisma.processQueue.createMany({ data: ["finished_job", "service_call", "captioning"].map((target) => ({ type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PENDING, details: { target } })) }),
+        ]);
 
         await drainQueue(app, [ProcessType.RETENTION_CLEANUP]);
 
