@@ -3,7 +3,7 @@ import type { SegmentBody } from "../events/event.types";
 /** A translation, as its API tells it. */
 export interface RemoteTranslation {
     readonly uuid: string;
-    readonly status: "queued" | "planning" | "translating" | "completed" | "failed" | "canceled";
+    readonly status: "queued" | "planning" | "translating" | "completed" | "partially_completed" | "failed" | "canceled";
     readonly targets: { language: string; status: string; routes: { model: string }[]; failure: { reason_code: string; message: string } | null }[];
     readonly failure: { reason_code: string; message: string } | null;
     /** When the translation service took it. */
