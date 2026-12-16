@@ -3,12 +3,14 @@ import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { HttpJsonClient } from "./http-json.client";
 import CaptionChoice from "../tracks/caption-choice";
+import { AUDIO_RENDITION } from "./file-manager.rendition";
 import type { CaptionContent, ListedCaption } from "../../types/captionings/manual-caption.types";
 import type { AttachmentRecord, AttachmentWrite, IssuedGrant, ManagedFile } from "../../types/clients/file-manager.types";
 
 /**
- * The client of the API of the file manager: files with their renditions,
- * read grants for the audio and their revocation, and attachments written
+ * The client of the API of the file manager, as its contract describes it:
+ * files, read grants for the audio (the keyword `audio`, which lets the file
+ * manager choose the rendition) and their revocation, and attachments written
  * with a condition so that a caption put there by a person is never replaced
  * unless allowed. Its key is read whenever `FILE_MANAGER_URL` is set, also with
  * `FILE_MANAGER_TRANSPORT=bus`, where it only revokes read grants.
@@ -25,25 +27,27 @@ export class FileManagerClient extends HttpJsonClient {
     }
 
     /**
-     * Reads a file with its renditions.
+     * Reads a file: where it is in its life, its library and its name. Its
+     * renditions are never asked for: which one is read is the file manager's
+     * choice ({@link FileManagerClient.grant}).
      *
      * @param uuid - The file.
      * @returns The file.
      */
     public async file(uuid: string): Promise<ManagedFile> {
-        return (await this.call<ManagedFile>("file", "GET", `/v1/files/${uuid}?include=renditions`)).body;
+        return (await this.call<ManagedFile>("file", "GET", `/v1/files/${uuid}`)).body;
     }
 
     /**
-     * Creates a read grant for a rendition of a file.
+     * Creates a read grant of the audio of a file: the rendition `audio`, the
+     * lightest one with audio, which the file manager chooses.
      *
      * @param uuid - The file.
-     * @param rendition - The key of the rendition, or `audio` for the lightest one with audio, which the file manager chooses.
      * @param seconds - How long the grant lasts.
      * @returns The grant: its uuid, its address and the rendition it reads.
      */
-    public async grant(uuid: string, rendition: string, seconds: number): Promise<IssuedGrant> {
-        const { uuid: grantUuid, url, rendition: read } = (await this.call<IssuedGrant>("grant", "POST", `/v1/files/${uuid}/grants`, { body: { rendition, expires_in_seconds: seconds } })).body;
+    public async grant(uuid: string, seconds: number): Promise<IssuedGrant> {
+        const { uuid: grantUuid, url, rendition: read } = (await this.call<IssuedGrant>("grant", "POST", `/v1/files/${uuid}/grants`, { body: { rendition: AUDIO_RENDITION, expires_in_seconds: seconds } })).body;
 
         return { ...(grantUuid ? { uuid: grantUuid } : {}), url, rendition: read };
     }

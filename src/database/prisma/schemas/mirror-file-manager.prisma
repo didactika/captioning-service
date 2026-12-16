@@ -1,4 +1,6 @@
-/// Where a file of the file manager is in its life, as its events tell it; `deleted` once it was deleted.
+/// Where a file of the file manager is in its life, as its events tell it. `deleted` is no longer
+/// written: a deletion removes the row and leaves its mark in `operations.deleted_record`; the value
+/// stays for the rows written before that, which keep their meaning.
 enum FileStatus {
   pending_upload
   processing
@@ -10,20 +12,21 @@ enum FileStatus {
   @@schema("mirror_file_manager")
 }
 
-/// The status of a file of the file manager, mirrored from its events and from the reads of its API:
-/// only what the captioning reads, to start a captioning only for a file that is available and to
-/// end the captionings of a file that failed, expired or was deleted. A row is never removed, so
-/// that it outlives the file as the mark of its deletion.
+/// The status of a file of the file manager, mirrored from its events only: what the captioning
+/// reads, to start a captioning only for a file that is available and to end the captionings of a
+/// file that failed or expired. A file deleted loses its row, and the mark of its deletion is kept
+/// in `operations.deleted_record` until it expires.
 model MirrorFile {
-  /// The file, as the file manager names it.
-  uuid             String     @id @db.Uuid
+  /// The file, as the file manager names it: the `file.uuid` of its events.
+  externalId       String     @id @map("external_id") @db.Uuid
   status           FileStatus
   /// Why the file failed, as the file manager tells it; only while `failed`.
   failureReason    String?    @map("failure_reason") @db.VarChar(80)
   /// The `fired_at` of the last event applied; an older event changes nothing.
   lastEventFiredAt DateTime?  @map("last_event_fired_at") @db.Timestamptz(3)
   lastEventUuid    String?    @map("last_event_uuid") @db.Uuid
-  /// When the API of the file manager was last read for the file, by the clock of the database.
+  /// When a reading of the file manager last confirmed the row. The service never reads the file
+  /// manager to fill the mirror, so it stays null; the column is kept with the shape of every mirror.
   lastSyncedAt     DateTime?  @map("last_synced_at") @db.Timestamptz(3)
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)

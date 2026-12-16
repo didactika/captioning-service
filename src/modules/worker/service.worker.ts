@@ -32,6 +32,7 @@ const RETENTION_TARGETS: readonly RetentionCleanupDetails["target"][] = [
     "received_message",
     "metric",
     "captioning",
+    "deleted_record",
 ];
 
 /** The jobs whose failure fails one track rather than the whole captioning. */

@@ -59,7 +59,7 @@ describe("captionings, with orders and events on the bus", () => {
         const size = Math.ceil(items.length / parts);
 
         for (let index = 0; index < parts; index++) {
-            await deliver("translation.translation_completed", { request: { uuid: requestUuid }, target: { language, routes: [{ source: "es", model: "opus-mt-es-" + language, score: 0.9 }], copied: 0, untranslated: 0, item_count: items.length, sha256: SegmentFingerprint.of(items), bytes: 1, part: { index, count: parts }, content: { type: "segments", items: items.slice(index * size, (index + 1) * size) } } });
+            await deliver("translation.translation_completed", { request: { uuid: requestUuid }, target: { language, routes: [{ source: "es", model: "example-model-" + language, score: 0.9 }], copied: 0, untranslated: 0, item_count: items.length, sha256: SegmentFingerprint.of(items), bytes: 1, part: { index, count: parts }, content: { type: "segments", items: items.slice(index * size, (index + 1) * size) } } });
         }
     };
 

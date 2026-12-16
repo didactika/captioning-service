@@ -898,10 +898,14 @@ export class CaptioningLedger {
     }
 
     /**
-     * The file manager refused, by the bus, to store a track. A file that no
-     * longer exists fails the captioning; an attachment it does not accept
-     * fails the track; anything else is tried again later, up to five times,
-     * and then fails the track with `publication_retries_exhausted`.
+     * The file manager refused, by the bus, to store a track, as its contract
+     * says it may (`attachment_refused`): a file that no longer exists
+     * (`file_not_found`) fails the captioning; a refusal it calls not
+     * retryable (`invalid_attachment`, `superseded`, `exists`,
+     * `invalid_order` and the rest) fails the track with
+     * `publication_<code>`, since the same order would be refused again; one
+     * it calls retryable is tried again later, up to five times, and then fails
+     * the track with `publication_retries_exhausted`.
      *
      * @param uuid - The captioning.
      * @param language - The language of the track.
@@ -920,7 +924,7 @@ export class CaptioningLedger {
 
             if (failure.reason_code === "file_not_found") return await this.fail(uuid, Failures.remote("publication", failure));
 
-            if (failure.reason_code === "invalid_attachment") return await this.trackFailed(uuid, language, Failures.remote("publication", failure));
+            if (!failure.retryable) return await this.trackFailed(uuid, language, Failures.remote("publication", failure));
 
             if (track.storeAttempts >= STORE_MAX_ATTEMPTS) return await this.trackFailed(uuid, language, Failures.of("publication", "retries_exhausted", `The file manager refused the caption ${track.storeAttempts} times; the last time: ${failure.reason_code}: ${failure.message}`));
 

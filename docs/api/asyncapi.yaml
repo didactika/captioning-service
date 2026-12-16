@@ -42,8 +42,11 @@ info:
     An order the publisher could not deliver after `OUTBOX_ORDER_MAX_ATTEMPTS`, because no queue
     is bound to its routing key, fails its stage with `<stage>_order_undelivered`.
 
-    **Files.** The status of every file the file manager tells of is mirrored from its events,
-    ordered by `fired_at`: an event older than the last one applied to the file changes nothing.
+    **Files.** The status of every file the file manager tells of is mirrored from its events
+    alone, one row per `file.uuid`, ordered by `fired_at`: an event older than the last one
+    applied to the file changes nothing. `file_deleted` removes the row and leaves the mark of
+    the deletion for `DELETED_RECORD_RETENTION_MS`, so that an older event that arrives after it
+    does not write the file back.
     A captioning is never sent anywhere while its file is `pending_upload` or `processing`: it
     waits (`waiting_on: file_manager.file`). A file that fails or expires ends every captioning of
     it in progress with `file_manager_file_failed` or `file_manager_file_expired`; a file deleted
@@ -212,7 +215,7 @@ operations:
   receiveFileDeleted:
     action: receive
     channel: { $ref: '#/channels/fileDeleted' }
-    summary: Note the file deleted and cancel the captioning in progress of it.
+    summary: 'Remove the file from the mirror, mark it deleted for DELETED_RECORD_RETENTION_MS, and cancel the captioning in progress of it.'
     messages: [{$ref: '#/channels/fileDeleted/messages/FileDeleted'}]
   receiveFileCreated:
     action: receive
@@ -272,7 +275,7 @@ operations:
   receiveReadGrantRefused:
     action: receive
     channel: { $ref: '#/channels/readGrantRefused' }
-    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask again a minute later when the content has not arrived, up to MEDIA_GRANT_RENEWALS times, or fail the captioning.'
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, ask again a minute later a refusal marked retryable (retries_exhausted), up to MEDIA_GRANT_RENEWALS times; fail the captioning with any other.'
     messages: [{$ref: '#/channels/readGrantRefused/messages/ReadGrantRefused'}]
   receiveAttachmentStored:
     action: receive
@@ -282,7 +285,7 @@ operations:
   receiveAttachmentRefused:
     action: receive
     channel: { $ref: '#/channels/attachmentRefused' }
-    summary: 'With FILE_MANAGER_TRANSPORT=bus, keep the caption of a person (manual_exists); fail the captioning when the file is gone (file_not_found) and the track when the caption is not accepted (invalid_attachment); send any other refusal again later, up to five times, then fail the track with publication_retries_exhausted.'
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, keep the caption of a person (manual_exists); fail the captioning when the file is gone (file_not_found); fail the track with publication_<reason_code> on a refusal marked not retryable (invalid_attachment, superseded, exists, invalid_order); send a retryable one (retries_exhausted) again later, up to five times, then fail the track with publication_retries_exhausted.'
     messages: [{$ref: '#/channels/attachmentRefused/messages/AttachmentRefused'}]
   sendTranscribeMedia:
     action: send
@@ -529,7 +532,7 @@ components:
                 required: [uuid, status]
                 properties:
                   uuid: { type: string, format: uuid }
-                  status: { type: string, enum: [pending_upload, processing, available, failed, expired] }
+                  status: { type: string, enum: [pending_upload, processing, available, failed] }
       examples:
         - name: processing
           payload: { uuid: 5e0c1d7a-9b42-4c3e-8f61-2a7d9c0b4e15, fired_at: '2026-12-11T09:00:00.000Z', file: {uuid: 7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b, library: {provider: local, external_id: media}, name: Lesson 02, media_type: video/mp4, size_bytes: null, metadata: {}, status: processing}, renditions: [], attachments: [] }
@@ -571,8 +574,8 @@ components:
       tags: [{$ref: '#/components/tags/command'}]
       traits: [{$ref: '#/components/messageTraits/Signed'}]
       description: >-
-        Sent only with `FILE_MANAGER_REVOKES_BY_BUS=true`, for a file manager that takes this order;
-        one that does not sets it aside as unknown. One order per captioning that ends (and one per
+        Sent only with `FILE_MANAGER_REVOKES_BY_BUS=true`, for a file manager whose contract lists
+        this order. One order per captioning that ends (and one per
         grant issued after it ended), naming one grant in `grant` or several, up to 100, in
         `grants`. Its answers, `read_grant_revoked` and `read_grant_revocation_refused`, are not
         awaited: a grant the file manager does not know counts as revoked, and every grant expires
@@ -612,7 +615,7 @@ components:
               request: {type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}, reference: {type: [string, 'null']}}}
               requester: { type: string, description: 'The EVENT_NAMESPACE of this service: the answer is sealed for it.' }
               file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
-              rendition: { type: string, description: '"audio" for the lightest rendition with audio, or a rendition key.' }
+              rendition: { type: string, const: audio, description: 'Always "audio": the lightest rendition with audio, which the file manager chooses. The key a former grant named is never asked for.' }
               expires_in_seconds: { type: integer, minimum: 60 }
       examples:
         - name: audio
@@ -1026,7 +1029,7 @@ components:
             request: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
             target:
               language: en
-              routes: [{source: es, model: opus-mt-es-en, score: 0.93}]
+              routes: [{source: es, model: from_romance, score: 0.93}]
               item_count: 2
               sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e
               part: { index: 0, count: 1 }

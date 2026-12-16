@@ -71,7 +71,8 @@ export interface RetentionCleanupDetails extends ProcessDetailsBase {
         | "message"
         | "received_message"
         | "metric"
-        | "captioning";
+        | "captioning"
+        | "deleted_record";
 }
 
 /** The payload of each job type. */

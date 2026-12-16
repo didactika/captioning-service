@@ -63,7 +63,7 @@ describe("stores and grants with the file manager on the bus", () => {
     };
 
     const refuse = async (captioningUuid: string, reason: string): Promise<void> => {
-        await deliver("file-manager.attachment_refused", { request: { uuid: randomUUID(), reference: `${captioningUuid}:es` }, requester: "captioning", file: { uuid: FILE }, attachment: { kind: "caption", key: "es-auto" }, failure: { reason_code: reason, message: "Refused.", retryable: reason === "exists" } });
+        await deliver("file-manager.attachment_refused", { request: { uuid: randomUUID(), reference: `${captioningUuid}:es` }, requester: "captioning", file: { uuid: FILE }, attachment: { kind: "caption", key: "es-auto" }, failure: { reason_code: reason, message: "Refused.", retryable: reason === "retries_exhausted" } });
     };
 
     const retryNow = async (): Promise<void> => {
@@ -94,11 +94,11 @@ describe("stores and grants with the file manager on the bus", () => {
         services.reset();
     });
 
-    it("sends again a store the file manager refused for a reason that passes, and fails only the track after five", async () => {
+    it("sends again a store the file manager refused as retryable, and fails only the track after five", async () => {
         const captioningUuid = await storing();
 
         for (let attempt = 1; attempt < 5; attempt++) {
-            await refuse(captioningUuid, "exists");
+            await refuse(captioningUuid, "retries_exhausted");
 
             expect(await prisma.track.findFirstOrThrow()).toMatchObject({ status: "STORING", storeAttempts: attempt });
             expect((await prisma.captioning.findFirstOrThrow()).status).toBe("PUBLISHING");
@@ -128,6 +128,20 @@ describe("stores and grants with the file manager on the bus", () => {
         await refuse(invalid, "invalid_attachment");
 
         expect(await prisma.track.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { reason_code: "publication_invalid_attachment", cause: "track" } });
+    });
+
+    it("never sends again a store the file manager refused as not retryable, as its contract says of every refusal but retries_exhausted", async () => {
+        for (const reason of ["superseded", "exists", "invalid_order"]) {
+            await resetDatabase(app);
+
+            const captioningUuid = await storing();
+
+            await refuse(captioningUuid, reason);
+            await retryNow();
+
+            expect(await prisma.track.findFirstOrThrow()).toMatchObject({ status: "FAILED", storeAttempts: 1, failure: { reason_code: `publication_${reason}`, cause: "track", retryable: false } });
+            expect(await orders("store_attachment")).toHaveLength(1);
+        }
     });
 
     it("records a caption stored after its captioning was canceled, and says so", async () => {

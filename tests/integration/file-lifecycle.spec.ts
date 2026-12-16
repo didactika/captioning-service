@@ -8,6 +8,7 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
 import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
+import { RetentionRunner } from "../../src/modules/worker/runners/retention.runner";
 import { drainQueue } from "../support/queue-drain";
 import { createTestApplication, outboxEvents, resetDatabase } from "../support/test-application";
 import type { Json } from "../support/types/common.types";
@@ -20,6 +21,14 @@ const AUDIO = [{ key: "audio", kind: "audio", has_audio: true, has_video: false,
 /** An instant some seconds from a fixed origin, so that the order of the events is the test's. */
 function at(seconds: number): string {
     return new Date(Date.UTC(2026, 11, 11, 9, 0, seconds)).toISOString();
+}
+
+/** A minute before the tests started, to the second. */
+const RECENT = Math.floor(Date.now() / 1000) * 1000 - 60_000;
+
+/** An instant some seconds after {@link RECENT}, for the marks of deletions, which expire a day after the deletion. */
+function recently(seconds: number): string {
+    return new Date(RECENT + seconds * 1000).toISOString();
 }
 
 describe("the life of a file in the file manager, by the bus", () => {
@@ -77,7 +86,7 @@ describe("the life of a file in the file manager, by the bus", () => {
         await dueNow();
         await drainQueue(app);
 
-        expect(await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { uuid: FILE } })).toMatchObject({ status: "available" });
+        expect(await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { externalId: FILE } })).toMatchObject({ status: "available" });
         expect((await outboxEvents(app)).map((event) => event.name)).toContain("issue_read_grant");
         expect(await app.get(PrismaService).captioning.findUniqueOrThrow({ where: { uuid } })).toMatchObject({ status: "WAITING", waitingOn: "file_manager.read_grant" });
     });
@@ -122,19 +131,19 @@ describe("the life of a file in the file manager, by the bus", () => {
         await deliver("file-manager.file_failed", { fired_at: at(10), file: SHEET, failure: { reason_code: "upload_rejected", message: "Refused." } });
         await deliver("file-manager.file_created", { fired_at: at(0), file: SHEET });
 
-        expect(await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { uuid: FILE } })).toMatchObject({ status: "available" });
+        expect(await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { externalId: FILE } })).toMatchObject({ status: "available" });
         expect((await app.get(PrismaService).captioning.findUniqueOrThrow({ where: { uuid: captioning.uuid } })).status).toBe("WAITING");
 
         await resetDatabase(app);
         await deliver("file-manager.file_failed", { fired_at: at(10), file: SHEET, failure: { reason_code: "upload_rejected", message: "Refused." } });
         await deliver("file-manager.file_available", { fired_at: at(5), file: SHEET, renditions: AUDIO, attachments: [] });
 
-        expect(await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { uuid: FILE } })).toMatchObject({ status: "failed", failureReason: "upload_rejected" });
+        expect(await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { externalId: FILE } })).toMatchObject({ status: "failed", failureReason: "upload_rejected" });
         expect(await app.get(PrismaService).captioning.count()).toBe(0);
 
         await deliver("file-manager.file_deleted", { fired_at: at(1), file: { uuid: FILE, library: LIBRARY } });
 
-        expect((await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { uuid: FILE } })).status).toBe("failed");
+        expect((await app.get(PrismaService).mirrorFile.findUniqueOrThrow({ where: { externalId: FILE } })).status).toBe("failed");
     });
 
     it("never captions on its own a file a synchronisation imported, and waits for one imported while its provider prepares it", async () => {
@@ -157,11 +166,69 @@ describe("the life of a file in the file manager, by the bus", () => {
 
         const second = await order();
 
-        await app.get(PrismaService).$executeRawUnsafe(`UPDATE "mirror_file_manager"."file" SET "status" = 'available' WHERE "uuid" = '${FILE}'`);
+        await app.get(PrismaService).$executeRawUnsafe(`UPDATE "mirror_file_manager"."file" SET "status" = 'available' WHERE "external_id" = '${FILE}'`);
         await drainQueue(app);
-        await app.get(PrismaService).$executeRawUnsafe(`UPDATE "mirror_file_manager"."file" SET "status" = 'failed', "failure_reason" = 'provider_processing_failed' WHERE "uuid" = '${FILE}'`);
+        await app.get(PrismaService).$executeRawUnsafe(`UPDATE "mirror_file_manager"."file" SET "status" = 'failed', "failure_reason" = 'provider_processing_failed' WHERE "external_id" = '${FILE}'`);
         await deliver("file-manager.read_grant_refused", { request: { uuid: randomUUID(), reference: second }, requester: "captioning", file: { uuid: FILE }, failure: { reason_code: "file_not_available", message: "The file is failed; its content will not be available.", retryable: false } });
 
         expect((await app.get(PrismaService).captioning.findUniqueOrThrow({ where: { uuid: second } })).failure).toMatchObject({ reason_code: "file_manager_file_failed", retryable: false });
+    });
+    it("removes a deleted file from the mirror, keeps the mark of its deletion until it expires, and lets no older event write it back", async () => {
+        const prisma = app.get(PrismaService);
+
+        await deliver("file-manager.file_available", { fired_at: recently(30), file: SHEET, renditions: AUDIO, attachments: [] });
+        await deliver("file-manager.file_deleted", { uuid: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f", fired_at: recently(40), file: { uuid: FILE, library: LIBRARY } });
+
+        expect(await prisma.mirrorFile.count()).toBe(0);
+        expect(await prisma.deletedRecord.findMany()).toEqual([expect.objectContaining({ modelName: "mirror_file_manager.file", campusUuid: "file-manager", externalId: FILE, deletedAt: new Date(recently(40)), eventUuid: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f" })]);
+
+        await deliver("file-manager.file_created", { fired_at: recently(0), file: SHEET });
+        await deliver("file-manager.file_failed", { fired_at: recently(39), file: SHEET, failure: { reason_code: "upload_rejected", message: "Refused." } });
+
+        expect(await prisma.mirrorFile.count()).toBe(0);
+
+        const late = await order();
+
+        await drainQueue(app);
+
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: late } })).toMatchObject({ status: "FAILED", failure: { reason_code: "file_manager_file_deleted" } });
+
+        await prisma.$executeRawUnsafe(`UPDATE "operations"."deleted_record" SET "expires_at" = now() - interval '1 second'`);
+        await app.get(RetentionRunner).run({ id: 1, details: { target: "deleted_record" } } as never);
+
+        expect(await prisma.deletedRecord.count()).toBe(0);
+    });
+
+    it("writes a file again when a newer event than its deletion creates it, and forgets the mark then", async () => {
+        const prisma = app.get(PrismaService);
+
+        await deliver("file-manager.file_deleted", { fired_at: recently(10), file: { uuid: FILE, library: LIBRARY } });
+
+        expect(await prisma.deletedRecord.count()).toBe(1);
+
+        await deliver("file-manager.file_created", { fired_at: recently(20), file: SHEET });
+
+        expect(await prisma.mirrorFile.findUniqueOrThrow({ where: { externalId: FILE } })).toMatchObject({ status: "pending_upload", lastEventFiredAt: new Date(recently(20)) });
+        expect(await prisma.deletedRecord.count()).toBe(0);
+    });
+
+    it("sets aside a file_imported whose status the contract of the file manager does not list", async () => {
+        await expect(deliver("file-manager.file_imported", { fired_at: at(0), file: { ...SHEET, status: "expired" }, renditions: [], attachments: [] })).rejects.toThrow(/does not follow its schema/);
+
+        expect(await app.get(PrismaService).mirrorFile.count()).toBe(0);
+    });
+
+    it("asks the file manager for the audio, never for the rendition a former grant read", async () => {
+        await deliver("file-manager.file_available", { fired_at: at(30), file: SHEET, renditions: AUDIO, attachments: [] });
+
+        const prisma = app.get(PrismaService);
+
+        await prisma.$executeRawUnsafe(`UPDATE "captioning"."captioning" SET "rendition" = 'play_240p' WHERE "file_uuid" = '${FILE}'`);
+        await drainQueue(app);
+
+        const asked = (await outboxEvents(app)).filter((event) => event.name === "issue_read_grant");
+
+        expect(asked.length).toBeGreaterThan(0);
+        expect(asked.map((event) => event.payload.rendition)).toEqual(asked.map(() => "audio"));
     });
 });

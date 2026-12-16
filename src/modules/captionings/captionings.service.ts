@@ -226,7 +226,8 @@ export class CaptioningsService {
     }
 
     /**
-     * Takes `file_deleted`: notes the file deleted, which outlives it, and
+     * Takes `file_deleted`: removes the file from the mirror and marks it
+     * deleted, a mark that outlives it for `DELETED_RECORD_RETENTION_MS`, and
      * cancels every captioning of the file in progress, whatever the order in
      * which the events of the file arrived.
      *
@@ -234,7 +235,7 @@ export class CaptioningsService {
      * @returns How many were canceled.
      */
     public async fromFileDeleted(event: FileNoted): Promise<number> {
-        await this.files.apply({ uuid: event.file.uuid, status: "deleted", firedAt: new Date(event.fired_at), eventUuid: event.uuid });
+        await this.files.remove(event.file.uuid, new Date(event.fired_at), event.uuid);
 
         return await this.endAll(event.file.uuid, async (uuid) => await this.ledger.cancel(uuid, "file_deleted") !== null);
     }

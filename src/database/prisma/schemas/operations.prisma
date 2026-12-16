@@ -79,6 +79,30 @@ model ServiceCall {
   @@schema("operations")
 }
 
+/// The mark a deletion of a mirrored record leaves behind it, so that an older event of the record
+/// that arrives after its deletion does not write it back. Kept until `expires_at`, which is the
+/// instant of the deletion plus `DELETED_RECORD_RETENTION_MS`, and then swept by the retention.
+model DeletedRecord {
+  id         Int      @id @default(autoincrement())
+  /// The mirror the record belonged to, such as `mirror_file_manager.file`.
+  modelName  String   @map("model_name")
+  /// The source the identifier belongs to: the `EVENT_NAMESPACE` of the file manager.
+  campusUuid String   @map("campus_uuid")
+  /// What the source calls the record.
+  externalId String   @map("external_id")
+  /// The `fired_at` of the deletion.
+  deletedAt  DateTime @map("deleted_at") @db.Timestamptz(3)
+  eventUuid  String   @map("event_uuid")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([modelName, campusUuid, externalId])
+  @@index([expiresAt])
+  @@map("deleted_record")
+  @@schema("operations")
+}
+
 /// Who did what through the API. Never content, never a credential.
 model AuditLog {
   id         BigInt   @id @default(autoincrement())

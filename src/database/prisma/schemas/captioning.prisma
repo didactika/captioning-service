@@ -69,6 +69,8 @@ model Captioning {
   /// What identifies that library at its provider.
   libraryExternalId String?            @map("library_external_id") @db.VarChar(255)
   fileName          String?            @map("file_name") @db.VarChar(1024)
+  /// The rendition the last read grant read, as the file manager named it in its answer. Kept to
+  /// trace the captioning; never asked for again: every grant asks for `audio`.
   rendition         String?            @db.VarChar(100)
   sourceLanguage    String?            @map("source_language") @db.VarChar(16)
   language          String?            @db.VarChar(16)

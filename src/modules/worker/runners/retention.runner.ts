@@ -11,7 +11,9 @@ const BATCH = 5000;
  * Deletes what has passed its retention, one target per job, in batches so that
  * no statement holds a large lock: finished jobs, calls to other services, audit lines,
  * published and received messages (and orders nobody took, once settled),
- * metrics and finished captionings past `RETENTION_REQUEST_DAYS`. A captioning
+ * metrics, the marks of mirrored records deleted once they expire
+ * (`DELETED_RECORD_RETENTION_MS` after the deletion), and finished
+ * captionings past `RETENTION_REQUEST_DAYS`. A captioning
  * removed leaves its uuid as a tombstone, kept `RETENTION_TOMBSTONE_DAYS`, so
  * that its order delivered again does not start it again.
  */
@@ -72,6 +74,8 @@ export class RetentionRunner implements ProcessRunner {
                 return Prisma.sql`DELETE FROM "resilientmq"."metric_events" WHERE "id" IN (SELECT "id" FROM "resilientmq"."metric_events" WHERE "createdAt" < ${days("RETENTION_METRIC_DAYS")} LIMIT ${BATCH})`;
             case "received_message":
                 return Prisma.sql`DELETE FROM "resilientmq"."inbox_events" WHERE "id" IN (SELECT "id" FROM "resilientmq"."inbox_events" WHERE "status" = 'DONE' AND "createdAt" < ${days("RETENTION_MESSAGE_DAYS")} LIMIT ${BATCH})`;
+            case "deleted_record":
+                return Prisma.sql`DELETE FROM "operations"."deleted_record" WHERE "id" IN (SELECT "id" FROM "operations"."deleted_record" WHERE "expires_at" <= now() LIMIT ${BATCH})`;
             case "captioning":
                 return Prisma.sql`
                     WITH "removed" AS (

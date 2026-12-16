@@ -150,7 +150,7 @@ export class FakeServices {
             const status = known.status ?? "available";
 
             if (status === "deleted") return send(410, { type: "https://files.example.org/problems/file-deleted", title: "Gone", status: 410, detail: "The file was deleted.", code: "file_deleted", reason: "deleted" });
-            if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: known.media_type, status, failure_reason: status === "failed" ? known.failure_reason ?? "provider_processing_failed" : null, renditions: status === "available" ? known.renditions : [] });
+            if (method === "GET" && !file[2]) return send(200, { uuid: known.uuid, library: { provider: "local", external_id: "media" }, name: "Lesson 01", media_type: known.media_type, status, failure_reason: status === "failed" ? known.failure_reason ?? "provider_processing_failed" : null, ...(/[?&]include=[^&]*renditions/.test(path) && status === "available" ? { renditions: known.renditions } : {}) });
             if (method === "POST" && file[2] === "/grants" && status !== "available") return send(409, { type: "https://files.example.org/problems/file-not-available", title: "Conflict", status: 409, detail: "The content of the file is not available.", code: "file_not_available" });
             if (method === "POST" && file[2] === "/grants") {
                 const asked = String(body?.rendition);
@@ -243,7 +243,7 @@ export class FakeServices {
             if (match[3]) {
                 const items = ((asked.content as { items: FakeSegment[] }).items).map((segment) => ({ start_ms: segment.start_ms, end_ms: segment.end_ms, text: `${match[3]}: ${segment.text}` }));
 
-                return send(200, { target: { language: match[3], routes: [{ source: asked.source_language, model: "opus-mt-test" }], sha256: this.wrongSha256 ? "0".repeat(64) : SegmentFingerprint.of(items), content: { type: "segments", items } } });
+                return send(200, { target: { language: match[3], routes: [{ source: asked.source_language, model: "example-model" }], sha256: this.wrongSha256 ? "0".repeat(64) : SegmentFingerprint.of(items), content: { type: "segments", items } } });
             }
 
             return send(200, { uuid: match[1], status: "completed", failure: null, created_at: new Date(Date.now() - 1000).toISOString(), targets: targets.map((language) => ({ language, status: language === "it" ? "failed" : "done", routes: [], failure: language === "it" ? { reason_code: "pair_unsupported", message: "No route" } : null })) });
