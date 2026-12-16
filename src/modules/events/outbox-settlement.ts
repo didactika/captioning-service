@@ -14,7 +14,10 @@ const UNROUTABLE = /returned as unroutable/;
  * A fact of the service (`<namespace>.<name>`) is published whether or not
  * anybody listens, so one that comes back is settled as published. An order to
  * another service is different: its receiver has to take it, so it stays in
- * the outbox and is tried again every `orderRetryMs`.
+ * the outbox and is tried again every `orderRetryMs`, up to `orderMaxAttempts`
+ * times; then it is given up (`UNDELIVERED`), and the worker fails the stage
+ * of the captioning it was for with `<stage>_order_undelivered` rather than
+ * leaving it to wait for an order that will never arrive.
  */
 export class OutboxSettlement {
     /**
@@ -34,6 +37,10 @@ export class OutboxSettlement {
                 const { error: _error, nextAttemptAt: _nextAttemptAt, ...published } = request;
 
                 return await store.completePublishedEvent(published);
+            }
+
+            if (options.orderMaxAttempts !== undefined && options.attemptsOf && options.giveUp && await options.attemptsOf(request.event.messageId) >= options.orderMaxAttempts) {
+                return await options.giveUp(request);
             }
 
             return await store.releasePublishEvent({ ...request, nextAttemptAt: request.now + options.orderRetryMs });

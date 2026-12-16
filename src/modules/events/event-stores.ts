@@ -26,7 +26,7 @@ import { PrismaService } from "../../database/prisma.service";
 function loadConnector(): typeof import("@resilientmq/prisma-connector") {
     const root = path.dirname(require.resolve("@resilientmq/prisma-connector/package.json"));
 
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the connector is loaded from its dist entry, which its exports map hides.
+    /* eslint-disable-next-line @typescript-eslint/no-require-imports -- the connector is loaded from its dist entry, which its exports map hides. */
     return require(path.join(root, "dist", "index.js")) as typeof import("@resilientmq/prisma-connector");
 }
 

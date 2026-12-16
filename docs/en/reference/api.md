@@ -70,7 +70,7 @@ A language code is two or three letters, with an optional region of two to eight
 | `200` with the captioning | The `request.uuid` already existed; nothing new is created |
 | `400 invalid_request` | The body does not match the contract |
 | `409 request_uuid_taken` | Another requester already used the `request.uuid` |
-| `409 captioning_in_progress` | The file already has a captioning `waiting`, `transcribing` or `translating` |
+| `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`) |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep`, the file has automatic captions stored by this service, and `force` is not `true` |
 | `422 too_many_languages` | More target languages than `MAX_TARGETS` |
 
@@ -83,7 +83,7 @@ List captionings, newest first.
 | `page` | The page, from 1, 1 by default; not with `cursor` |
 | `limit` | Size of the page, 1 to 200, 50 by default |
 | `cursor` | The `pagination.nextCursor` of the previous page; not with `page` |
-| `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` or `canceled` |
+| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `completed`, `completed_with_failures`, `failed` or `canceled`. A cancellation that arrived before its captioning is not listed |
 | `reference` | Exactly this reference, up to 200 characters |
 | `file_uuid` | Only the captionings of this file |
 

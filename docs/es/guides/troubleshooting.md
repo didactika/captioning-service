@@ -52,7 +52,7 @@ The worker environment is not usable:
 | `403 insufficient_scope` | A la credencial le falta el ámbito que indica `detail` | Use otra credencial |
 | `404 not_found` para un subtitulado que existe | Pertenece a otro solicitante: una orden (`order`), un archivo nuevo (`file-manager`) u otra clave | Use una clave con `captionings:read_all` |
 | `409 request_uuid_taken` | Otro solicitante usó ese `request.uuid` | Use otro uuid |
-| `409 captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating` | Espere a que termine o cancélelo |
+| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`) | Espere a que termine o cancélelo |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y el archivo tiene subtítulos automáticos guardados por este servicio | Envíe `"force": true` |
 | `422 too_many_languages` | Más de `MAX_TARGETS` idiomas, contando `DEFAULT_TARGET_LANGUAGES` cuando no se indicó ninguno | Pida menos, o compruebe `DEFAULT_TARGET_LANGUAGES` |
 | `429 rate_limited` | Más de `RATE_LIMIT_PER_MINUTE` llamadas en un minuto | Reduzca el ritmo; detrás de un proxy, compruebe `TRUST_PROXY` para que los clientes no se cuenten como una sola dirección |
@@ -92,26 +92,32 @@ Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripci
 | Espera en la cola del servicio de traducción | `translation_requested` durante mucho tiempo | Es normal con una cola larga; mire la cola y la capacidad del motor del servicio de traducción |
 | La traducción está en curso allí | `translation.uuid` la muestra en curso en el servicio de traducción | Espere |
 | Sus eventos no llegan a este servicio | Muestra la traducción terminada | Como en la transcripción |
-| Las pistas se quedan en `ready` | El gestor de archivos no ha respondido a `store_attachment`, o `TRACK_PUBLICATION` se está reintentando a través de su API | Compruebe el gestor de archivos, sus eventos y la cola |
+| Las pistas se quedan en `storing` | El gestor de archivos no ha respondido a `store_attachment` | Compruebe el gestor de archivos y sus eventos; pasado `TIMEOUT_PUBLISHING_SECONDS` el guardado se reenvía una vez, y después las pistas fallan con `publication_timeout` |
+| Las pistas se quedan en `ready` | `TRACK_PUBLICATION` se está reintentando a través de la API del gestor de archivos | Compruebe el gestor de archivos y la cola |
+| Subtitulados en curso durante días | Un mensaje perdido, o un servicio que dejó de responder | Lea `waiting_on` y `deadline_at`: pasado el plazo, el `worker` reenvía una vez la orden y después hace fallar la etapa con `<etapa>_timeout`. Los mensajes que fallaron en el `subscriber` están en su cola de mensajes muertos: devuélvalos con `node dist/main.replay.js` |
 
 ## Fallos
 
 | `reason_code` | Causa | Qué hacer |
 |---|---|---|
-| `no_audio` | Ninguna variante del archivo tiene audio | No hay nada que subtitular; compruebe el archivo en el gestor de archivos |
+| `file_manager_no_audio` | Ninguna variante del archivo tiene audio | No hay nada que subtitular; compruebe el archivo en el gestor de archivos |
 | `file_manager_not_found` | El archivo no existe, o se borró | Compruebe el `uuid` |
 | `file_manager_rejected` | El gestor de archivos rechazó una llamada: a menudo, una clave sin `files:read`, `grants:create` o `attachments:write` | Compruebe la clave y sus ámbitos |
-| `file_manager_<code>` | El gestor de archivos rechazó la orden `issue_read_grant` o `store_attachment` con ese código | Consulte su código en la documentación del servicio gestor de archivos |
+| `file_manager_<code>` | El gestor de archivos rechazó la orden `issue_read_grant` con ese código | Consulte su código en la documentación del servicio gestor de archivos |
 | `file_manager_unavailable` | Su API no respondió tras todos los intentos | Compruebe el gestor de archivos y `FILE_MANAGER_URL` |
 | `transcription_media_access_denied` | La dirección dejó de funcionar tras `MEDIA_GRANT_RENEWALS` renovaciones | Suba `MEDIA_GRANT_SECONDS` si las transcripciones esperan mucho antes de leer; compruebe los hosts permitidos del servicio de transcripción |
 | `transcription_<code>` | La transcripción falló con ese código | Consulte su código en la documentación del servicio de transcripción |
 | `transcription_rejected`, `transcription_unavailable`, `translation_rejected`, `translation_unavailable` | A través de su API: rechazado (a menudo, una clave o sus ámbitos) o sin respuesta | Compruebe la dirección, la clave y el servicio |
-| `result_mismatch` | Las partes de la transcripción no coincidían con su huella | Pídalo de nuevo; si se repite, comuníquelo a quien opera el servicio de transcripción |
-| `no_track_stored` | Fallaron todas las pistas | Lea el `failure` de cada pista |
-| `auto_captions_exist` | Una orden sin `force` con `EXISTING_AUTO_CAPTIONS=keep` | Envíe la orden con `force: true` |
-| `captioning_in_progress` | Una orden para un archivo que ya tenía un subtitulado en curso | Espere a que termine ese, o cancélelo, y envíe de nuevo la orden con un `request.uuid` nuevo |
-| `too_many_languages` | Una orden con más idiomas de destino que `MAX_TARGETS` | Pida menos idiomas |
-| `retries_exhausted` | Un trabajo siguió fallando por otro motivo, como un mensaje mayor que `EVENT_MAX_BYTES` o un error de la base de datos | Busque los errores de ese trabajo en el registro del `worker` |
+| `transcription_result_mismatch` | Las partes de la transcripción no coincidían con su huella | Pídalo de nuevo; si se repite, comuníquelo a quien opera el servicio de transcripción |
+| `<etapa>_timeout` | Nada movió el subtitulado antes del plazo de su etapa, ni tras reenviar su orden | Compruebe el servicio de esa etapa y su cola; suba `TIMEOUT_<ESTADO>_SECONDS` si su cola es así de larga |
+| `<etapa>_order_undelivered` | Ninguna cola tomó la orden de la etapa tras `OUTBOX_ORDER_MAX_ATTEMPTS` | Compruebe que el receptor está desplegado y suscrito |
+| `publication_file_not_found` | El archivo ya no existía cuando se guardaron sus pistas | No hay nada que subtitular |
+| `request_auto_captions_exist` | Una orden sin `force` con `EXISTING_AUTO_CAPTIONS=keep` | Envíe la orden con `force: true` |
+| `request_captioning_in_progress` | Una orden para un archivo que ya tenía un subtitulado en curso | Espere a que termine ese, o cancélelo, y envíe de nuevo la orden con un `request.uuid` nuevo |
+| `request_too_many_languages` | Una orden con más idiomas de destino que `MAX_TARGETS` | Pida menos idiomas |
+| `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo siguió fallando por otro motivo, como un mensaje mayor que `EVENT_MAX_BYTES` o un error de la base de datos | Busque los errores de ese trabajo en el registro del `worker` |
+
+Cuando fallaron todas las pistas, el subtitulado falla con el motivo de su pista más fuerte, de la lista siguiente.
 
 Una pista que falla por sí sola:
 
@@ -119,8 +125,11 @@ Una pista que falla por sí sola:
 |---|---|
 | `translation_pair_unsupported` | El servicio de traducción no puede traducir el idioma de la voz a ese idioma |
 | `translation_<code>` | La traducción a ese idioma falló con ese código |
-| `result_mismatch` | Las partes de ese idioma no coincidían con su huella |
-| `file_manager_unavailable`, `retries_exhausted` | Su publicación agotó sus intentos |
+| `translation_not_reported` | La traducción terminó sin nombrar ese idioma |
+| `translation_result_mismatch` | Las partes de ese idioma no coincidían con su huella |
+| `translation_timeout`, `publication_timeout` | Nada la movió antes del plazo de su etapa |
+| `publication_rejected` | El gestor de archivos no aceptó el subtítulo |
+| `publication_unavailable`, `publication_retries_exhausted` | Su publicación agotó sus intentos |
 
 ## Pistas
 

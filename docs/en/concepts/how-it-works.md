@@ -35,9 +35,9 @@ The target languages are those asked for or, when none are given, those of `DEFA
 
 | Refusal | API | Order `caption_file` | `file_available` |
 |---|---|---|---|
-| The file has a captioning `waiting`, `transcribing` or `translating` | `409 captioning_in_progress` | Stored and ended at once in `captioning_failed` with `captioning_in_progress` | Ignored |
-| More target languages than `MAX_TARGETS` | `422 too_many_languages` | Stored and ended at once in `captioning_failed` with `too_many_languages` | Only the first `MAX_TARGETS` of `DEFAULT_TARGET_LANGUAGES` are used |
-| `EXISTING_AUTO_CAPTIONS=keep`, automatic captions already stored, no `force` | `409 auto_captions_exist` | Stored and ended at once in `captioning_failed` with `auto_captions_exist` | Ignored |
+| The file has a captioning in progress (`waiting` to `publishing`) | `409 captioning_in_progress` | Stored failed at once, without being started, with `captioning_failed` and `request_captioning_in_progress` | Ignored |
+| More target languages than `MAX_TARGETS` | `422 too_many_languages` | Stored failed at once with `captioning_failed` and `request_too_many_languages` | Only the first `MAX_TARGETS` of `DEFAULT_TARGET_LANGUAGES` are used |
+| `EXISTING_AUTO_CAPTIONS=keep`, automatic captions already stored, no `force` | `409 auto_captions_exist` | Stored failed at once with `captioning_failed` and `request_auto_captions_exist` | Ignored |
 
 An order is stored before it fails because whoever sent it is waiting for an event. A file announced by `file_available` is also captioned only when its media type starts with one of `CAPTION_MEDIA_TYPES` and one of its renditions has audio. [Caption every new medium](page:guides/caption-every-new-medium) gives every condition.
 
@@ -48,13 +48,13 @@ A `worker` takes `CAPTIONING_START` and sends the captioning to the transcriptio
 - With `FILE_MANAGER_TRANSPORT=api`, the worker asks the file manager for the grant through its API in the same job.
 - With `FILE_MANAGER_TRANSPORT=bus`, the job sends the order `issue_read_grant` and ends. The answer `read_grant_issued` queues `CAPTIONING_START` again, now with the grant, and that run sends the transcription.
 
-When the transcription has been asked for, the captioning moves to `transcribing` and `started_at` is stamped. A file without audio fails the captioning with `no_audio`.
+When the transcription has been asked for, the captioning moves to `transcription_requested` and `started_at` is stamped; it moves to `transcribing` when the transcription service starts it. A file without audio fails the captioning with `file_manager_no_audio`.
 
 ### 3. Transcript
 
 The transcript arrives as the event `transcription_completed`, perhaps in several ordered parts, or is read by a `TRANSCRIPTION_POLL` job when the transcription service is reached through its API. Each part is kept in the table `result_part`. When every part is there, a `TRANSCRIPT_READY` job:
 
-1. joins the parts in order and checks their fingerprint; a mismatch fails the captioning with `result_mismatch`;
+1. joins the parts in order and checks their fingerprint; a mismatch fails the captioning with `transcription_result_mismatch`;
 2. completes the captioning with no tracks when the transcript has no segments, because the medium holds no speech;
 3. otherwise takes the language of the speech, writes the original track as WebVTT in the status `ready` and queues its `TRACK_PUBLICATION`;
 4. if there are target languages other than that of the speech, asks the translation service for them at once (`translation_requested`, then `translating` when it publishes `translation_started`), creates one `pending` track per language,
@@ -63,7 +63,7 @@ A captioning with no other language to translate into stays `transcribing` until
 
 ### 4. Translations
 
-Each target language arrives on its own, as the event `translation_completed`, perhaps in parts, or is read by a `TRANSLATION_POLL` job. When every part of one language is there, a `TRANSLATION_READY` job joins them, checks their fingerprint, writes the track as WebVTT in the status `ready` and queues its `TRACK_PUBLICATION`. A language whose parts do not match its fingerprint fails only its own track, with `result_mismatch`. A language the translation service could not translate fails only its own track, with `translation_<code>`.
+Each target language arrives on its own, as the event `translation_completed`, perhaps in parts, or is read by a `TRANSLATION_POLL` job. When every part of one language is there, a `TRANSLATION_READY` job joins them, checks their fingerprint, writes the track as WebVTT in the status `ready` and queues its `TRACK_PUBLICATION`. A language whose parts do not match its fingerprint fails only its own track, with `translation_result_mismatch`. A language the translation service could not translate fails only its own track, with `translation_<code>`.
 
 ### 5. Publication of each track
 
@@ -75,10 +75,11 @@ When every track has ended, the row of the captioning is locked and the captioni
 
 | Ending | When | Event |
 |---|---|---|
-| `completed` | Every track has ended and at least one is `stored` or `kept` | `captioning_completed`, with the outcome of each track |
+| `completed` | Every track has ended `stored` or `kept` | `captioning_completed` (`status: completed`), with the outcome of each track |
+| `completed_with_failures` | Every track has ended, at least one `stored` or `kept` and at least one `failed` | `captioning_completed` (`status: completed_with_failures`), with the outcome of each track |
 | `completed` | The medium had no speech | `captioning_completed` with `language: null` and no tracks |
-| `failed` | Every track has ended and none is `stored` or `kept` | `captioning_failed` with `no_track_stored` |
-| `failed` | A step that concerns the whole captioning failed: no audio, the file or the transcription failed, a result did not match, a job ran out of attempts | `captioning_failed` with its `reason_code` |
+| `failed` | Every track has ended and none is `stored` or `kept` | `captioning_failed` with the reason of its strongest track |
+| `failed` | A step that concerns the whole captioning failed: no audio, the file or the transcription failed, a result did not match, a job ran out of attempts, a deadline passed twice | `captioning_failed` with its `reason_code` |
 | `canceled` | Somebody canceled it, or its file was deleted | `captioning_canceled` |
 
 A captioning ends with exactly one of these three events.
@@ -87,23 +88,26 @@ A captioning ends with exactly one of these three events.
 
 | Captioning | Meaning |
 |---|---|
-| `waiting` | Stored; its start waits for a worker, or for a read grant when the medium is not given on demand. It also comes back here when a read grant stopped working and is renewed |
-| `transcription_requested` | Sent to the transcription service, in its queue |
-| `transcribed` | The transcript arrived whole; the translation is being asked for |
-| `translation_requested` | Sent to the translation service, in its queue |
-| `transcribing` | The transcription service has the medium, or the original track is being stored |
-| `translating` | The translation service has the segments, or the tracks are being stored |
-| `completed` | Ended with at least one track stored or kept, or with no speech |
-| `failed` | Ended without a track; `failure.reason_code` says why |
+| `waiting` | Stored; its start waits for a worker (`waiting_on: captioning.job`), for a read grant when the medium is not given on demand (`file_manager.read_grant`), or for the caption a person wrote (`file_manager.attachment`). It also comes back here when a read grant stopped working and is renewed |
+| `transcription_requested` | Sent to the transcription service, in its queue (`transcription.queue`), or handing over the medium it asked for (`transcription.media`) |
+| `transcribing` | The transcription service started it |
+| `transcribed` | The transcript arrived whole; the translation is being asked for (`captioning.job`) |
+| `translation_requested` | Sent to the translation service, in its queue (`translation.queue`) |
+| `translating` | The translation service started it |
+| `publishing` | Every text is ready or failed; the stores of the tracks are awaited (`file_manager.store` by the bus, `captioning.job` through the API) |
+| `completed` | Ended with every track stored or kept, or with no speech |
+| `completed_with_failures` | Ended with at least one track stored or kept and at least one failed |
+| `failed` | Ended without a track, or could not go on; `failure` says in which `stage` and why |
 | `canceled` | Canceled; the tracks still open are canceled with it |
 
 | Track | Meaning |
 |---|---|
 | `pending` | A translated track whose result has not arrived |
 | `ready` | Its WebVTT is written and waits to be stored in the file manager |
+| `storing` | Sent to the file manager by the bus; its answer is awaited |
 | `stored` | The file manager stored it |
 | `kept` | A caption put there by a person had its key; it was left as it was |
-| `failed` | It could not be produced or stored; `failure.reason_code` says why |
+| `failed` | It could not be produced or stored; `failure.reason_code` says why, and `failure.cause` whether the track failed by itself (`track`) or with its captioning (`captioning`) |
 | `canceled` | Its captioning ended before it did |
 
 `GET /v1/captionings/{uuid}` shows both, with the history of the captioning: every status it went through, when, by the clock of the database, and, when there is one, why.
@@ -138,14 +142,14 @@ A job ends in one of three ways besides success:
 The attempt that reaches `WORKER_MAX_ATTEMPTS` (10 by default) ends the job `FAILED`. With the default, the waits between the ten attempts go up to 2, 4, 8 … 512 seconds and add up to about 8.5 minutes on average and about 17 minutes at most, so a job rides out another service that restarts or is updated. When the last attempt is spent:
 
 - a `TRANSLATION_READY` or `TRACK_PUBLICATION` job fails only its track, and the captioning closes if it was the last open track;
-- a `REMOTE_CANCELLATION` job changes nothing, because its captioning is already canceled;
+- a `REMOTE_CANCELLATION` job changes nothing, because its captioning has already ended; it raises `remote_cancel_undelivered` instead, after rounds that wait up to twelve hours;
 - any other job fails the whole captioning;
-- the reason is `<service>_unavailable` (`file_manager_unavailable`, `transcription_unavailable`, `translation_unavailable`) when the attempts failed because another service did not answer, and `retries_exhausted` in the other cases;
+- the reason is `<service>_unavailable` (`file_manager_unavailable`, `transcription_unavailable`, `translation_unavailable`) when the attempts failed because another service did not answer, and `<stage>_retries_exhausted` in the other cases;
 - `notification_generated` is published in the same transaction, for operators.
 
 ## Cancellation
 
-`DELETE /v1/captionings/{uuid}`, the order `cancel_captioning` or the event `file_deleted` of the file manager cancels a captioning that is `waiting`, `transcribing` or `translating`. In one transaction it moves to `canceled`, its open tracks move to `canceled`, the parts of results it held are deleted and `captioning_canceled` is published. The work asked of the other services is canceled too, while the captioning is transcribing (the transcription) or translating (the translation, unless it has already ended):
+`DELETE /v1/captionings/{uuid}`, the order `cancel_captioning` or the event `file_deleted` of the file manager cancels a captioning that is in progress (`waiting` to `publishing`). In one transaction it moves to `canceled`, its open tracks move to `canceled`, the parts of results it held are deleted and `captioning_canceled` is published. The work asked of the other services is canceled too, while the captioning is transcribing (the transcription) or translating (the translation, unless it has already ended):
 
 - with `SERVICES_TRANSPORT` `bus` or `both`, by the orders `cancel_transcription` and `cancel_translation`, written in the same transaction;
 - with `api`, by a `REMOTE_CANCELLATION` job queued in the same transaction, which calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A request the other service no longer knows (`404`) counts as canceled; any other error spends an attempt and is tried again.

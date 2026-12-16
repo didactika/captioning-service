@@ -107,23 +107,26 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `CAPTION_KEY_TEMPLATE`, `CAPTION_LABEL_TEMPLATE` | `{language}-auto`, `{language_name} (auto)` | How automatic tracks are named in the file manager: `{language}` is the language code, `{language_name}` its name in that language (`es-auto`, `Español (auto)`). The key must contain `{language}` and give letters, digits, `_ . : -` |
 | `EXISTING_MANUAL_CAPTIONS` | `use` | `use`: when the file has a caption a person wrote in the language of the speech, the other languages are translated from it instead of from the transcription, and no automatic track is written in that language; when the request tells the language, nothing is transcribed. `ignore`: the audio is always transcribed |
 | `MANUAL_CAPTION_WAIT_SECONDS` | `300` | With `FILE_MANAGER_TRANSPORT=bus`, how long the answer of the file manager to `read_attachment` is waited for; after that the captioning goes on from the transcription |
-| `EXISTING_AUTO_CAPTIONS` | `replace` | `replace`: a new captioning replaces the automatic captions a file has. `keep`: a file whose automatic captions this service stored is captioned again only with `force: true` (API and order); without it the API answers `409 auto_captions_exist` and the order ends in `captioning_failed` with that code, and a medium announced again is left alone |
+| `EXISTING_AUTO_CAPTIONS` | `replace` | `replace`: a new captioning replaces the automatic captions a file has. `keep`: a file whose automatic captions this service stored is captioned again only with `force: true` (API and order); without it the API answers `409 auto_captions_exist` and the order ends in `captioning_failed` with `request_auto_captions_exist`, and a medium announced again is left alone |
 | `MAX_TARGETS` | `20` | Most target languages in one captioning |
 | `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `3600`, `2` | Life of the read grant, and how many times it is renewed |
+| `TIMEOUT_<STATUS>_SECONDS` | 3 days in the queues of transcription and translation, 12 hours while they run, 6 hours otherwise | How long each stage may go without progress: its order is sent again once, then the stage fails with `<stage>_timeout` |
 | `SERVICES_TRANSPORT` | `bus` | `bus`, `api` or `both` |
 | `FILE_MANAGER_TRANSPORT` | `bus` | `bus`: orders to the file manager on the bus; `api`: its API |
-| `FILE_MANAGER_URL`, `FILE_MANAGER_KEY_FILE` | | The API of the file manager and its key, only for `FILE_MANAGER_TRANSPORT=api` |
+| `FILE_MANAGER_URL`, `FILE_MANAGER_KEY_FILE` | | The API of the file manager and its key: needed for `FILE_MANAGER_TRANSPORT=api`; with `bus`, used only to revoke the read grants of a captioning that ended |
 | `TRANSCRIPTION_URL`, `TRANSCRIPTION_KEY_FILE`, `TRANSLATION_URL`, `TRANSLATION_KEY_FILE` | | Their APIs and keys, for `api` and `both` |
 | `FILE_MANAGER_EVENT_NAMESPACE`, `TRANSCRIPTION_EVENT_NAMESPACE`, `TRANSLATION_EVENT_NAMESPACE` | `file-manager`, `transcription`, `translation` | Their namespaces on the bus |
-| `POLL_INTERVAL_MS`, `POLL_FALLBACK_MS` | `15000`, `600000` | Polling with `api`, and the wait before polling with `both` |
+| `POLL_INTERVAL_MS`, `POLL_MAX_INTERVAL_MS`, `POLL_FALLBACK_MS` | `15000`, `600000`, `600000` | Polling with `api` (longer as the remote work ages, up to the maximum), and the wait before polling with `both` |
 | `SERVICE_TIMEOUT_MS` | `60000` | Longest wait for a call |
 | `TRANSCRIPTION_MEDIA_ON_DEMAND` | `true` | By the bus, give the medium only when the transcription service asks for it (`media_requested`, `provide_media`) |
 | `EVENTS_ENABLED`, `EVENT_NAMESPACE`, `EVENT_MAX_BYTES` | `true`, `captioning`, 1 MiB | Its events |
 | `RABBITMQ_URL`, `EVENT_EXCHANGE`, `ORDER_QUEUE` | , `events`, `captioning.inbox` | The bus |
-| `ORDER_RETRY_QUEUE`, `ORDER_DEAD_LETTER_QUEUE` | `<ORDER_QUEUE>.retry`, `<ORDER_QUEUE>.dead` | Where a message waits before it is tried again, and where it goes after its last attempt; the second can be shared with other services |
+| `OUTBOX_ORDER_RETRY_MS`, `OUTBOX_ORDER_MAX_ATTEMPTS` | `60000`, `60` | How often an order whose receiver has no queue is tried again, and how many times before its stage fails with `<stage>_order_undelivered` |
+| `ORDER_RETRY_QUEUE`, `ORDER_DEAD_LETTER_QUEUE` | `<ORDER_QUEUE>.retry`, `<ORDER_QUEUE>.dead` | Where a message waits before it is tried again, and where it goes after its last attempt; the second can be shared with other services. `node dist/main.replay.js [--limit N] [--type <routing key>]` sends its messages back to `ORDER_QUEUE` once the cause is fixed (filter by `--type` when it is shared) |
 | `EVENT_SIGNING_KEY_FILE`, `EVENT_SIGNATURE_CHECK`, `EVENT_TRUSTED_KEYS_FILE` | none, `off`, none | Sign the messages of the service and check those it takes ([Securing the messages](#securing-the-messages)) |
 | `EVENT_ENCRYPTION_KEY_FILE`, `EVENT_ENCRYPTION_CHECK`, `EVENT_RECIPIENT_KEYS_FILE` | none, `off`, none | Open the fields sealed for this service, and seal sensitive fields for their receivers |
-| `WORKER_*`, `RETENTION_*` | | The worker, and how long each record is kept |
+| `WORKER_*`, `SWEEP_INTERVAL_MS`, `RETENTION_*` | | The worker, how often it looks for captionings past their deadline, and how long each record is kept |
+| `OPERATIONS_CACHE_SECONDS` | `15` | How long the counters of the operations routes are kept |
 
 ## Access
 

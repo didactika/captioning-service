@@ -64,6 +64,6 @@ export async function drainQueue(app: NestFastifyApplication, types?: readonly P
 
         const status = outcome.result === "succeeded" ? ProcessStatus.COMPLETED : outcome.result === "skipped" ? ProcessStatus.SKIPPED : ProcessStatus.FAILED;
 
-        await app.get(ProcessQueueService).saveResults([{ id: job.id, status, attempts: job.attempts + 1 }]);
+        await app.get(ProcessQueueService).saveResults([{ id: job.id, status, attempts: job.attempts + 1, ...(outcome.newDetails ? { details: outcome.newDetails } : {}) }]);
     }
 }

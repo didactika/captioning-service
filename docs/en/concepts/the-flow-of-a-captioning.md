@@ -14,11 +14,13 @@ The three services are documented on this portal: the file manager service, the 
 |---|---|---|---|
 | 1. A medium is available | Stores a captioning and queues its start | The file manager publishes `file_available`, or someone asks through the API or the order `caption_file` | `waiting` |
 | 2. Read grant | Asks for a read grant of the audio | The file manager makes an address that reads the lightest rendition with audio for `MEDIA_GRANT_SECONDS` | `waiting` |
-| 3. Transcription | Sends that address to the transcription service | The transcription service reads the audio and writes the speech as segments | `transcribing` |
-| 4. Original track | Writes the transcript as WebVTT and stores it | The file manager stores the caption `es-auto` (for Spanish speech) | `transcribing` or `translating` |
-| 5. Translation | Sends the segments for every other target language | The translation service translates them, keeping their times | `translating` |
-| 6. Translated tracks | Writes each language as WebVTT and stores it | The file manager stores `en-auto`, `pt-auto`… | `translating` |
-| 7. End | Closes the captioning when every track has ended | Nothing | `completed`, `failed` |
+| 3. Transcription | Sends that address to the transcription service | The transcription service queues it, reads the audio and writes the speech as segments | `transcription_requested`, then `transcribing`, then `transcribed` |
+| 4. Original track | Writes the transcript as WebVTT and stores it | The file manager stores the caption `es-auto` (for Spanish speech) | `translation_requested`, or `publishing` when there is nothing to translate |
+| 5. Translation | Sends the segments for every other target language | The translation service queues them and translates them, keeping their times | `translation_requested`, then `translating` |
+| 6. Translated tracks | Writes each language as WebVTT and stores it | The file manager stores `en-auto`, `pt-auto`… | `translating`, then `publishing` once every text is ready |
+| 7. End | Closes the captioning when every track has ended | Nothing | `completed`, `completed_with_failures`, `failed` |
+
+Besides its status, a captioning says what it waits for in `waiting_on` and until when in `deadline_at`; see [Deadlines](#deadlines) below.
 
 ## 1. A medium is available
 
@@ -26,7 +28,7 @@ The file manager publishes `file_available` when a file has been uploaded and it
 
 With `AUTO_CAPTION=true`, the `subscriber` starts a captioning when the media type begins with one of `CAPTION_MEDIA_TYPES` (`video/` and `audio/` by default), at least one rendition has audio, and the file has no captioning in progress. It does not choose a rendition: the file manager picks the lightest one with audio when the grant is asked for, so this service never needs to know the provider. No language is asked for: the transcription service detects the language of the speech. The captioning gets the languages of `DEFAULT_TARGET_LANGUAGES`, at most the first `MAX_TARGETS` of them.
 
-A captioning asked for through `POST /v1/captionings` or the order `caption_file` names only the `uuid` of the file; the rendition is chosen in the next step. Nothing is asked of the file manager yet, but a file that already has a captioning in progress is refused: the API answers `409 captioning_in_progress`, and an order ends in `captioning_failed` with the same code.
+A captioning asked for through `POST /v1/captionings` or the order `caption_file` names only the `uuid` of the file; the rendition is chosen in the next step. Nothing is asked of the file manager yet, but a file that already has a captioning in progress is refused: the API answers `409 captioning_in_progress`, and an order ends in `captioning_failed` with `request_captioning_in_progress`, without being started. The database guards the rule too, with a unique index on the file of the captionings in progress, so two requests at the same instant cannot both start.
 
 This service stores: the captioning, in `waiting`, with the file, the rendition when it is known, the language asked for and the target languages.
 
@@ -44,7 +46,7 @@ The `worker` asks at once, whatever how many captionings the transcription servi
 
 If the file manager answers `read_grant_refused`:
 
-- with `no_audio`, the captioning fails with `no_audio`;
+- with `no_audio`, the captioning fails with `file_manager_no_audio`;
 - with a refusal it marks as retryable, such as a file whose content has not arrived yet, the grant is asked for again one minute later, up to `MEDIA_GRANT_RENEWALS` times;
 - with any other refusal, the captioning fails with `file_manager_<reason_code>`.
 
@@ -52,7 +54,7 @@ No address or key of the file manager is needed.
 
 ### With `FILE_MANAGER_TRANSPORT=api`
 
-1. The worker asks for the grant with `POST /v1/files/{uuid}/grants` and `rendition: audio`: the file manager chooses the lightest rendition with audio and names it in its answer, which the captioning keeps for its later grants. When the library of the file is not known yet, the worker first reads it with `GET /v1/files/{uuid}`. A file without audio (`422 no_audio`) fails the captioning with `no_audio`.
+1. The worker asks for the grant with `POST /v1/files/{uuid}/grants` and `rendition: audio`: the file manager chooses the lightest rendition with audio and names it in its answer, which the captioning keeps for its later grants. When the library of the file is not known yet, the worker first reads it with `GET /v1/files/{uuid}`. A file without audio (`422 no_audio`) fails the captioning with `file_manager_no_audio`.
 2. It asks for the grant with `POST /v1/files/{uuid}/grants`, giving the rendition and `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), and takes the `url` of the answer.
 
 Both calls use the key of `FILE_MANAGER_KEY_FILE`, which needs the scopes `files:read` and `grants:create` of the file manager.
@@ -71,13 +73,13 @@ If the grant expires or stops working before the transcription service has read 
 
 ## 3. Transcription
 
-The worker sends the transcription service a request with a new `request.uuid` of its own, the `uuid` of the captioning as `reference`, the priority of the captioning, the address in `media.url`, and `options.languages`: the language of the speech when it is known, or an empty list to have it detected.
+The worker sends the transcription service a request with a `request.uuid` of its own, derived from the captioning and the number of renewals of its grant (a UUID version 5) and written before it is sent, so that a job that runs again, or a call whose answer was lost, sends the same one and the transcription service creates no second transcription, the `uuid` of the captioning as `reference`, the priority of the captioning, the address in `media.url`, and `options.languages`: the language of the speech when it is known, or an empty list to have it detected.
 
 - With `SERVICES_TRANSPORT=bus`, as the order `transcribe_media`.
 - With `api`, as `POST /v1/transcriptions`, with the key of `TRANSCRIPTION_KEY_FILE`.
 - With `both`, as the order, with the API as a fallback.
 
-The captioning moves to `transcribing` and stores the `request.uuid` it sent as `transcription.uuid`, so that the work can be followed in the transcription service.
+The captioning moves to `transcription_requested` (`waiting_on: transcription.queue`) and stores the `request.uuid` it sent as `transcription.uuid`, so that the work can be followed in the transcription service. It moves to `transcribing` on `transcription_started`, or when polling finds the transcription running; when the transcription service asks for the medium (`media_requested`) it waits on `transcription.media` until the medium is handed over. A cancellation while the call is on its way is not missed: the request is canceled as soon as the call returns.
 
 The transcription service answers with:
 
@@ -86,31 +88,33 @@ The transcription service answers with:
 | `language_detected` | Notes the language of the speech in `language` |
 | `transcription_completed`, in one or several ordered parts | Keeps each part; when all have arrived, joins them in order and checks their fingerprint |
 | `transcription_failed` | Renews the grant on `media_access_denied`, as above; otherwise fails the captioning with `transcription_<code>` |
+| `transcription_canceled` | Nothing when this service asked for it (the captioning has ended); otherwise fails the captioning with `transcription_canceled` |
 
-With `api` the worker reads the same information by polling: `GET /v1/transcriptions/{uuid}` every `POLL_INTERVAL_MS`, then `GET /v1/transcriptions/{uuid}/result` once it is `completed`. A transcription found `canceled` fails the captioning with `transcription_canceled`.
+With `api` the worker reads the same information by polling: `GET /v1/transcriptions/{uuid}` every `POLL_INTERVAL_MS` while the transcription is young, and every tenth of its age once it is older, up to `POLL_MAX_INTERVAL_MS`; then `GET /v1/transcriptions/{uuid}/result` once it is `completed`, whose fingerprint (`sha256`) is checked. A transcription found `canceled` fails the captioning with `transcription_canceled`.
 
-This service stores: the parts of the transcript, until they are joined.
+This service stores: the parts of the transcript, until they are joined. The row of the captioning is locked while each part is kept and the parts counted, so parts delivered at the same instant never each see one missing; the sweeper of the worker moves on, all the same, any captioning whose parts are complete and whose status did not move.
 
 ## 4. Original track
 
 When the transcript is whole:
 
-- if it has no segment, the medium holds no speech: the captioning ends `completed`, with no tracks and `language: null`;
+- the caption a person wrote in the language of the speech is looked for first (`EXISTING_MANUAL_CAPTIONS=use`): when there is one, it is what the other languages are translated from, and the original track ends `kept`;
+- otherwise, if the transcript has no segment, the medium holds no speech: the captioning ends `completed`, with no tracks and `language: null`;
 - otherwise the language of the speech is, in this order, the one in the transcript, the one detected, the one asked for, or `und` when none is known. The transcript becomes the original track in that language, written as WebVTT, and its publication is queued.
 
 This service stores: the WebVTT of the track, its fingerprint and the model the transcription service named, until the track is stored.
 
 ## 5. Translation
 
-The target languages are those of the captioning minus the language of the speech, which already has its original track. When there are none, the captioning stays `transcribing` until its original track is stored.
+The target languages are those of the captioning minus the language of the speech, which already has its original track. When there are none, the captioning moves to `publishing` until its original track is stored.
 
-Otherwise, the worker sends the translation service a request at once, with a new `request.uuid`, the `uuid` of the captioning as `reference`, the language of the speech as source and the other target languages; the captioning moves to `translation_requested`, and to `translating` with `translation_started`.
+Otherwise, the worker sends the translation service a request at once, with a `request.uuid` derived from the captioning and written before it is sent, the `uuid` of the captioning as `reference`, the language of the speech as source and the other target languages; the captioning moves to `translation_requested`, and to `translating` with `translation_started`.
 
 - with `bus`, as the order `translate_content`;
 - with `api`, as `POST /v1/translations`, with the key of `TRANSLATION_KEY_FILE`;
 - with `both`, as the order, with the API as a fallback.
 
-The captioning moves to `translating`, stores `translation.uuid` and creates one `pending` track per target language.
+The captioning stores `translation.uuid` and creates one `pending` track per target language.
 
 The translation service answers per language:
 
@@ -119,9 +123,12 @@ The translation service answers per language:
 | `translation_completed` for one language, in one or several ordered parts | Keeps each part; when all have arrived, joins them, checks their fingerprint and writes the track |
 | `translation_failed` with `target_language` | Fails that track with `translation_<code>` |
 | `translation_failed` without `target_language` | Fails every translated track still pending |
-| `translation_request_completed` | Fails the tracks of the languages it lists as failed; the languages done wait for their results, which may still be on their way |
+| `translation_request_completed` | Fails the tracks of the languages it lists as failed, and with `translation_not_reported` those of the languages it does not name; the languages done wait for their results, which may still be on their way |
+| `translation_canceled` | Nothing when this service asked for it; otherwise fails the open translated tracks with `translation_canceled` |
 
-With `api` the worker polls `GET /v1/translations/{uuid}` every `POLL_INTERVAL_MS` and reads the result of each language with `GET /v1/translations/{uuid}/targets/{language}/result` as soon as it is done.
+Once no track waits for its text any more, the captioning moves to `publishing` and waits for the stores.
+
+With `api` the worker polls `GET /v1/translations/{uuid}`, every `POLL_INTERVAL_MS` and less often as the translation ages, moves the captioning to `translating` when it is running, and reads the result of each language with `GET /v1/translations/{uuid}/targets/{language}/result` as soon as it is done.
 
 ## 6. Storing the tracks
 
@@ -135,9 +142,11 @@ The worker sends the order `store_attachment` with the caption (kind `caption`, 
 |---|---|
 | `attachment_stored` | `stored` |
 | `attachment_refused` with `manual_exists` | `kept`: a caption of a person stays |
-| `attachment_refused` with another reason | The whole captioning fails with `file_manager_<reason_code>` |
+| `attachment_refused` with `file_not_found` | The whole captioning fails with `publication_file_not_found` |
+| `attachment_refused` with `invalid_attachment` | The track fails with `publication_invalid_attachment` |
+| `attachment_refused` with another reason (`exists`, `retries_exhausted`) | The order is sent again after a growing wait (30 seconds, then doubling), as through the API; after five refusals the track fails with `publication_retries_exhausted` |
 
-The track stays `ready` until the answer arrives.
+The track is `storing` (`waiting_on: file_manager.store`) until the answer arrives. The order is written only while the captioning is in progress, in the transaction that checks it.
 
 ### With `FILE_MANAGER_TRANSPORT=api`
 
@@ -147,22 +156,31 @@ Once stored or kept, the content of the track is forgotten and `caption_publishe
 
 ## 7. End
 
-When the last track ends, the captioning closes: `completed` when at least one track is `stored` or `kept`, `failed` with `no_track_stored` otherwise. `captioning_completed` lists the outcome of each track. The parts of results still kept are deleted.
+When the last track ends, the captioning closes: `completed` when every track is `stored` or `kept`, `completed_with_failures` when at least one is and at least one failed, `failed` when none is, with the reason of its strongest track (that of the original track when it failed by itself, otherwise of the first failed translation). `captioning_completed` says which, in `status`, and lists the outcome of each track. The parts of results still kept are deleted, and the read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set.
 
 ## When a service is down
 
 | Service down | What happens |
 |---|---|
-| The file manager, reached by the bus | Orders wait in the broker until it reads them; captionings wait in `waiting` for their grant, or tracks in `ready` for their answer. No attempt is spent and there is no time limit |
+| The file manager, reached by the bus | Orders wait in the broker until it reads them; captionings wait in `waiting` for their grant, or tracks in `storing` for their answer, until the deadline of the stage |
 | The file manager, reached through its API | Each call that fails spends an attempt of its job and is tried again after a growing wait; after `WORKER_MAX_ATTEMPTS` the captioning fails with `file_manager_unavailable`, or only the track when it was storing one |
-| The transcription or translation service, reached by the bus | Orders wait in the broker; the captionings stay `transcribing` or `translating` until the answer arrives |
+| The transcription or translation service, reached by the bus | Orders wait in the broker; the captionings stay in their stage until the answer arrives, or until its deadline |
+| Any of them refusing the key of this service (`401`, `403`) | The job waits a minute and tries again, without spending an attempt; operators get `notification_generated` with `service_access_denied`, at most every fifteen minutes; the deadline of the stage ends the captioning if nobody fixes the key |
 | The transcription or translation service, reached through its API | The call to ask for the work, or the poll, spends attempts and is tried again; after the last one the captioning fails with `transcription_unavailable` or `translation_unavailable` |
-| Any of them busy (`429`, `503`) | The job waits 5 to 7.5 seconds and tries again, without spending an attempt |
+| Any of them busy (`408`, `425`, `429`, `503`) | The job waits 5 to 7.5 seconds and tries again, without spending an attempt |
 | The message bus | Events and orders of this service wait in its outbox; what the others send waits in their outboxes. Nothing is lost |
-| This service | Everything is in its database and the broker; when it comes back, it goes on where it was |
+| This service | Everything is in its database and the broker; when it comes back, it goes on where it was. A message it could not store after `ORDER_MAX_ATTEMPTS` (for example while its database was down) is in its dead-letter queue: send it back with `node dist/main.replay.js` (see [Operations](page:guides/operations)) |
+
+## Deadlines
+
+Every stage of a captioning may go a time of its own without progress: `TIMEOUT_<STATUS>_SECONDS`, generous for the queues of the transcription and translation services (three days to be started, twelve hours while running), six hours for the other stages. The time counts from the last progress: every move and every message of the other services about the captioning (`media_requested`, `transcription_started`, `language_detected`, a part of a result, `translation_started`, an answer of the file manager) starts it again, by the clock of the database, in `deadline_at`.
+
+The worker looks for captionings past their deadline every `SWEEP_INTERVAL_MS`. The first time, it sends the order of the stage again, the same order with the same `request.uuid`, which the other service takes once; through the API, it queues the poll of the stage again. The second time, the stage fails with `<stage>_timeout`: before the translation, the captioning fails; in the translation, its open translated tracks fail and it goes on with what it has; in `publishing`, its open tracks fail and it closes with what was stored.
+
+An order the publisher cannot deliver because no queue is bound to its routing key is tried every `OUTBOX_ORDER_RETRY_MS` up to `OUTBOX_ORDER_MAX_ATTEMPTS` times; then its stage fails with `<stage>_order_undelivered`.
 
 Every captioning is sent at once: the queues are those of the transcription and translation services, which work as fast as their engines allow and put the requests made through their own API first. `history` keeps every status the captioning went through, with its time.
 
 ## Cancellation
 
-A captioning canceled, or whose file the file manager deleted (`file_deleted`), tells the service working on it: the transcription service while it is transcribing, the translation service while it is translating. With orders on the bus it sends `cancel_transcription` or `cancel_translation`; with `SERVICES_TRANSPORT=api` a `REMOTE_CANCELLATION` job calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. Whatever they still produce for it is discarded when it arrives. See [Follow and cancel](page:guides/follow-and-cancel).
+A captioning canceled, or whose file the file manager deleted (`file_deleted`), tells the service working on it: the transcription service while it is transcribing, the translation service while it is translating. With orders on the bus it sends `cancel_transcription` or `cancel_translation`; with `SERVICES_TRANSPORT=api` a `REMOTE_CANCELLATION` job calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A call through their API that was on its way when the captioning was canceled is canceled as soon as it returns. The read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set. A `REMOTE_CANCELLATION` that fails waits longer each round, up to twelve hours, and after the last the operators get `notification_generated` with `remote_cancel_undelivered`. Whatever the other services still produce for it is discarded when it arrives, except a caption the file manager stored meanwhile: the attachment exists, so the track is recorded `stored` and `caption_published` says `after_end`. See [Follow and cancel](page:guides/follow-and-cancel).

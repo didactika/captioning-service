@@ -69,9 +69,11 @@ describe("a file whose automatic captions are kept", () => {
 
         const prisma = app.get(PrismaService);
 
-        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: refused } })).toMatchObject({ status: "FAILED", failure: { reason_code: "auto_captions_exist" } });
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: refused } })).toMatchObject({ status: "FAILED", failure: { stage: "request", reason_code: "request_auto_captions_exist", retryable: false } });
         expect((await prisma.captioning.findUniqueOrThrow({ where: { uuid: forced } })).status).toBe("WAITING");
-        expect((await outboxEvents(app)).filter((event) => event.name === "captioning_failed").map((event) => (event.payload as Json).failure.reason_code)).toEqual(["auto_captions_exist"]);
+        expect((await outboxEvents(app)).filter((event) => event.name === "captioning_failed").map((event) => (event.payload as Json).failure.reason_code)).toEqual(["request_auto_captions_exist"]);
+        expect(await prisma.processQueue.count({ where: { details: { path: ["captioningUuid"], equals: refused } } })).toBe(0);
+        expect((await outboxEvents(app)).filter((event) => event.name === "captioning_started" && (event.payload as Json).captioning.uuid === refused)).toHaveLength(0);
     });
 
     it("leaves alone a medium announced again, and captions one never captioned", async () => {
@@ -102,7 +104,7 @@ describe("a file whose automatic captions are kept", () => {
 
         const prisma = app.get(PrismaService);
 
-        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: busy } })).toMatchObject({ status: "FAILED", failure: { reason_code: "captioning_in_progress" } });
-        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: many } })).toMatchObject({ status: "FAILED", failure: { reason_code: "too_many_languages" } });
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: busy } })).toMatchObject({ status: "FAILED", failure: { reason_code: "request_captioning_in_progress", retryable: true } });
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid: many } })).toMatchObject({ status: "FAILED", failure: { reason_code: "request_too_many_languages", retryable: false } });
     });
 });

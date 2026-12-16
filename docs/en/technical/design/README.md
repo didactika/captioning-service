@@ -28,7 +28,7 @@ The code is organised by feature under `src/modules`, and every `interface` and 
 | Module | Responsibility |
 | --- | --- |
 | `auth`, `audit` | Service keys and tokens with scopes; who did what through the API, and every refusal. |
-| `captionings` | `CaptioningsService` starts, cancels and reads captionings; `CaptioningLedger` changes their status and tells the other services; `InboundService` takes what the others tell; `TrackLedger` ends the publication of a track. |
+| `captionings` | `CaptioningsService` starts, cancels and reads captionings; `CaptioningLedger` changes their status and tells the other services; `InboundService` takes what the others tell; `AdmissionPolicy` decides whether a request may start; `CaptioningSweeper`, in the worker, keeps every captioning moving past its deadline. |
 | `clients` | `FileManagerClient`, `TranscriptionClient`, `TranslationClient` over `HttpJsonClient`: every call logged, every answer that is not a success turned into a `ServiceError` with a kind. |
 | `work` | `Dispatcher`, `FileManagerOrders`, the runners of each job, and `ServiceOutcomes`, which decides wait, retry or fail. |
 | `tracks` | `SubtitleFormats` writes WebVTT; `TrackNaming` fills the key and label templates; `SegmentFingerprint` computes the fingerprint of a list of segments. |

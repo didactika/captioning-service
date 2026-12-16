@@ -39,8 +39,9 @@ export interface AttachmentWrite {
     readonly content: string;
 }
 
-/** A read grant as the file manager answers it: its address and the rendition it reads. */
+/** A read grant as the file manager answers it: its uuid, its address and the rendition it reads. */
 export interface IssuedGrant {
+    readonly uuid?: string;
     readonly url: string;
     readonly rendition: string;
 }

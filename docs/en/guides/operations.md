@@ -140,10 +140,11 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 
 | Signal | Where | Means |
 |---|---|---|
-| `notification_generated` | The bus, routing key `captioning.notification_generated` | A job ran out of attempts and failed a track or a captioning (or, for `REMOTE_CANCELLATION`, could not tell another service of a cancellation). `details` says which job, which captioning, which language and why |
+| `notification_generated` | The bus, routing key `captioning.notification_generated` | By `notification.kind`: `captioning_job_failed`, a job ran out of attempts and failed a track or a captioning (`details` says which job, which captioning, which language and why); `remote_cancel_undelivered`, the other services could not be told, through their API, that a captioning ended, after about a day of rounds (its transcription or translation may still run, its read grants may still work until they expire); `service_access_denied`, another service answers `401` or `403` to the key of this one, at most every fifteen minutes per process |
 | Captionings `failed` | `GET /v1/captionings?status=failed` | Read `failure.reason_code` of each |
 | `oldest_pending_seconds` of `CAPTIONING_START` | The queue | How long captionings wait for room under the transcription limit |
-| Captionings `waiting`, `transcribing` or `translating` for much longer than usual | The list by status | A message lost, a service that stopped answering on the bus, or a grant answer that was rejected |
+| `deadline_at` and `waiting_on` of the captionings in progress | `GET /v1/captionings/{uuid}`, or the list by status | What each one waits for and until when. Past its deadline the worker sends the order of the stage again once, and then fails it with `<stage>_timeout`; the log of the worker says `Swept:` with how many were sent again, timed out, reconciled and given up |
+| Captionings failed with `<stage>_timeout` or `<stage>_order_undelivered` | The list by status | A service that stopped answering, a lost message, or a receiver with no queue bound |
 | `service_calls[].failed` | The metrics | Another service fails through its API |
 | `dead_lettered` | The metrics, and the queue `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default) | Messages that could not be stored after `ORDER_MAX_ATTEMPTS` |
 | `Rejected the message` | The log of the subscriber | A message failed the signature or sealing checks; its captioning may stay where it was |
@@ -155,11 +156,19 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 |---|---|
 | Captioning job failed | Any `notification_generated` |
 | Captionings failing | More `captioning_failed` than usual in an hour |
-| Work stuck | A captioning in progress older than the longest transcription you expect, plus `POLL_FALLBACK_MS` with `both` |
+| Work stuck | Captionings failing with `<stage>_timeout`, or a captioning in progress whose `deadline_at` passed more than `SWEEP_INTERVAL_MS` ago (the worker is not sweeping) |
+| Key refused | Any `notification_generated` with `service_access_denied` |
 | Dead messages | `service_messages_dead_lettered_last_hour` above zero, or messages in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default) |
 | Another service failing | `service_calls_failed_last_hour` growing |
 | API down | `/health/ready` not `200` |
 
 ## The dead queue
 
-A message that could not be stored after `ORDER_MAX_ATTEMPTS` attempts (5) lands in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default). It is usually a database that was down for longer than `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Once the cause is fixed, move the messages back to the exchange with their routing keys, for example with the shovel or the management interface of RabbitMQ; the inbox makes sure a message already handled does nothing twice.
+A message that could not be stored after `ORDER_MAX_ATTEMPTS` attempts (5) lands in `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default). It is usually a database that was down for longer than `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Once the cause is fixed, send them back to the subscriber with the `replay` command, which runs once and exits:
+
+```bash
+node dist/main.replay.js --limit 1000
+node dist/main.replay.js --type transcription.transcription_completed
+```
+
+It reads the same variables as the subscriber (`RABBITMQ_URL`, `ORDER_QUEUE`, `ORDER_DEAD_LETTER_QUEUE`, `EVENT_NAMESPACE`, the database). Each message goes back to `ORDER_QUEUE` itself, not to the exchange, so no other service receives it again; it keeps its signature and loses the headers that counted its failures; its line in the inbox, left failed, is reopened, so that it is applied and not taken for a duplicate. A message is removed from the dead queue only once the broker confirmed it back. With `--type`, messages of other types are left in the dead queue, which is what to use when it is shared with other services. In Kubernetes, run it as a Job from `etc/kubernetes/jobs/replay-dead-letters.yaml`, which no deployment includes. Moving the messages by hand with the shovel does not work: their inbox lines would make them look already handled.

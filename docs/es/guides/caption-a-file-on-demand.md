@@ -62,7 +62,7 @@ Cualquier otro campo se rechaza con `400 invalid_request`. Los códigos de idiom
 | `200 OK` | El `request.uuid` ya existía: el subtitulado tal como está ahora. No se ha creado nada nuevo, aunque el resto del cuerpo sea distinto |
 | `400 invalid_request` | El cuerpo no se ajusta al contrato; `detail` indica el primer problema, como `file.uuid: Invalid UUID` |
 | `409 request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid` |
-| `409 captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating`; espere a que termine o cancélelo |
+| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`); espere a que termine o cancélelo |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y este servicio ya guardó subtítulos automáticos del archivo; envíe `"force": true` para subtitularlo de nuevo |
 | `422 too_many_languages` | Más idiomas de destino que `MAX_TARGETS` (20), contados tras quitar los repetidos; también cuando proceden de `DEFAULT_TARGET_LANGUAGES` |
 
@@ -90,7 +90,7 @@ El cuerpo de `201` y `200` es el subtitulado:
 }
 ```
 
-El subtitulado se guarda y su inicio se pone en cola en una sola transacción, y se publica `captioning_started`. En este punto no se comprueba nada con el gestor de archivos: un archivo que no existe, o que no tiene audio, hace fallar el subtitulado más tarde, con `file_manager_not_found` (o `file_manager_<code>` en el bus) o `no_audio`.
+El subtitulado se guarda y su inicio se pone en cola en una sola transacción, y se publica `captioning_started`. En este punto no se comprueba nada con el gestor de archivos: un archivo que no existe, o que no tiene audio, hace fallar el subtitulado más tarde, con `file_manager_not_found` (o `file_manager_<code>` en el bus) o `file_manager_no_audio`.
 
 ## Qué ocurre después
 
@@ -111,7 +111,7 @@ Un archivo puede subtitularse de nuevo, por ejemplo a idiomas nuevos. Con `EXIST
 
 Use un `request.uuid` nuevo, u omítalo: repetir el de un subtitulado anterior responde con ese subtitulado anterior.
 
-Un archivo nunca tiene dos subtitulados en curso: mientras uno está `waiting`, `transcribing` o `translating`, una solicitud nueva responde `409 captioning_in_progress`, con o sin `force`. Espere a que termine, o cancélelo, antes de pedirlo de nuevo.
+Un archivo nunca tiene dos subtitulados en curso: mientras uno está en curso (de `waiting` a `publishing`), una solicitud nueva responde `409 captioning_in_progress`, con o sin `force`. Espere a que termine, o cancélelo, antes de pedirlo de nuevo.
 
 ## Pedir mediante una orden
 

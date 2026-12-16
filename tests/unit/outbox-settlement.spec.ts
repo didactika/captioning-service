@@ -60,6 +60,22 @@ describe("how the outbox settles what the broker returns", () => {
         expect(inner.releasePublishEvent).toHaveBeenCalledWith(expect.objectContaining({ nextAttemptAt: NOW + 60_000 }));
     });
 
+    it("gives up an order nobody takes once it was tried OUTBOX_ORDER_MAX_ATTEMPTS times", async () => {
+        const inner = { completePublishedEvent: vi.fn(async () => true), releasePublishEvent: vi.fn(async () => true) } as unknown as DistributedPublisherEventStore;
+        const giveUp = vi.fn(async () => true);
+        const capped = (attempts: number): DistributedPublisherEventStore => OutboxSettlement.over(inner, { namespace: NAMESPACE, orderRetryMs: 60_000, orderMaxAttempts: 3, attemptsOf: async () => attempts, giveUp });
+
+        await capped(2).releasePublishEvent(request("another-service.some_order", unroutable()));
+
+        expect(giveUp).not.toHaveBeenCalled();
+        expect(inner.releasePublishEvent).toHaveBeenCalledOnce();
+
+        await capped(3).releasePublishEvent(request("another-service.some_order", unroutable()));
+
+        expect(giveUp).toHaveBeenCalledOnce();
+        expect(inner.releasePublishEvent).toHaveBeenCalledOnce();
+    });
+
     it("leaves every other failure as the library reports it", async () => {
         const { inner, settled } = stores();
         const failed = request(`${NAMESPACE}.captioning_started`, new Error("[AMQP] Publisher confirm timed out"));

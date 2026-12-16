@@ -68,52 +68,65 @@ Un problema nunca lleva una traza de pila ni datos internos.
 Un subtitulado que termina en `failed` tiene `failure`:
 
 ```json
-{ "reason_code": "no_audio", "message": "No rendition of the file has audio.", "retryable": false }
+{ "stage": "file_manager", "reason_code": "file_manager_no_audio", "message": "No rendition of the file has audio.", "retryable": false }
 ```
 
 | Campo | Significado |
 |---|---|
-| `reason_code` | Un código estable, de los que se indican más abajo. Los códigos construidos a partir del código de otro servicio se cortan a 60 caracteres |
-| `message` | Lo que ha ocurrido, en palabras |
-| `retryable` | Si pedirlo de nuevo puede salir bien sin cambiar nada |
+| `stage` | La etapa en la que falló: `request`, `file_manager`, `transcription`, `translation`, `publication` o `captioning` (este mismo servicio) |
+| `reason_code` | Un código estable, siempre `<etapa>_<causa>`. Los códigos construidos a partir del código de otro servicio son ese código bajo la etapa, cortado a 80 caracteres |
+| `message` | Qué ocurrió, en palabras |
+| `retryable` | Si volver a pedir el subtitulado del archivo, con un `request.uuid` nuevo, puede salir bien. Nada se reintenta por ello |
 
-El mismo objeto figura en el evento `captioning_failed`. «Reintentar», en la tabla siguiente, significa pedir un subtitulado nuevo del archivo, con un `request.uuid` nuevo.
+El mismo objeto está en el evento `captioning_failed`. `retryable` sigue una sola regla: es `true` para las causas que pasan (un servicio no disponible u ocupado, un plazo vencido, intentos agotados, una cancelación que este servicio no pidió, un subtitulado del archivo en curso) y para los fallos que el otro servicio declara reintentables, y `false` para el resto.
 
-| `reason_code` | Significado | Reintentar | Qué hacer |
+| `reason_code` | Significado | Reintentable | Qué hacer |
 |---|---|---|---|
-| `no_audio` | Ninguna variante del archivo tiene audio, según el gestor de archivos o las variantes del archivo | No | No hay nada que subtitular |
-| `auto_captions_exist` | Una orden `caption_file` sin `force` para un archivo cuyos subtítulos automáticos se conservan (`EXISTING_AUTO_CAPTIONS=keep`) | No | Envíe la orden con `force: true` |
-| `captioning_in_progress` | Una orden `caption_file` para un archivo que ya tenía un subtitulado `waiting`, `transcribing` o `translating` | Sí, cuando haya terminado | Espere a que termine, o cancélelo, y envíe una orden nueva |
-| `too_many_languages` | Una orden `caption_file` con más idiomas de destino que `MAX_TARGETS`, contados tras quitar los repetidos, o sin ninguno indicado y con un `DEFAULT_TARGET_LANGUAGES` más largo que ese límite | No | Pida menos idiomas |
-| `file_manager_not_found` | El gestor de archivos respondió `404` o `410` a través de su API: el archivo no existe | No | Compruebe el `uuid` del archivo |
-| `file_manager_rejected` | El gestor de archivos rechazó una llamada a través de su API con otro `4xx`, a menudo por una clave sin el ámbito necesario | No | Compruebe `FILE_MANAGER_KEY_FILE` y sus ámbitos |
-| `file_manager_unavailable` | La API del gestor de archivos no respondió, o falló, tras todos los intentos | Sí | Compruebe el gestor de archivos y `FILE_MANAGER_URL` |
-| `file_manager_<code>` | Con el gestor de archivos en el bus: rechazó `issue_read_grant` (`read_grant_refused`) o `store_attachment` (`attachment_refused`, salvo por un subtítulo de una persona) con ese código. Un rechazo reintentable de un permiso se vuelve a intentar antes, hasta `MEDIA_GRANT_RENEWALS` veces | Depende del código | Véase la documentación del servicio gestor de archivos |
-| `transcription_media_access_denied` | El servicio de transcripción no pudo leer la dirección del permiso, tras `MEDIA_GRANT_RENEWALS` renovaciones | Sí | Suba `MEDIA_GRANT_SECONDS`; compruebe los hosts de medios permitidos del servicio de transcripción |
-| `transcription_<code>` | La transcripción falló con ese código (`transcription_failed`, o encontrada fallida mediante consulta periódica) | Depende del código | Véase la documentación del servicio de transcripción |
-| `transcription_canceled` | La consulta periódica encontró la transcripción cancelada en el servicio de transcripción | Sí | Pídalo de nuevo |
-| `transcription_not_found`, `transcription_rejected` | A través de su API, el servicio de transcripción respondió `404`/`410`, o rechazó la solicitud o la clave | No | Compruebe `TRANSCRIPTION_KEY_FILE` y sus ámbitos |
-| `transcription_unavailable` | A través de su API, no respondió tras todos los intentos | Sí | Compruebe el servicio y la dirección |
-| `translation_not_found`, `translation_rejected`, `translation_unavailable` | Lo mismo, para el servicio de traducción al pedir o consultar periódicamente la traducción | Como arriba | Compruebe `TRANSLATION_URL` y `TRANSLATION_KEY_FILE` |
-| `result_mismatch` | Las partes de la transcripción no coincidían con su huella | Sí | Pídalo de nuevo; si se repite, comuníquelo a quien opera el servicio de transcripción |
-| `no_track_stored` | Todas las pistas terminaron fallidas | Sí | Lea el `failure` de cada pista |
-| `service_unavailable` | Un trabajo que llama a otro servicio encontró varias veces un error de otro tipo y agotó sus intentos | Sí | Lea el registro del `worker` |
-| `retries_exhausted` | Un trabajo falló por otro motivo hasta agotar sus intentos, como un mensaje por encima de `EVENT_MAX_BYTES` o un error de la base de datos | Sí, cuando se haya corregido la causa | Lea el registro del `worker` |
+| `request_auto_captions_exist` | Una orden `caption_file` sin `force` para un archivo cuyos subtítulos automáticos se conservan (`EXISTING_AUTO_CAPTIONS=keep`) | No | Envíe la orden con `force: true` |
+| `request_captioning_in_progress` | Una orden `caption_file` para un archivo que ya tenía un subtitulado en curso | Sí | Espere a que termine, o cancélelo, y envíe una orden nueva |
+| `request_too_many_languages` | Una orden `caption_file` con más idiomas de destino que `MAX_TARGETS` | No | Pida menos idiomas |
+| `file_manager_no_audio` | Ninguna versión del archivo tiene audio | No | No hay nada que subtitular |
+| `file_manager_not_found` | El gestor de archivos respondió `404` o `410`: el archivo no existe | No | Revise el `uuid` del archivo |
+| `file_manager_rejected` | El gestor de archivos rechazó una llamada de su API con `400` o `422` | No | Vea el mensaje |
+| `file_manager_unavailable` | La API del gestor de archivos no respondió, o falló, en todos los intentos | Sí | Revise el gestor de archivos y `FILE_MANAGER_URL` |
+| `file_manager_<código>` | Con el gestor de archivos en el bus: rechazó `issue_read_grant` con ese código. Un rechazo reintentable se vuelve a pedir antes, hasta `MEDIA_GRANT_RENEWALS` veces | El suyo | Vea la documentación del gestor de archivos |
+| `file_manager_timeout` | El gestor de archivos no respondió a un permiso de lectura antes del plazo de `waiting`, ni tras reenviar la orden | Sí | Revise el gestor de archivos y su cola |
+| `file_manager_order_undelivered` | Ninguna cola tomó `issue_read_grant` tras `OUTBOX_ORDER_MAX_ATTEMPTS` intentos | Sí | Revise que el gestor de archivos esté suscrito |
+| `transcription_media_access_denied` | El servicio de transcripción no pudo leer la dirección del permiso, tras `MEDIA_GRANT_RENEWALS` renovaciones | Sí | Suba `MEDIA_GRANT_SECONDS`; revise los hosts de medios permitidos en el servicio de transcripción |
+| `transcription_<código>` | La transcripción falló con ese código (`transcription_failed`, o encontrada fallida al consultar) | El suyo | Vea la documentación del servicio de transcripción |
+| `transcription_canceled` | El servicio de transcripción canceló la transcripción sin que este servicio lo pidiera | Sí | Vuelva a pedirlo |
+| `transcription_timeout` | Nada movió el subtitulado en `transcription_requested` o `transcribing` antes de su plazo, ni tras reenviar `transcribe_media` | Sí | Revise el servicio de transcripción y su cola; suba `TIMEOUT_TRANSCRIPTION_*_SECONDS` si su cola es así de larga |
+| `transcription_order_undelivered` | Ninguna cola tomó `transcribe_media` o `provide_media` tras `OUTBOX_ORDER_MAX_ATTEMPTS` intentos | Sí | Revise que el servicio de transcripción esté suscrito |
+| `transcription_result_mismatch` | Las partes de la transcripción no coinciden con la huella que dio el servicio de transcripción | Sí | Vuelva a pedirlo; si se repite, avise a quien opera el servicio de transcripción |
+| `transcription_not_found`, `transcription_rejected`, `transcription_unavailable` | Por su API, el servicio de transcripción respondió `404`/`410`, rechazó la petición, o no respondió en todos los intentos | No, no, sí | Revise `TRANSCRIPTION_URL` y el servicio |
+| `translation_not_found`, `translation_rejected`, `translation_unavailable` | Lo mismo, para el servicio de traducción | Igual | Revise `TRANSLATION_URL` y el servicio |
+| `translation_timeout`, `translation_order_undelivered` | Solo cuando la traducción hace fallar todas las pistas: vea los motivos de una pista | Sí | Como abajo |
+| `publication_<causa>` | El subtitulado falló al guardar sus pistas: el archivo ya no existe (`publication_file_not_found`), o todas las pistas fallaron y este es el motivo más fuerte | Depende | Vea los motivos de una pista |
+| `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo de este servicio falló hasta agotar sus intentos, por ejemplo por un mensaje mayor que `EVENT_MAX_BYTES` o un error de la base de datos | Sí, cuando se corrija la causa | Lea el registro del worker |
+| `captioning_timeout` | Un trabajo de este servicio no movió el subtitulado antes de su plazo (por ejemplo, el worker estuvo parado durante horas) | Sí | Revise el worker |
+
+Cuando todas las pistas fallan, el subtitulado falla con el motivo de su pista más fuerte: el de la pista original cuando falló por sí misma, si no la primera traducción fallida por idioma; el mensaje nombra la pista.
 
 ## Motivos de fallo de una pista
 
-Una pista que falla por sí sola tiene su propio `failure`, y el subtitulado continúa. Aparece en `tracks[].failure` y, como `reason_code`, en la lista de pistas de `captioning_completed`.
+Una pista que falla tiene su propio `failure`, el objeto de arriba con `cause`: `track` cuando falló por sí misma y el subtitulado siguió con las demás, `captioning` cuando el subtitulado falló o se canceló con la pista abierta. Aparece en `tracks[].failure` y, como `reason_code`, en la lista de pistas de `captioning_completed`. El fallo de una pista nunca es reintentable: una pista no se puede pedir por separado.
 
 | `reason_code` | Significado | Qué hacer |
 |---|---|---|
-| `translation_<code>` | La traducción a ese idioma falló con ese código, como `translation_pair_unsupported` cuando el servicio de traducción no puede traducir el idioma de la voz a ese idioma | Véase la documentación del servicio de traducción |
-| `translation_failed` | La traducción terminó sin indicar el motivo para ese idioma | Pídalo de nuevo |
-| `translation_canceled` | La consulta periódica encontró ese idioma cancelado en el servicio de traducción | Pídalo de nuevo |
-| `result_mismatch` | Las partes de ese idioma no coincidían con su huella | Pídalo de nuevo |
-| `file_manager_unavailable` | El guardado de la pista a través de la API del gestor de archivos agotó sus intentos | Compruebe el gestor de archivos |
-| `retries_exhausted` | La escritura o el guardado de la pista agotó sus intentos por otro motivo | Lea el registro del `worker` |
+| `translation_<código>` | La traducción a ese idioma falló con ese código, como `translation_pair_unsupported` | Vea la documentación del servicio de traducción |
+| `translation_failed` | La traducción terminó sin decir por qué para ese idioma | Vuelva a pedirlo |
+| `translation_not_reported` | La traducción terminó sin nombrar ese idioma | Vuelva a pedirlo; avise a quien opera el servicio de traducción |
+| `translation_canceled` | El servicio de traducción canceló la traducción sin que este servicio lo pidiera | Vuelva a pedirlo |
+| `translation_timeout` | La traducción no avanzó antes del plazo de `translation_requested` o `translating`, ni tras reenviar `translate_content` | Revise el servicio de traducción y su cola |
+| `translation_result_mismatch` | Las partes de ese idioma no coinciden con su huella | Vuelva a pedirlo |
+| `publication_rejected` | El gestor de archivos no aceptó el subtítulo (`invalid_attachment` en el bus, `400`/`422` por su API) | Vea el mensaje |
+| `publication_retries_exhausted` | El guardado se rechazó o falló cada vez que se intentó (cinco veces en el bus, `WORKER_MAX_ATTEMPTS` por la API) | Revise el gestor de archivos |
+| `publication_unavailable` | Guardar la pista por la API del gestor de archivos no lo consiguió | Revise el gestor de archivos |
+| `publication_timeout` | Sin respuesta al guardado antes del plazo de `publishing` | Revise el gestor de archivos |
+| `publication_order_undelivered` | Ninguna cola tomó `store_attachment` tras `OUTBOX_ORDER_MAX_ATTEMPTS` intentos | Revise que el gestor de archivos esté suscrito |
+| `captioning_canceled` (`cause: captioning`) | El subtitulado se canceló con la pista abierta; un guardado que responde después registra igualmente la pista como `stored` | Nada |
 
-Cuando fallan todas las pistas, el subtitulado falla con `no_track_stored`.
+Un subtitulado termina `completed` cuando todas sus pistas se guardaron o conservaron, `completed_with_failures` cuando al menos una sí y al menos una falló, y `failed` cuando ninguna.
 
 ## Mensajes rechazados en el bus
 

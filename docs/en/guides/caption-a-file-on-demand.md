@@ -62,7 +62,7 @@ Any other field is refused with `400 invalid_request`. Language codes are two or
 | `200 OK` | The `request.uuid` already existed: the captioning as it is now. Nothing new was created, even if the rest of the body differs |
 | `400 invalid_request` | The body does not match the contract; `detail` names the first problem, such as `file.uuid: Invalid UUID` |
 | `409 request_uuid_taken` | Another requester already used this `request.uuid` |
-| `409 captioning_in_progress` | The file already has a captioning `waiting`, `transcribing` or `translating`; wait for it to end, or cancel it |
+| `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`); wait for it to end, or cancel it |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and this service already stored automatic captions of the file; send `"force": true` to caption it again |
 | `422 too_many_languages` | More target languages than `MAX_TARGETS` (20), counted after removing repeated ones; also when they come from `DEFAULT_TARGET_LANGUAGES` |
 
@@ -90,7 +90,7 @@ The body of `201` and `200` is the captioning:
 }
 ```
 
-The captioning is stored and its start queued in one transaction, and `captioning_started` is published. Nothing is checked against the file manager at this point: a file that does not exist, or has no audio, makes the captioning fail later, with `file_manager_not_found` (or `file_manager_<code>` on the bus) or `no_audio`.
+The captioning is stored and its start queued in one transaction, and `captioning_started` is published. Nothing is checked against the file manager at this point: a file that does not exist, or has no audio, makes the captioning fail later, with `file_manager_not_found` (or `file_manager_<code>` on the bus) or `file_manager_no_audio`.
 
 ## What happens next
 
@@ -111,7 +111,7 @@ A file can be captioned again, for example into new languages. With `EXISTING_AU
 
 Use a new `request.uuid`, or leave it out: repeating the one of an earlier captioning answers that earlier captioning.
 
-A file never has two captionings in progress: while one is `waiting`, `transcribing` or `translating`, a new request answers `409 captioning_in_progress`, with or without `force`. Wait for it to end, or cancel it, before asking again.
+A file never has two captionings in progress: while one is in progress (`waiting` to `publishing`), a new request answers `409 captioning_in_progress`, with or without `force`. Wait for it to end, or cancel it, before asking again.
 
 ## Ask by an order instead
 

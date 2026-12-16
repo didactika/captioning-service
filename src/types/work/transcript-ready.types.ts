@@ -18,3 +18,17 @@ export interface SpeechText {
     readonly sha256: string | null;
     readonly model: string | null;
 }
+
+/** A fingerprint of segments fed a few at a time. */
+export interface FingerprintStream {
+    /** Adds the next segments, in order. */
+    add(segments: readonly SegmentBody[]): void;
+    /** The fingerprint of every segment added, once they are all there. */
+    digest(): string;
+}
+
+/** The segments of a result whose parts were joined, with what its first part told. */
+export interface JoinedResult {
+    readonly segments: SegmentBody[];
+    readonly first: KeptPart;
+}

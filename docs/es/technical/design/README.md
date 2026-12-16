@@ -28,7 +28,7 @@ El código se organiza por funcionalidad en `src/modules`, y cada `interface` y 
 | Módulo | Responsabilidad |
 | --- | --- |
 | `auth`, `audit` | Claves de servicio y tokens con permisos; quién hizo qué por la API, y cada rechazo. |
-| `captionings` | `CaptioningsService` inicia, cancela y lee subtitulados; `CaptioningLedger` cambia su estado y avisa a los demás servicios; `InboundService` recoge lo que dicen los demás; `TrackLedger` termina la publicación de una pista. |
+| `captionings` | `CaptioningsService` inicia, cancela y lee subtitulados; `CaptioningLedger` cambia su estado y avisa a los demás servicios; `InboundService` recoge lo que dicen los demás; `AdmissionPolicy` decide si una petición puede empezar; `CaptioningSweeper`, en el worker, mantiene en marcha cada subtitulado pasado su plazo. |
 | `clients` | `FileManagerClient`, `TranscriptionClient` y `TranslationClient` sobre `HttpJsonClient`: cada llamada queda registrada y cada respuesta que no es un éxito se convierte en un `ServiceError` con un tipo. |
 | `work` | `Dispatcher`, `FileManagerOrders`, los ejecutores de cada trabajo y `ServiceOutcomes`, que decide si esperar, reintentar o fallar. |
 | `tracks` | `SubtitleFormats` escribe WebVTT; `TrackNaming` rellena las plantillas de clave y etiqueta; `SegmentFingerprint` calcula la huella de una lista de segmentos. |

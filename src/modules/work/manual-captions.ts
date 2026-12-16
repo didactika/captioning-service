@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Captioning } from "@prisma/client";
-import { activeClient, runTransaction } from "../../database/transaction-context";
+import { CaptioningLedger } from "../captionings/captioning-ledger";
 import { ManualCaptionAnswers } from "../captionings/manual-caption-answers";
 import { FileManagerClient } from "../clients/file-manager.client";
 import { FileManagerOrders } from "./file-manager-orders";
@@ -31,6 +31,7 @@ export class ManualCaptions {
         private readonly answers: ManualCaptionAnswers,
         private readonly files: FileManagerClient,
         private readonly fileManager: FileManagerOrders,
+        private readonly ledger: CaptioningLedger,
     ) {
         this.enabled = config.getOrThrow<string>("EXISTING_MANUAL_CAPTIONS") === "use";
         this.byBus = config.getOrThrow<string>("FILE_MANAGER_TRANSPORT") === "bus";
@@ -64,10 +65,7 @@ export class ManualCaptions {
         if (!this.byBus) return await this.answers.keep(captioning.uuid, ManualCaptionAnswers.from(await this.files.manualCaption(captioning.fileUuid, language)));
 
         if (!captioning.manualCaptionAskedAt) {
-            await runTransaction(async () => {
-                await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { manualCaptionAskedAt: new Date() } });
-                await this.fileManager.askManualCaption(captioning.uuid, captioning.fileUuid, language);
-            });
+            await this.ledger.manualCaptionAsked(captioning.uuid, async () => await this.fileManager.askManualCaption(captioning.uuid, captioning.fileUuid, language));
 
             return "waiting";
         }

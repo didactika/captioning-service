@@ -32,6 +32,14 @@ info:
     `uuid` as their `reference`, and takes their answers by that `request.uuid`; an answer to a
     request it no longer waits for is ignored.
 
+    **Progress.** Every stage of a captioning has a deadline, started again by every message of
+    progress (`media_requested`, `transcription_started`, `language_detected`, a part of a
+    result, `translation_started`, an answer of the file manager). Past it, the order of the
+    stage is sent again once, the same message with a new envelope and the same `request.uuid`,
+    which the other service takes once; past the next, the stage fails with `<stage>_timeout`.
+    An order the publisher could not deliver after `OUTBOX_ORDER_MAX_ATTEMPTS`, because no queue
+    is bound to its routing key, fails its stage with `<stage>_order_undelivered`.
+
     **Order.** No order between messages is agreed. Every message is applied through an inbox,
     once, and the same state is reached with any permutation; a cancellation that arrives
     before its captioning leaves it canceled.
@@ -121,6 +129,12 @@ channels:
   translationRequestCompleted:
     address: translation.translation_request_completed
     messages: { TranslationRequestCompleted: {$ref: '#/components/messages/TranslationRequestCompleted'} }
+  transcriptionCanceled:
+    address: transcription.transcription_canceled
+    messages: { TranscriptionCanceled: {$ref: '#/components/messages/TranscriptionCanceled'} }
+  translationCanceled:
+    address: translation.translation_canceled
+    messages: { TranslationCanceled: {$ref: '#/components/messages/TranslationCanceled'} }
   captioningStarted:
     address: captioning.captioning_started
     messages: { CaptioningStarted: {$ref: '#/components/messages/CaptioningStarted'} }
@@ -203,7 +217,7 @@ operations:
   receiveAttachmentRefused:
     action: receive
     channel: { $ref: '#/channels/attachmentRefused' }
-    summary: 'With FILE_MANAGER_TRANSPORT=bus, keep the caption of a person (manual_exists) or fail the captioning.'
+    summary: 'With FILE_MANAGER_TRANSPORT=bus, keep the caption of a person (manual_exists); fail the captioning when the file is gone (file_not_found) and the track when the caption is not accepted (invalid_attachment); send any other refusal again later, up to five times, then fail the track with publication_retries_exhausted.'
     messages: [{$ref: '#/channels/attachmentRefused/messages/AttachmentRefused'}]
   sendTranscribeMedia:
     action: send
@@ -273,8 +287,18 @@ operations:
   receiveTranslationRequestCompleted:
     action: receive
     channel: { $ref: '#/channels/translationRequestCompleted' }
-    summary: Fail the tracks of the languages that failed; the others wait for their results.
+    summary: 'Fail the tracks of the languages that failed, and with translation_not_reported those of the languages it does not name; the others wait for their results.'
     messages: [{$ref: '#/channels/translationRequestCompleted/messages/TranslationRequestCompleted'}]
+  receiveTranscriptionCanceled:
+    action: receive
+    channel: { $ref: '#/channels/transcriptionCanceled' }
+    summary: 'A cancellation the captioning asked for finds it ended and changes nothing; any other fails the captioning with transcription_canceled.'
+    messages: [{$ref: '#/channels/transcriptionCanceled/messages/TranscriptionCanceled'}]
+  receiveTranslationCanceled:
+    action: receive
+    channel: { $ref: '#/channels/translationCanceled' }
+    summary: 'A cancellation the captioning asked for finds it ended and changes nothing; any other fails its open translated tracks with translation_canceled, and the captioning ends with what was stored.'
+    messages: [{$ref: '#/channels/translationCanceled/messages/TranslationCanceled'}]
   sendCaptioningStarted:
     action: send
     channel: { $ref: '#/channels/captioningStarted' }
@@ -283,12 +307,12 @@ operations:
   sendCaptionPublished:
     action: send
     channel: { $ref: '#/channels/captionPublished' }
-    summary: A track was stored in the file manager, or a caption put there by a person was kept.
+    summary: 'A track was stored in the file manager, or a caption put there by a person was kept; after_end when the store answered after the captioning was canceled or failed.'
     messages: [{$ref: '#/channels/captionPublished/messages/CaptionPublished'}]
   sendCaptioningCompleted:
     action: send
     channel: { $ref: '#/channels/captioningCompleted' }
-    summary: Every track has ended, at least one stored or kept, or the medium had no speech.
+    summary: 'Every track has ended, at least one stored or kept (status completed when all were, completed_with_failures otherwise), or the medium had no speech.'
     messages: [{$ref: '#/channels/captioningCompleted/messages/CaptioningCompleted'}]
   sendCaptioningFailed:
     action: send
@@ -303,7 +327,7 @@ operations:
   sendNotificationGenerated:
     action: send
     channel: { $ref: '#/channels/notificationGenerated' }
-    summary: Operational alert when a queued job ends in FAILED.
+    summary: 'Operational alert: a queued job ended in FAILED (captioning_job_failed), the other services could not be told that a captioning ended (remote_cancel_undelivered), or a service does not accept the key of this one (service_access_denied).'
     messages: [{$ref: '#/channels/notificationGenerated/messages/NotificationGenerated'}]
 components:
   tags:
@@ -339,7 +363,7 @@ components:
               file: { type: object, required: [uuid], properties: {uuid: {type: string, format: uuid}} }
               source_language: { type: string }
               target_languages: { type: array, items: {type: string}, description: '`DEFAULT_TARGET_LANGUAGES` when left out.' }
-              force: { type: boolean, default: false, description: 'Caption again even when the automatic captions of the file exist and EXISTING_AUTO_CAPTIONS is keep; without it such an order ends in captioning_failed with auto_captions_exist.' }
+              force: { type: boolean, default: false, description: 'Caption again even when the automatic captions of the file exist and EXISTING_AUTO_CAPTIONS is keep; without it such an order ends in captioning_failed with request_auto_captions_exist.' }
       examples:
         - name: explicit
           payload: { uuid: 834247f9-d5d8-483b-91c1-190e8b100840, fired_at: '2026-12-11T09:00:00.000Z', request: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01, priority: high}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, source_language: es, target_languages: [en, pt] }
@@ -639,7 +663,7 @@ components:
             properties: { request: {$ref: '#/components/schemas/RequestReference'} }
       examples:
         - name: started
-          payload: { uuid: 5b2c3d4e-6f7a-4b8c-8d9e-0f1a2b3c4d5e, fired_at: '2026-12-11T12:01:00.000Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, transcription: {duration_seconds: 1500, speech_seconds: 1320, windows_total: 3} }
+          payload: { uuid: 5b2c3d4e-6f7a-4b8c-8d9e-0f1a2b3c4d5e, fired_at: '2026-12-11T12:01:00.000Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11} }
     TranslationStarted:
       name: translation_started
       title: Translation started (translation service)
@@ -653,7 +677,35 @@ components:
             properties: { request: {$ref: '#/components/schemas/RequestReference'} }
       examples:
         - name: started
-          payload: { uuid: 6c3d4e5f-7a8b-4c9d-9e0f-1a2b3c4d5e6f, fired_at: '2026-12-11T12:20:00.000Z', request: {uuid: 8f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, translation: {source_language: es, target_languages: [en, fr], kind: segments, units: 120} }
+          payload: { uuid: 6c3d4e5f-7a8b-4c9d-9e0f-1a2b3c4d5e6f, fired_at: '2026-12-11T12:20:00.000Z', request: {uuid: 8f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11} }
+    TranscriptionCanceled:
+      name: transcription_canceled
+      title: Transcription canceled (transcription service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request]
+            properties: { request: {$ref: '#/components/schemas/RequestReference'} }
+      examples:
+        - name: canceled
+          payload: { uuid: 2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c, fired_at: '2026-12-11T09:03:10.000Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11} }
+    TranslationCanceled:
+      name: translation_canceled
+      title: Translation canceled (translation service)
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [request]
+            properties: { request: {$ref: '#/components/schemas/RequestReference'} }
+      examples:
+        - name: canceled
+          payload: { uuid: 3a4b5c6d-7e8f-4a9b-8c0d-2e3f4a5b6c7d, fired_at: '2026-12-11T09:05:10.000Z', request: {uuid: 8f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11} }
     CancelTranscription:
       name: cancel_transcription
       title: Cancel transcription (to the transcription service)
@@ -872,9 +924,12 @@ components:
                   kind: { type: string, enum: [original, translated] }
                   key: { type: string, description: The key of the caption in the file manager. }
                   status: { type: string, enum: [stored, kept], description: '`kept`: a caption put there by a person was left as it was.' }
+              after_end: { type: boolean, description: 'Present and true when the store answered after the captioning was canceled or failed: the attachment exists all the same.' }
       examples:
         - name: stored
           payload: { uuid: 4274bb94-f10d-4e8c-92ee-a19237b9f696, fired_at: '2026-12-11T09:02:18.300Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {language: es, kind: original, key: es-auto, status: stored} }
+        - name: storedAfterEnd
+          payload: { uuid: 5385cca5-021f-4f9d-a3ff-b2a348c0a7a7, fired_at: '2026-12-11T09:03:12.000Z', captioning: {uuid: ec786b8e-9100-44af-aea7-63057c93d17b}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {language: en, kind: translated, key: en-auto, status: stored}, after_end: true }
     CaptioningCompleted:
       name: captioning_completed
       title: Captioning completed
@@ -884,10 +939,11 @@ components:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
           - type: object
-            required: [captioning, file, language, tracks]
+            required: [captioning, file, status, language, tracks]
             properties:
               captioning: { $ref: '#/components/schemas/CaptioningReference' }
               file: { $ref: '#/components/schemas/FileReference' }
+              status: { type: string, enum: [completed, completed_with_failures], description: '`completed` when every track was stored or kept (or the medium had no speech), `completed_with_failures` when at least one failed.' }
               language: { type: [string, 'null'], description: 'The language of the speech; null when the medium has none.' }
               tracks:
                 type: array
@@ -907,6 +963,7 @@ components:
             fired_at: '2026-12-11T09:02:31.400Z'
             captioning: { uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01 }
             file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e }
+            status: completed_with_failures
             language: es
             tracks: [{language: es, kind: original, status: stored, key: es-auto}, {language: en, kind: translated, status: stored, key: en-auto}, {language: it, kind: translated, status: failed, reason_code: translation_pair_unsupported}]
     CaptioningFailed:
@@ -919,10 +976,14 @@ components:
           - { $ref: '#/components/schemas/Envelope' }
           - type: object
             required: [captioning, file, failure]
-            properties: { captioning: {$ref: '#/components/schemas/CaptioningReference'}, file: {$ref: '#/components/schemas/FileReference'}, failure: {$ref: '#/components/schemas/Failure'} }
+            properties: { captioning: {$ref: '#/components/schemas/CaptioningReference'}, file: {$ref: '#/components/schemas/FileReference'}, failure: {$ref: '#/components/schemas/CaptioningFailure'} }
       examples:
         - name: noAudio
-          payload: { uuid: 3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b, fired_at: '2026-12-11T09:00:01.000Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {reason_code: no_audio, message: No rendition of the file has audio., retryable: false} }
+          payload: { uuid: 3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b, fired_at: '2026-12-11T09:00:01.000Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {stage: file_manager, reason_code: file_manager_no_audio, message: No rendition of the file has audio., retryable: false} }
+        - name: timeout
+          payload: { uuid: 8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e, fired_at: '2026-12-14T09:00:01.000Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {stage: transcription, reason_code: transcription_timeout, message: 'Nothing moved the captioning while it was transcription_requested, waiting on transcription.queue, not even after its order was sent again.', retryable: true} }
+        - name: refused
+          payload: { uuid: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f, fired_at: '2026-12-11T09:00:00.200Z', captioning: {uuid: 6c1d0b63-8f2e-4d69-ae1b-3f7a0c2e1d4b}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, failure: {stage: request, reason_code: request_captioning_in_progress, message: 'The file already has a captioning in progress; cancel it or wait for it to end.', retryable: true} }
     CaptioningCanceled:
       name: captioning_canceled
       title: Captioning canceled
@@ -951,10 +1012,14 @@ components:
               notification:
                 type: object
                 required: [kind, severity, details_version, details]
-                properties: { kind: {type: string}, severity: {type: string, enum: [warning, error]}, details_version: {type: integer}, details: {type: object} }
+                properties: { kind: {type: string, enum: [captioning_job_failed, remote_cancel_undelivered, service_access_denied]}, severity: {type: string, enum: [warning, error]}, details_version: {type: integer}, details: {type: object} }
       examples:
         - name: jobFailed
-          payload: { uuid: 9a76b421-bd29-4f66-bc8a-821005a36844, fired_at: '2026-12-11T09:12:44.010Z', notification: {kind: captioning_job_failed, severity: error, details_version: 1, details: {job_type: TRACK_PUBLICATION, captioning_uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, language: en, reason_code: file_manager_unavailable, attempts: 10}} }
+          payload: { uuid: 9a76b421-bd29-4f66-bc8a-821005a36844, fired_at: '2026-12-11T09:12:44.010Z', notification: {kind: captioning_job_failed, severity: error, details_version: 1, details: {job_type: TRACK_PUBLICATION, captioning_uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, language: en, reason_code: publication_unavailable, attempts: 10}} }
+        - name: remoteCancelUndelivered
+          payload: { uuid: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e, fired_at: '2026-12-12T09:12:44.010Z', notification: {kind: remote_cancel_undelivered, severity: warning, details_version: 1, details: {captioning_uuid: ec786b8e-9100-44af-aea7-63057c93d17b, transcription_uuid: 1c6f4776-ed01-478a-a626-1cf7ecc1cb8c, grants: 1, rounds: 6, attempts: 10}} }
+        - name: serviceAccessDenied
+          payload: { uuid: 2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f, fired_at: '2026-12-11T09:12:44.010Z', notification: {kind: service_access_denied, severity: error, details_version: 1, details: {service: transcription, status: 401, code: unauthorized, job_type: CAPTIONING_START}} }
   schemas:
     Envelope:
       type: object
@@ -990,4 +1055,14 @@ components:
     Failure:
       type: object
       required: [reason_code, message, retryable]
+      description: A failure as the other services tell it.
       properties: { reason_code: {type: string}, message: {type: string}, retryable: {type: boolean} }
+    CaptioningFailure:
+      type: object
+      required: [stage, reason_code, message, retryable]
+      description: 'Why a captioning failed: its stage and a reason_code that is always <stage>_<cause>.'
+      properties:
+        stage: { type: string, enum: [request, file_manager, transcription, translation, publication, captioning] }
+        reason_code: { type: string, pattern: '^(request|file_manager|transcription|translation|publication|captioning)_[a-z0-9_]+$' }
+        message: { type: string }
+        retryable: { type: boolean, description: 'Whether asking again for the captioning of the file, with a new request.uuid, may succeed.' }

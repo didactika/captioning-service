@@ -61,7 +61,7 @@ The `subscriber` starts a captioning when every condition below holds:
 | `AUTO_CAPTION` is `true` | Nothing is done |
 | The media type begins with one of `CAPTION_MEDIA_TYPES` | Nothing is done |
 | At least one rendition has `has_audio: true` | Nothing is done |
-| The file has no captioning `waiting`, `transcribing` or `translating` | Nothing is done: an announcement repeated while the file is being captioned starts nothing |
+| The file has no captioning in progress (`waiting` to `publishing`) | Nothing is done: an announcement repeated while the file is being captioned starts nothing |
 | With `EXISTING_AUTO_CAPTIONS=keep`, this service has not stored automatic captions of the file | Nothing is done |
 
 The captioning is created with:
@@ -111,5 +111,5 @@ Set `AUTO_CAPTION=false` and restart the `subscriber`. `file_available` is then 
 | New files are not captioned | The subscriber is not running or not bound to the file manager's events | Check the log of the subscriber for `Taking orders and events from captioning.inbox`; check `FILE_MANAGER_EVENT_NAMESPACE` and that both use the same exchange |
 | Some files are not captioned | Their media type does not begin with a prefix of `CAPTION_MEDIA_TYPES`, no rendition has audio, they are being captioned, or `keep` holds them back | Check the event of the file against the conditions above |
 | Files are captioned only in their own language | `DEFAULT_TARGET_LANGUAGES` is empty | Set it |
-| Every new file fails with `file_manager_<code>` or `no_audio` | The file manager refuses the read grant | See [Troubleshooting](page:guides/troubleshooting) |
+| Every new file fails with `file_manager_<code>` or `file_manager_no_audio` | The file manager refuses the read grant | See [Troubleshooting](page:guides/troubleshooting) |
 | `file_available` is rejected in the log | `EVENT_SIGNATURE_CHECK` refuses its signature | Add the key of the file manager to `EVENT_TRUSTED_KEYS_FILE`; see [Security](page:concepts/security) |

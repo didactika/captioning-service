@@ -4,7 +4,8 @@ import type { EnvironmentSection } from "../../types/config/environment-section.
 
 /**
  * The HTTP server: where it listens, the address it is reached at, who may call
- * it from a browser, how much it accepts and which extra API modules it loads.
+ * it from a browser, how much it accepts, which extra API modules it loads and
+ * how long the counters of the operations routes are kept before they are counted again.
  */
 export const ApiEnvironmentSchema: EnvironmentSection = {
     shape: {
@@ -18,5 +19,6 @@ export const ApiEnvironmentSchema: EnvironmentSection = {
         TRUST_PROXY: EnvironmentValues.flag(false),
         EXTENSION_MODULES: EnvironmentValues.list(),
         CONTRACTS_DIR: z.string().min(1).default("docs/api"),
+        OPERATIONS_CACHE_SECONDS: EnvironmentValues.integer(15, 0, 3600),
     },
 };

@@ -140,10 +140,11 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 
 | Señal | Dónde | Significa |
 |---|---|---|
-| `notification_generated` | El bus, clave de enrutamiento `captioning.notification_generated` | Un trabajo agotó sus intentos e hizo fallar una pista o un subtitulado (o, en `REMOTE_CANCELLATION`, no pudo comunicar una cancelación a otro servicio). `details` indica qué trabajo, qué subtitulado, qué idioma y por qué |
+| `notification_generated` | El bus, clave de enrutamiento `captioning.notification_generated` | Según `notification.kind`: `captioning_job_failed`, un trabajo agotó sus intentos e hizo fallar una pista o un subtitulado (`details` indica qué trabajo, qué subtitulado, qué idioma y por qué); `remote_cancel_undelivered`, no se pudo comunicar a los otros servicios, a través de su API, que un subtitulado terminó, tras cerca de un día de rondas (su transcripción o traducción pueden seguir en marcha y sus permisos de lectura funcionar hasta que caduquen); `service_access_denied`, otro servicio responde `401` o `403` a la clave de este, como mucho cada quince minutos por proceso |
 | Subtitulados `failed` | `GET /v1/captionings?status=failed` | Lea el `failure.reason_code` de cada uno |
 | `oldest_pending_seconds` de `CAPTIONING_START` | La cola | Cuánto esperan los subtitulados a que haya hueco bajo el límite de transcripción |
-| Subtitulados `waiting`, `transcribing` o `translating` durante mucho más tiempo de lo habitual | La lista por estado | Un mensaje perdido, un servicio que dejó de responder en el bus o una respuesta de permiso que se rechazó |
+| `deadline_at` y `waiting_on` de los subtitulados en curso | `GET /v1/captionings/{uuid}`, o la lista por estado | Qué espera cada uno y hasta cuándo. Pasado su plazo, el `worker` vuelve a enviar una vez la orden de la etapa, y después la hace fallar con `<etapa>_timeout`; el registro del `worker` dice `Swept:` con cuántos se reenviaron, vencieron, se reconciliaron y se abandonaron |
+| Subtitulados fallidos con `<etapa>_timeout` o `<etapa>_order_undelivered` | La lista por estado | Un servicio que dejó de responder, un mensaje perdido o un receptor sin cola enlazada |
 | `service_calls[].failed` | Las métricas | Otro servicio falla a través de su API |
 | `dead_lettered` | Las métricas, y la cola `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto) | Mensajes que no pudieron guardarse tras `ORDER_MAX_ATTEMPTS` |
 | `Rejected the message` | El registro del `subscriber` | Un mensaje no superó las comprobaciones de firma o de sellado; su subtitulado puede quedarse donde estaba |
@@ -155,11 +156,19 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 |---|---|
 | Trabajo de subtitulado fallido | Cualquier `notification_generated` |
 | Subtitulados que fallan | Más `captioning_failed` de lo habitual en una hora |
-| Trabajo atascado | Un subtitulado en curso más antiguo que la transcripción más larga que espera, más `POLL_FALLBACK_MS` con `both` |
+| Trabajo atascado | Subtitulados que fallan con `<etapa>_timeout`, o un subtitulado en curso cuyo `deadline_at` pasó hace más de `SWEEP_INTERVAL_MS` (el `worker` no está barriendo) |
+| Clave rechazada | Cualquier `notification_generated` con `service_access_denied` |
 | Mensajes muertos | `service_messages_dead_lettered_last_hour` por encima de cero, o mensajes en `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto) |
 | Otro servicio que falla | `service_calls_failed_last_hour` creciente |
 | API caída | `/health/ready` distinto de `200` |
 
 ## La cola de mensajes muertos
 
-Un mensaje que no pudo guardarse tras `ORDER_MAX_ATTEMPTS` intentos (5) acaba en `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto). Suele deberse a una base de datos que estuvo caída más tiempo que `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Una vez corregida la causa, devuelva los mensajes al exchange con sus claves de enrutamiento, por ejemplo con el shovel o la interfaz de gestión de RabbitMQ; la bandeja de entrada garantiza que un mensaje ya tratado no haga nada dos veces.
+Un mensaje que no pudo guardarse tras `ORDER_MAX_ATTEMPTS` intentos (5) acaba en `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto). Suele deberse a una base de datos que estuvo caída más tiempo que `ORDER_MAX_ATTEMPTS` × `ORDER_RETRY_DELAY_MS`. Una vez corregida la causa, devuélvalos al `subscriber` con la orden `replay`, que se ejecuta una vez y termina:
+
+```bash
+node dist/main.replay.js --limit 1000
+node dist/main.replay.js --type transcription.transcription_completed
+```
+
+Lee las mismas variables que el `subscriber` (`RABBITMQ_URL`, `ORDER_QUEUE`, `ORDER_DEAD_LETTER_QUEUE`, `EVENT_NAMESPACE`, la base de datos). Cada mensaje vuelve a la propia `ORDER_QUEUE`, no al exchange, de modo que ningún otro servicio lo recibe de nuevo; conserva su firma y pierde las cabeceras que contaban sus fallos; su línea en la bandeja de entrada, que quedó como fallida, se reabre para que se aplique y no se tome por un duplicado. Un mensaje se quita de la cola de mensajes muertos solo cuando el broker confirmó su vuelta. Con `--type`, los mensajes de otros tipos se quedan en la cola de mensajes muertos, que es lo que conviene cuando se comparte con otros servicios. En Kubernetes, ejecútelo como Job desde `etc/kubernetes/jobs/replay-dead-letters.yaml`, que ningún despliegue incluye. Mover los mensajes a mano con el shovel no funciona: sus líneas en la bandeja de entrada harían que parecieran ya tratados.

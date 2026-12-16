@@ -42,8 +42,9 @@ describe("captionings, with the other services reached through their API", () =>
         const captioning = await app.get(PrismaService).captioning.findFirstOrThrow({ include: { tracks: { orderBy: { language: "asc" } } } });
         const posted = services.calls.filter((call) => call.method === "POST").map((call) => `${call.service} ${call.path}`);
 
-        expect(captioning.status).toBe("COMPLETED");
+        expect(captioning.status).toBe("COMPLETED_WITH_FAILURES");
         expect(captioning.tracks.map((track) => [track.language, track.status])).toEqual([["en", "STORED"], ["es", "STORED"], ["it", "FAILED"]]);
+        expect(captioning.history).toEqual(expect.arrayContaining([expect.objectContaining({ status: "translating" }), expect.objectContaining({ status: "publishing" })]));
         expect(posted).toEqual([`fm /v1/files/${FILE}/grants`, "tr /v1/transcriptions", "tl /v1/translations"]);
         expect(services.attachments.get(FakeServices.attachmentKey(FILE, "en-auto"))!.content).toContain("en: Hola a todos.");
         expect((await outboxEvents(app)).map((event) => event.name).filter((name) => ["transcribe_media", "translate_content"].includes(name))).toEqual([]);
@@ -55,7 +56,7 @@ describe("captionings, with the other services reached through their API", () =>
         await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid: randomUUID(), priority: "normal" }, file: { uuid: FILE } });
         await drainQueue(app);
 
-        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { reason_code: "no_audio" } });
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "FAILED", failure: { stage: "file_manager", reason_code: "file_manager_no_audio", retryable: false } });
     });
 
     it("tells transcription through its API when a captioning is canceled", async () => {
@@ -71,6 +72,7 @@ describe("captionings, with the other services reached through their API", () =>
         await app.get(CaptioningsService).cancelOrder(uuid);
         await drainQueue(app, [ProcessType.REMOTE_CANCELLATION]);
 
-        expect(services.calls.filter((call) => call.method === "DELETE").map((call) => `${call.service} ${call.path}`)).toEqual([`tr /v1/transcriptions/${captioning.transcriptionUuid}`]);
+        expect(services.calls.filter((call) => call.method === "DELETE").map((call) => `${call.service} ${call.path}`)).toEqual([`tr /v1/transcriptions/${captioning.transcriptionUuid}`, `fm /v1/grants/${[...services.grants.keys()][0]}`]);
+        expect([...services.grants.values()]).toEqual([{ revoked: true }]);
     });
 });

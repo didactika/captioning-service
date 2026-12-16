@@ -24,7 +24,10 @@ It needs `captionings:read`. A captioning of another requester answers `404 not_
 | `uuid` | The captioning: the `request.uuid` given, or one made by the service |
 | `reference`, `priority` | As asked for |
 | `source` | How it started: `api`, `order`, or `event` for a new file of the file manager |
-| `status` | `waiting`, `transcribing`, `translating`, `completed`, `failed` or `canceled` |
+| `status` | In progress: `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`. Ended: `completed`, `completed_with_failures`, `failed` or `canceled`. See [The flow of a captioning](page:concepts/the-flow-of-a-captioning) |
+| `waiting_on` | What it waits for besides its status: `none`, `file_manager.read_grant`, `file_manager.attachment`, `transcription.queue`, `transcription.media`, `translation.queue`, `file_manager.store` or `captioning.job` |
+| `deadline_at` | When it is given up on unless something moves it first; `null` once it ended. Every sign of progress moves it forward |
+| `last_progress_at` | When it last moved or heard of progress from another service |
 | `file` | The `uuid` of the file, and its `library` and `name` when the service learnt them from the file manager |
 | `source_language` | The language of the speech as asked for |
 | `language` | The language of the speech as the transcription found it |
@@ -32,7 +35,7 @@ It needs `captionings:read`. A captioning of another requester answers `404 not_
 | `transcription.uuid` | The `request.uuid` sent to the transcription service; `null` before it is asked, and again while a read grant is renewed |
 | `translation.uuid` | The `request.uuid` sent to the translation service; `null` until it is asked |
 | `tracks` | One entry per track, described below |
-| `failure` | Why it failed: `reason_code`, `message` and `retryable`; `null` otherwise |
+| `failure` | Why it failed: `stage`, `reason_code` (`<stage>_<cause>`), `message` and `retryable`; `null` otherwise |
 | `history` | Every status it went through, with `at` by the clock of the database and, when there is one, a `reason` |
 | `created_at`, `started_at`, `finished_at` | When it was stored, when its transcription was first asked for, and when it ended |
 
@@ -41,11 +44,11 @@ Each track:
 | Field | Meaning |
 |---|---|
 | `language`, `kind` | Its language, and `original` or `translated` |
-| `status` | `pending`, `ready`, `stored`, `kept`, `failed` or `canceled`; see [How it works](page:concepts/how-it-works) |
+| `status` | `pending` (its text is not ready), `ready` (to be stored), `storing` (sent to the file manager by the bus), `stored`, `kept`, `failed` or `canceled` |
 | `key` | Its key in the file manager, once stored or kept |
 | `model` | The model or route the transcription or translation service named, when it named one |
 | `sha256` | The fingerprint of the segments it was written from |
-| `failure` | Why it failed, for a track that failed alone |
+| `failure` | Why it failed, with `cause`: `track` when it failed by itself, `captioning` when its captioning failed or was canceled with it open |
 | `stored_at` | When it was stored or kept |
 
 ### Follow the work in the other services
@@ -178,17 +181,21 @@ A captioning that has already ended stays as it is, and the answer is still `202
 
 A captioning that ends `failed` has `failure.reason_code`; a track that failed alone has its own. The common ones:
 
+Every code is `<stage>_<cause>`, with `stage` next to it. The common ones:
+
 | Code | What happened |
 |---|---|
-| `no_audio` | No rendition of the file has audio |
+| `file_manager_no_audio` | No rendition of the file has audio |
 | `file_manager_not_found` | The file does not exist in the file manager |
 | `transcription_<code>` | The transcription failed with that code, such as `transcription_media_access_denied` after every renewal of the read grant |
-| `translation_<code>` | On a track: the translation into that language failed, such as `translation_pair_unsupported` |
-| `result_mismatch` | The parts of a result did not match its fingerprint |
-| `no_track_stored` | Every track failed |
-| `auto_captions_exist` | An order without `force` for a file whose automatic captions are kept |
-| `captioning_in_progress` | An order for a file that already had a captioning in progress |
-| `too_many_languages` | An order with more target languages than `MAX_TARGETS` |
-| `retries_exhausted`, `*_unavailable` | A job or another service did not get through after `WORKER_MAX_ATTEMPTS` attempts; operators get `notification_generated` |
+| `<stage>_timeout` | Nothing moved the captioning before the deadline of its stage, even after its order was sent again |
+| `translation_<code>` | On a track: the translation into that language failed, such as `translation_pair_unsupported` or `translation_not_reported` |
+| `transcription_result_mismatch` | The parts of the transcript did not match its fingerprint |
+| `request_auto_captions_exist` | An order without `force` for a file whose automatic captions are kept |
+| `request_captioning_in_progress` | An order for a file that already had a captioning in progress |
+| `request_too_many_languages` | An order with more target languages than `MAX_TARGETS` |
+| `*_retries_exhausted`, `*_unavailable` | A job or another service did not get through after `WORKER_MAX_ATTEMPTS` attempts; operators get `notification_generated` |
+
+When no track could be stored the captioning fails with the reason of its strongest track; when some were stored and some failed it ends `completed_with_failures`.
 
 [Errors](page:reference/errors) lists every code and what to do. To try again, ask for a new captioning of the file with a new `request.uuid`.

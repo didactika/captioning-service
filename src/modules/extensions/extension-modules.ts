@@ -27,7 +27,7 @@ export class ExtensionModules {
 
             if (!existsSync(folder)) throw new Error(`EXTENSION_MODULES: there is no extension called ${name}`);
 
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- extensions are chosen at start-up by configuration.
+            /* eslint-disable-next-line @typescript-eslint/no-require-imports -- extensions are chosen at start-up by configuration. */
             const loaded = require(path.join(folder, "index")) as { ExtensionModule?: Type | DynamicModule };
 
             if (!loaded.ExtensionModule) throw new Error(`EXTENSION_MODULES: ${name} does not export ExtensionModule`);

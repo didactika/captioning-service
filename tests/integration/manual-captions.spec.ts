@@ -111,7 +111,7 @@ describe("a file with a caption a person wrote in the language of the speech, wi
         await deliver("file-manager.attachment_stored", { request: { uuid: stores[0]!.payload.request.uuid, reference: `${request}:en` }, requester: "captioning", file: { uuid: FILE }, attachment: { kind: "caption", key: "en-auto", origin: "generated", sha256: null } });
 
         expect(await tracks()).toEqual([["en", "translated", "STORED", "en-auto"], ["es", "original", "KEPT", "es"]]);
-        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "COMPLETED", history: [{ status: "waiting" }, { status: "translation_requested", reason: "manual_caption" }, { status: "completed" }] });
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "COMPLETED", history: [{ status: "waiting" }, { status: "translation_requested", reason: "manual_caption" }, { status: "publishing" }, { status: "completed" }] });
     });
 
     it("completes at once when that caption is the only language asked for", async () => {
@@ -155,7 +155,7 @@ describe("a file with a caption a person wrote in the language of the speech, wi
 
         expect((await orders("translate_content"))[0]!.payload).toMatchObject({ content: { items: HEARD } });
         expect((await orders("store_attachment")).map((store) => store.payload.attachment.key)).toEqual(["es-auto"]);
-        expect(await tracks()).toEqual([["en", "translated", "PENDING", null], ["es", "original", "READY", null]]);
+        expect(await tracks()).toEqual([["en", "translated", "PENDING", null], ["es", "original", "STORING", null]]);
 
         await resetDatabase(app);
 
@@ -183,7 +183,7 @@ describe("a file with a caption a person wrote in the language of the speech, wi
         await read(captioningUuid);
 
         expect(await orders("translate_content")).toHaveLength(1);
-        expect(await tracks()).toEqual([["en", "translated", "PENDING", null], ["es", "original", "READY", null]]);
+        expect(await tracks()).toEqual([["en", "translated", "PENDING", null], ["es", "original", "STORING", null]]);
     });
 
     it("asks nothing when the file was announced without any caption of a person, or the caption is in another language", async () => {

@@ -2,8 +2,9 @@ import type { Captioning, CaptioningSource } from "@prisma/client";
 import type { z } from "zod";
 import type { CaptionFileOrderSchema, CaptioningBodySchema, CaptioningListQuerySchema, FileAvailableSchema, TranscriptionCompletedSchema, TranslationCompletedSchema } from "../../modules/captionings/captioning.schemas";
 import type { LibraryReference } from "../clients/file-manager.types";
-import type { FailureBody } from "../events/event.types";
+import type { FailureBody, TrackFailureBody } from "../events/event.types";
 import type { HistoryEntry } from "./captioning-ledger.types";
+import type { WaitingOn } from "./waiting.types";
 
 /** What {@link CaptioningBodySchema} accepts, once validated. */
 export type CaptioningBody = z.infer<typeof CaptioningBodySchema>;
@@ -31,7 +32,8 @@ export interface TrackView {
     key: string | null;
     model: string | null;
     sha256: string | null;
-    failure: FailureBody | null;
+    /** Why it failed, and whether by itself (`cause: track`) or with its captioning (`cause: captioning`). */
+    failure: TrackFailureBody | null;
     stored_at: string | null;
 }
 
@@ -50,6 +52,12 @@ export interface CaptioningView {
     translation: { uuid: string | null };
     tracks: TrackView[];
     failure: FailureBody | null;
+    /** What it waits for besides its status. */
+    waiting_on: WaitingOn;
+    /** When it is given up on unless something moves it first; null once it ended. */
+    deadline_at: string | null;
+    /** When it last moved or heard of progress. */
+    last_progress_at: string | null;
     history: HistoryEntry[];
     created_at: string;
     started_at: string | null;

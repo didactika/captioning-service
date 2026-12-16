@@ -29,7 +29,7 @@ A medium without speech gets no track: its captioning ends `completed` with `lan
 
 A language is a code of two or three letters in lower case, with an optional region after a dash: `es`, `pt-br`, `ast`. The API accepts upper case and turns it to lower case.
 
-Through the API, more languages than `MAX_TARGETS` are refused with `422 too_many_languages`, also when they come from `DEFAULT_TARGET_LANGUAGES`. Through the order `caption_file`, the captioning is stored and ends at once in `captioning_failed` with `too_many_languages`. Automatic captioning uses the first `MAX_TARGETS` languages of `DEFAULT_TARGET_LANGUAGES`.
+Through the API, more languages than `MAX_TARGETS` are refused with `422 too_many_languages`, also when they come from `DEFAULT_TARGET_LANGUAGES`. Through the order `caption_file`, the captioning is stored and ends at once in `captioning_failed` with `request_too_many_languages`. Automatic captioning uses the first `MAX_TARGETS` languages of `DEFAULT_TARGET_LANGUAGES`.
 
 Whether a language can be translated depends on the translation service. A language it cannot translate into fails only its own track, with a code such as `translation_pair_unsupported`; the other tracks are stored.
 
@@ -124,14 +124,14 @@ With `keep` and without `force`:
 | Way | Result |
 |---|---|
 | `POST /v1/captionings` | `409 auto_captions_exist`; nothing is stored |
-| The order `caption_file` | The captioning is stored, `captioning_started` is published, and it ends at once in `captioning_failed` with `auto_captions_exist` |
+| The order `caption_file` | The captioning is stored failed at once, without being started, with `captioning_failed` with `request_auto_captions_exist` |
 | `file_available` announcing the file again | The file is left alone; no captioning is created |
 
 "Has stored" means that a captioning of this service still in its database stored at least one track of the file (`stored`, not `kept`). Captionings are deleted `RETENTION_REQUEST_DAYS` after they end (30 days by default); after that, the service no longer knows the file was captioned, and `keep` no longer holds it back. A request that repeats the `request.uuid` of an existing captioning is never refused: it answers that captioning.
 
 `force` never replaces a caption written by a person.
 
-Whatever the setting, a file is captioned again only once its earlier captioning has ended: a file never has two captionings in progress. The API answers `409 captioning_in_progress`, an order ends in `captioning_failed` with `captioning_in_progress`, and `file_available` is ignored. `force` does not change that.
+Whatever the setting, a file is captioned again only once its earlier captioning has ended: a file never has two captionings in progress. The API answers `409 captioning_in_progress`, an order ends in `captioning_failed` with `request_captioning_in_progress`, and `file_available` is ignored. `force` does not change that.
 
 ## Media captioned on their own
 
@@ -141,7 +141,7 @@ With `AUTO_CAPTION=true`, a file announced by `file_available` is captioned when
 |---|---|
 | Its media type begins with one of the prefixes | `CAPTION_MEDIA_TYPES`, `video/,audio/` by default. A prefix may be narrower, such as `video/mp4` |
 | At least one of its renditions has audio | |
-| It has no captioning `waiting`, `transcribing` or `translating` | |
+| It has no captioning in progress (`waiting` to `publishing`) | |
 | `EXISTING_AUTO_CAPTIONS` does not hold it back | See above |
 
 Captionings asked for through the API or an order are not checked against `CAPTION_MEDIA_TYPES`. With `AUTO_CAPTION=false`, nothing is captioned on its own: every captioning is asked for through the API or the order `caption_file`. See [Caption every new medium](page:guides/caption-every-new-medium).

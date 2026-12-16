@@ -1,16 +1,16 @@
 import { Module } from "@nestjs/common";
 import { EventsModule } from "../events/events.module";
 import { QueueModule } from "../queue/queue.module";
+import { AdmissionPolicy } from "./admission-policy";
 import { CaptioningLedger } from "./captioning-ledger";
 import { CaptioningsService } from "./captionings.service";
 import { InboundService } from "./inbound.service";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
-import { TrackLedger } from "./track-ledger";
 
 /** Captionings: starting, canceling and reading them, and taking what the other services tell. */
 @Module({
     imports: [EventsModule, QueueModule],
-    providers: [CaptioningsService, CaptioningLedger, InboundService, ManualCaptionAnswers, TrackLedger],
-    exports: [CaptioningsService, CaptioningLedger, InboundService, ManualCaptionAnswers, TrackLedger],
+    providers: [CaptioningsService, CaptioningLedger, InboundService, ManualCaptionAnswers, AdmissionPolicy],
+    exports: [CaptioningsService, CaptioningLedger, InboundService, ManualCaptionAnswers, AdmissionPolicy],
 })
 export class CaptioningsModule {}

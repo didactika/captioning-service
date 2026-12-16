@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { Prisma, ProcessStatus } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 
@@ -7,11 +8,42 @@ const WINDOW_SECONDS = 3600;
 /**
  * What an operator needs to see without opening the database: the queue by type
  * and status, the figures of the messaging library and the calls to other
- * systems, over the last hour.
+ * systems, over the last hour. The counts group whole tables, so each is kept
+ * `OPERATIONS_CACHE_SECONDS` in the process that answered it: a dashboard
+ * that asks every few seconds costs one count per period, not one per request.
  */
 @Injectable()
 export class OperationsService {
-    public constructor(private readonly prisma: PrismaService) {}
+    private readonly cacheMs: number;
+
+    private readonly cache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+    public constructor(
+        config: ConfigService,
+        private readonly prisma: PrismaService,
+    ) {
+        this.cacheMs = (config.get<number>("OPERATIONS_CACHE_SECONDS") ?? 15) * 1000;
+    }
+
+    /**
+     * A value counted at most once per `OPERATIONS_CACHE_SECONDS`; a count that fails is not kept.
+     *
+     * @param key - What is counted.
+     * @param count - Counts it.
+     * @returns The value, counted now or a few seconds ago.
+     */
+    private async cached<T>(key: string, count: () => Promise<T>): Promise<T> {
+        const kept = this.cache.get(key);
+
+        if (kept && Date.now() - kept.at < this.cacheMs) return await kept.value as T;
+
+        const value = count();
+
+        this.cache.set(key, { at: Date.now(), value });
+        value.catch(() => this.cache.delete(key));
+
+        return await value;
+    }
 
     /**
      * The queue by type of job.
@@ -19,6 +51,10 @@ export class OperationsService {
      * @returns Counters per type, and how long the oldest pending job has waited.
      */
     public async queue(): Promise<{ types: Record<string, unknown>[] }> {
+        return await this.cached("queue", async () => await this.countQueue());
+    }
+
+    private async countQueue(): Promise<{ types: Record<string, unknown>[] }> {
         const rows = await this.prisma.processQueue.groupBy({ by: ["type", "status"], _count: { _all: true }, _min: { availableAt: true } });
         const types = new Map<string, { type: string; pending: number; processing: number; retrying: number; failed: number; oldest_pending_seconds: number }>();
 
@@ -41,16 +77,20 @@ export class OperationsService {
     }
 
     /**
-     * The figures of the last hour.
+     * The figures of the last hour. The calls to other services are grouped
+     * in raw SQL because Prisma cannot average a number inside the JSON details of a call.
      *
      * @returns Messaging, queue and calls to the other services.
      */
     public async metrics(): Promise<Record<string, unknown>> {
+        return await this.cached("metrics", async () => await this.countMetrics());
+    }
+
+    private async countMetrics(): Promise<Record<string, unknown>> {
         const since = new Date(Date.now() - WINDOW_SECONDS * 1000);
         const [metricRows, queue, calls] = await Promise.all([
             this.prisma.resilientMqMetricEvent.groupBy({ by: ["name"], where: { timestamp: { gte: since } }, _count: { _all: true } }),
             this.queue(),
-            // Grouped in SQL because Prisma cannot average a number inside the JSON details of a call.
             this.prisma.$queryRaw<{ service: string; total: bigint; failed: bigint; average_ms: number | null }[]>(Prisma.sql`
                 SELECT "service",
                        count(*) AS "total",

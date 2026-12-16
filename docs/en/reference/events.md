@@ -39,9 +39,11 @@ For the messages of the other services, only the fields this service reads are d
 | `transcription.language_detected` | Event | Taken | The language of the speech was found |
 | `transcription.transcription_completed` | Event | Taken | The transcript, whole or in parts |
 | `transcription.transcription_failed` | Event | Taken | The transcription failed |
+| `transcription.transcription_canceled` | Event | Taken | The transcription service canceled a transcription |
 | `translation.translation_completed` | Event | Taken | One target language, whole or in parts |
 | `translation.translation_failed` | Event | Taken | One target language, or the whole translation, failed |
 | `translation.translation_request_completed` | Event | Taken | Every target language has ended |
+| `translation.translation_canceled` | Event | Taken | The translation service canceled a translation |
 | `file-manager.issue_read_grant` | Order | Sent, with `FILE_MANAGER_TRANSPORT=bus` | A read grant of the audio is needed |
 | `file-manager.read_attachment` | Order | Sent, with `bus` and `EXISTING_MANUAL_CAPTIONS=use` | The caption a person wrote in the language of the speech is needed |
 | `file-manager.store_attachment` | Order | Sent, with `bus` | A track is ready to be stored |
@@ -54,13 +56,13 @@ For the messages of the other services, only the fields this service reads are d
 | `captioning.captioning_completed` | Event | Published | Every track has ended |
 | `captioning.captioning_failed` | Event | Published | The captioning cannot be completed |
 | `captioning.captioning_canceled` | Event | Published | It was canceled |
-| `captioning.notification_generated` | Event | Published | A job ran out of attempts |
+| `captioning.notification_generated` | Event | Published | A job ran out of attempts, the other services could not be told of an end, or a service refuses the key of this one |
 
 ## Orders taken
 
 ### `captioning.caption_file`
 
-Ask for the captioning of a file. The captioning is stored and its start queued; a repeated `request.uuid` creates no new work. An order that cannot start is stored and ends at once in `captioning_failed`: with `too_many_languages`, `captioning_in_progress` when the file already has a captioning in progress, or `auto_captions_exist`.
+Ask for the captioning of a file. The captioning is stored and its start queued; a repeated `request.uuid` creates no new work. An order that cannot start is stored and is stored failed at once, in one transaction and without being started, and `captioning_failed` says why: `request_too_many_languages`, `request_captioning_in_progress` when the file already has a captioning in progress, or `request_auto_captions_exist`.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -69,8 +71,8 @@ Ask for the captioning of a file. The captioning is stored and its start queued;
 | `request.priority` | No | `high`, `normal` (default) or `low` |
 | `file.uuid` | Yes | The file in the file manager |
 | `source_language` | No | The language of the speech |
-| `target_languages` | No | `DEFAULT_TARGET_LANGUAGES` when left out. More than `MAX_TARGETS` ends the captioning in `captioning_failed` with `too_many_languages` |
-| `force` | No | Caption again even when `EXISTING_AUTO_CAPTIONS=keep` and the automatic captions of the file exist; without it such an order ends in `captioning_failed` with `auto_captions_exist` |
+| `target_languages` | No | `DEFAULT_TARGET_LANGUAGES` when left out. More than `MAX_TARGETS` ends the captioning in `captioning_failed` with `request_too_many_languages` |
+| `force` | No | Caption again even when `EXISTING_AUTO_CAPTIONS=keep` and the automatic captions of the file exist; without it such an order ends in `captioning_failed` with `request_auto_captions_exist` |
 
 ```json
 { "uuid": "834247f9-d5d8-483b-91c1-190e8b100840", "fired_at": "2026-12-11T09:00:00.000Z", "request": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01", "priority": "high" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "source_language": "es", "target_languages": ["en", "pt"] }
@@ -130,7 +132,7 @@ With `FILE_MANAGER_TRANSPORT=bus`. When `requester` is this service's `EVENT_NAM
 
 ### `file-manager.read_grant_refused`
 
-With `bus`, and only when `requester` is this service's `EVENT_NAMESPACE`. `no_audio` fails the captioning with `no_audio`; a refusal with `retryable: true` asks again one minute later, up to `MEDIA_GRANT_RENEWALS` times; anything else fails it with `file_manager_<reason_code>`.
+With `bus`, and only when `requester` is this service's `EVENT_NAMESPACE`. A refusal with `retryable: true` asks again one minute later, up to `MEDIA_GRANT_RENEWALS` times; anything else fails the captioning with `file_manager_<reason_code>` (`file_manager_no_audio` for `no_audio`). The `grant.uuid` of `read_grant_issued` is kept to revoke the grant when the captioning ends; its address is kept only while the job that uses it may run, sealed for this service when it has an `EVENT_ENCRYPTION_KEY_FILE`.
 
 | Field read | Meaning |
 |---|---|
@@ -179,7 +181,7 @@ With `bus`. Ends the track named by `request.reference` (`<captioning uuid>:<lan
 
 ### `file-manager.attachment_refused`
 
-With `bus`. `manual_exists` ends the track as `kept`, because a caption of a person holds the key; any other reason fails the whole captioning with `file_manager_<reason_code>`.
+With `bus`. `manual_exists` ends the track as `kept`, because a caption of a person holds the key; `file_not_found` fails the whole captioning with `publication_file_not_found`; `invalid_attachment` fails the track with `publication_invalid_attachment`; any other reason (`exists`, `retries_exhausted`) sends the order again after a growing wait, and after five refusals fails the track with `publication_retries_exhausted`.
 
 ```json
 { "uuid": "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e", "fired_at": "2026-12-11T09:06:01.000Z", "request": { "uuid": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11:es" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "attachment": { "kind": "caption", "key": "es-auto" }, "failure": { "reason_code": "manual_exists", "message": "A caption put there by a person is kept.", "retryable": false } }
@@ -187,7 +189,7 @@ With `bus`. `manual_exists` ends the track as `kept`, because a caption of a per
 
 ## Events taken from the transcription service
 
-Matched by `request.uuid`, the `transcription.uuid` of a captioning that is `transcribing`.
+Matched by `request.uuid`, the `transcription.uuid` of a captioning that is `transcription_requested` or `transcribing`. Every one of them is progress: it starts the deadline of the stage again.
 
 ### `transcription.language_detected`
 
@@ -217,13 +219,21 @@ The transcript, or one of its ordered parts. Each part is kept; when `part.count
 
 `media_access_denied` renews the read grant, up to `MEDIA_GRANT_RENEWALS` times; any other code, or the last renewal, fails the captioning with `transcription_<reason_code>`.
 
+### `transcription.transcription_canceled`
+
+A cancellation this service asked for finds the captioning ended and changes nothing; any other fails the captioning with `transcription_canceled`.
+
+```json
+{ "uuid": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c", "fired_at": "2026-12-11T09:03:10.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
+```
+
 ```json
 { "uuid": "f9ed19a0-bdc1-4eb9-8ce7-6583539182ca", "fired_at": "2026-12-11T09:00:07.300Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "failure": { "reason_code": "media_access_denied", "message": "The address no longer gives access", "retryable": true } }
 ```
 
 ## Events taken from the translation service
 
-Matched by `request.uuid`, the `translation.uuid` of a captioning that is `translating`.
+Matched by `request.uuid`, the `translation.uuid` of a captioning that is `translation_requested` or `translating`. Every one of them is progress.
 
 ### `translation.translation_completed`
 
@@ -250,13 +260,23 @@ With `target_language`, fails that track with `translation_<reason_code>`; witho
 
 ### `translation.translation_request_completed`
 
-Fails the tracks of the languages listed as `failed`, with `translation_<reason_code>`; the languages `done` wait for their results.
+Fails the tracks of the languages listed as `failed`, with `translation_<reason_code>`, and those of the languages it does not list, with `translation_not_reported`; the languages `done` wait for their results.
 
 ```json
 { "uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fired_at": "2026-12-11T09:02:31.400Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "status": "completed", "targets": [{ "language": "en", "status": "done" }, { "language": "it", "status": "failed", "reason_code": "pair_unsupported" }] }
 ```
 
+### `translation.translation_canceled`
+
+A cancellation this service asked for finds the captioning ended and changes nothing; any other fails its open translated tracks with `translation_canceled`, and the captioning ends with what was stored.
+
+```json
+{ "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-2e3f4a5b6c7d", "fired_at": "2026-12-11T09:05:10.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
+```
+
 ## Orders sent
+
+An order past the deadline of its stage is sent once more, the same body with a new envelope, so the same `request.uuid`; the `request.uuid` of `transcribe_media` and `translate_content` is derived from the captioning, the same however many times it is sent. An order nobody takes after `OUTBOX_ORDER_MAX_ATTEMPTS` fails its stage with `<stage>_order_undelivered`.
 
 ### `file-manager.issue_read_grant`
 
@@ -373,6 +393,7 @@ A track was stored in the file manager (`status: stored`), or a caption put ther
 | `track.kind` | `original` or `translated` |
 | `track.key` | Its key in the file manager |
 | `track.status` | `stored` or `kept` |
+| `after_end` | Present and `true` when the store answered after the captioning was canceled or failed: the attachment exists all the same |
 
 ```json
 { "uuid": "4274bb94-f10d-4e8c-92ee-a19237b9f696", "fired_at": "2026-12-11T09:02:18.300Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "language": "es", "kind": "original", "key": "es-auto", "status": "stored" } }
@@ -384,19 +405,20 @@ Every track has ended, at least one stored or kept, or the medium had no speech.
 
 | Field | Meaning |
 |---|---|
+| `status` | `completed` when every track was stored or kept, `completed_with_failures` when at least one failed |
 | `language` | The language of the speech; `null` when the medium has none |
 | `tracks[]` | `language`, `kind`, `status` (`stored`, `kept` or `failed`), `key` when it has one, `reason_code` when it failed |
 
 ```json
-{ "uuid": "9cdf740d-cfa6-42d6-a83d-f07e938b60c6", "fired_at": "2026-12-11T09:02:31.400Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "language": "es", "tracks": [{ "language": "es", "kind": "original", "status": "stored", "key": "es-auto" }, { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" }, { "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }] }
+{ "uuid": "9cdf740d-cfa6-42d6-a83d-f07e938b60c6", "fired_at": "2026-12-11T09:02:31.400Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "status": "completed_with_failures", "language": "es", "tracks": [{ "language": "es", "kind": "original", "status": "stored", "key": "es-auto" }, { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" }, { "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }] }
 ```
 
 ### `captioning.captioning_failed`
 
-The captioning cannot be completed. `failure` has `reason_code`, `message` and `retryable`; see [Errors](page:reference/errors).
+The captioning cannot be completed. `failure` has `stage`, `reason_code` (`<stage>_<cause>`), `message` and `retryable`; see [Errors](page:reference/errors).
 
 ```json
-{ "uuid": "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b", "fired_at": "2026-12-11T09:00:01.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "failure": { "reason_code": "no_audio", "message": "No rendition of the file has audio.", "retryable": false } }
+{ "uuid": "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b", "fired_at": "2026-12-11T09:00:01.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "failure": { "stage": "file_manager", "reason_code": "file_manager_no_audio", "message": "No rendition of the file has audio.", "retryable": false } }
 ```
 
 ### `captioning.captioning_canceled`
@@ -409,15 +431,15 @@ The captioning was canceled, by request or because its file was deleted.
 
 ### `captioning.notification_generated`
 
-A job ran out of attempts. It failed its track or its captioning, except a `REMOTE_CANCELLATION`, whose captioning was already canceled. Meant for operators.
+Meant for operators. Three kinds: `captioning_job_failed`, a job ran out of attempts and failed its track or its captioning; `remote_cancel_undelivered` (`warning`), a `REMOTE_CANCELLATION` could not tell the other services, through their API, that a captioning ended, after about a day of rounds, and the captioning stays as it ended; `service_access_denied`, another service answers `401` or `403` to the key of this one, at most every fifteen minutes per process.
 
 | Field | Meaning |
 |---|---|
-| `notification.kind` | `captioning_job_failed` |
-| `notification.severity` | `error` |
+| `notification.kind` | `captioning_job_failed`, `remote_cancel_undelivered` or `service_access_denied` |
+| `notification.severity` | `error`, or `warning` for `remote_cancel_undelivered` |
 | `notification.details_version` | `1` |
-| `notification.details` | `job_type`, `captioning_uuid`, `language` for a job of one track, `reason_code` and `attempts` |
+| `notification.details` | `captioning_job_failed`: `job_type`, `captioning_uuid`, `language` for a job of one track, `reason_code` and `attempts`. `remote_cancel_undelivered`: `captioning_uuid`, `transcription_uuid`, `translation_uuid`, `grants`, `rounds`, `attempts`. `service_access_denied`: `service`, `status`, `code`, `job_type` |
 
 ```json
-{ "uuid": "9a76b421-bd29-4f66-bc8a-821005a36844", "fired_at": "2026-12-11T09:12:44.010Z", "notification": { "kind": "captioning_job_failed", "severity": "error", "details_version": 1, "details": { "job_type": "TRACK_PUBLICATION", "captioning_uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "language": "en", "reason_code": "file_manager_unavailable", "attempts": 10 } } }
+{ "uuid": "9a76b421-bd29-4f66-bc8a-821005a36844", "fired_at": "2026-12-11T09:12:44.010Z", "notification": { "kind": "captioning_job_failed", "severity": "error", "details_version": 1, "details": { "job_type": "TRACK_PUBLICATION", "captioning_uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "language": "en", "reason_code": "publication_unavailable", "attempts": 10 } } }
 ```

@@ -1,6 +1,7 @@
 import type { Captioning, Track } from "@prisma/client";
 import type { HistoryEntry } from "../../types/captionings/captioning-ledger.types";
-import type { FailureBody } from "../../types/events/event.types";
+import type { WaitingOn } from "../../types/captionings/waiting.types";
+import type { FailureBody, TrackFailureBody } from "../../types/events/event.types";
 import type { CaptioningView } from "../../types/captionings/captionings.types";
 import type { LibraryReference } from "../../types/clients/file-manager.types";
 
@@ -8,7 +9,8 @@ import type { LibraryReference } from "../../types/clients/file-manager.types";
 export default class CaptioningViews {
     /**
      * A captioning as the API shows it, with the identifiers of the requests it
-     * sent to the other services, so that its whole path can be followed.
+     * sent to the other services, what it waits for and until when, so that
+     * its whole path can be followed.
      *
      * @param captioning - The row.
      * @param tracks - Its tracks.
@@ -34,10 +36,13 @@ export default class CaptioningViews {
                 key: track.key,
                 model: track.model,
                 sha256: track.sha256,
-                failure: (track.failure ?? null) as unknown as FailureBody | null,
+                failure: (track.failure ?? null) as unknown as TrackFailureBody | null,
                 stored_at: track.storedAt?.toISOString() ?? null,
             })),
             failure: (captioning.failure ?? null) as unknown as FailureBody | null,
+            waiting_on: captioning.waitingOn as WaitingOn,
+            deadline_at: captioning.deadlineAt?.toISOString() ?? null,
+            last_progress_at: captioning.lastProgressAt?.toISOString() ?? null,
             history: captioning.history as unknown as HistoryEntry[],
             created_at: captioning.createdAt.toISOString(),
             started_at: captioning.startedAt?.toISOString() ?? null,
