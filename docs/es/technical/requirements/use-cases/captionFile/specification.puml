@@ -5,24 +5,41 @@ hide empty description
 
 state "captionFile" as captionFile {
   state " " as Waiting
+  state " " as Requested
   state " " as Transcribing
+  state " " as Transcribed
   state " " as Translating
   state " " as Publishing
+  state " " as Review
   state " " as Closed
+  state " " as Failed
 
-  [*] --> Waiting
-  Waiting --> Waiting : System waits for a worker
-  Waiting --> Transcribing : System gets a read grant of the audio and asks for the transcription
-  Transcribing --> Waiting : System asks for a new grant when the address stopped working
-  Transcribing --> Closed : System completes a medium without speech, or fails a transcription that failed
-  Transcribing --> Translating : System writes the original track and asks for the translation of the other languages
-  Translating --> Publishing : System writes the track of each language as it arrives
-  Publishing --> Closed : System stores each track, keeps a caption of a person, and closes the captioning with its last track
+  [*] --> Waiting : CAPTIONING_START
+  Waiting --> Waiting : System waits for the file, a read grant\nor a caption of a person
+  Waiting --> Requested : System asks for the transcription\n(by the bus without the address)
+  Waiting --> Transcribed : System finds a caption of a person\nin the language given and translates from it
+  Requested --> Requested : Transcription service sends media_requested;\nSystem answers provide_media with a short grant
+  Requested --> Waiting : Transcription service cannot read the address;\nSystem renews the grant
+  Requested --> Transcribing : Transcription service starts and detects the language
+  Transcribing --> Transcribed : Transcription service sends every part;\nSystem joins them and checks the fingerprint
+  Transcribed --> Closed : System completes a medium without speech
+  Transcribed --> Translating : System writes the original track (held when\nthe transcript reports stretches) and asks for the translation
+  Transcribed --> Publishing : no other language
+  Translating --> Publishing : Translation service sends each language;\nSystem writes its track, held when it reports pieces,\nor fails only that track
+  Publishing --> Publishing : File manager stores each track,\nor System keeps a caption of a person
+  Publishing --> Review : System holds tracks and every other one ended;\nneeds_review, captioning_review_required
+  Publishing --> Closed : System closes with the last track:\ncompleted or completed_with_failures
+  Review --> [*] : extended by reviewCaptioning
+  Waiting --> Failed : file failed, expired, deleted or without audio
+  Requested --> Failed : service refused, address never readable,\ndeadline passed twice, order undelivered
+  Transcribing --> Failed : transcription failed or canceled,\nparts mismatch, deadline passed twice
+  Publishing --> Failed : no track stored or kept, or the file is gone
   Closed --> [*]
+  Failed --> [*]
 
   note on link
-    Worker: CAPTIONING_START, TRANSCRIPT_READY, TRANSLATION_READY, TRACK_PUBLICATION
-    Other services: by the bus, their API, or both
+    Worker jobs: CAPTIONING_START, MEDIA_PROVISION, TRANSCRIPT_READY,
+    TRANSLATION_READY, TRACK_PUBLICATION. Other services: by the bus, their API, or both.
   end note
 }
 

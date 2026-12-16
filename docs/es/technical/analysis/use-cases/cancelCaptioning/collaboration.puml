@@ -16,8 +16,8 @@ class "Track" as track <<entity>>
 user --> api : 1: DELETE
 consumer --> ledger : 1b: cancel_captioning or file_deleted
 api --> ledger : 2: cancel(uuid)
-ledger --> captioning : 3: CANCELED, if in progress
-ledger --> track : 4: open tracks CANCELED
+ledger --> captioning : 3: CANCELED, if in progress (needs_review too)
+ledger --> track : 4: open and held tracks CANCELED
 ledger --> outbox : 5: captioning_canceled, cancel orders
 ledger --> remote : 6: REMOTE_CANCELLATION with the API transport
 

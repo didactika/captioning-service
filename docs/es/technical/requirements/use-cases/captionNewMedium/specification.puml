@@ -5,19 +5,22 @@ hide empty description
 
 state "captionNewMedium" as captionNewMedium {
   state " " as Announced
+  state " " as Mirrored
+  state " " as Qualifies
   state " " as Started
-  state " " as Ignored
+  state " " as LeftAlone
+  state " " as Other
 
-  [*] --> Announced
-  Announced --> Ignored : System leaves alone a file it should not caption
-  Announced --> Started : System stores the captioning into the default languages and queues its start
-  Ignored --> [*]
+  [*] --> Announced : File manager: file_available
+  [*] --> Other : File manager: file_created, file_imported,\nfile_failed, file_expired or file_deleted
+  Announced --> LeftAlone : System acknowledges a message off contract,\nor sees an event older than what it knows
+  Announced --> Mirrored : System writes the file available in its mirror
+  Mirrored --> LeftAlone : off, media type or audio do not qualify,\na captioning in progress, or automatic captions kept
+  Mirrored --> Qualifies : the file qualifies
+  Qualifies --> Started : System stores the captioning, its start\nand captioning_started; includes captionFile
+  Other --> [*] : System notes the file, fails its captionings\nor cancels them (cancelCaptioning)
   Started --> [*]
-
-  note on link
-    File manager: file_available
-    System: captioning_started
-  end note
+  LeftAlone --> [*]
 }
 
 @enduml

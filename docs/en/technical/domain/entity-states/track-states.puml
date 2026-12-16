@@ -4,13 +4,19 @@ skinparam linetype polyline
 hide empty description
 
 [*] --> ready : original track written
+[*] --> held : original track written,\nthe transcription reported stretches
 [*] --> pending : translation asked
 pending --> ready : language translated,\ntrack written
+pending --> held : language translated, its translation\nor the transcription reported stretches
 pending --> failed : language cannot be translated
+held --> ready : the review approves
+held --> failed : the review rejects
+held --> [*] : the review asks to transcribe\nagain: track discarded
 ready --> stored : caption stored
 ready --> kept : a caption of a person\nis at its key
 ready --> failed : publication runs out of attempts
 pending --> canceled
+held --> canceled
 ready --> canceled
 stored --> [*]
 kept --> [*]

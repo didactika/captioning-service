@@ -198,6 +198,7 @@ Optional, and off by default. Turn them on when the bus is shared with systems y
    | `transcribing` for a long time | The transcription service did not get the order, cannot read the address, or its events do not reach this service |
    | `translating` with tracks `pending` | The translation service did not get the order, or its events do not reach this service |
    | Tracks `ready` | The file manager does not answer `store_attachment` |
+   | `needs_review` with tracks `held` | Not a broken link: the transcription or a translation reported stretches to check. See [Review a captioning](page:guides/review-a-captioning) |
    | `failed` | `failure.reason_code`; see [Errors](page:reference/errors) |
 
 `GET /v1/operations/metrics` shows the calls made to each service through its API, with failures and average time; the logs of the subscriber show every message it rejected or ignored. [Troubleshooting](page:guides/troubleshooting) goes through each symptom.

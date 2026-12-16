@@ -19,18 +19,18 @@ Diseño: [README](../../../design/use-cases/requestCaptioning/README.md)
 
 | Elemento | Tipo | Ubicación | Verificado |
 | --- | --- | --- | --- |
-| `CaptioningsController.create` | controlador | `src/modules/captionings/captionings.controller.ts:29` | sí |
-| `CaptioningsService.submit` | servicio | `src/modules/captionings/captionings.service.ts:71` | sí |
+| `CaptioningsController.create` | controlador | `src/modules/captionings/captionings.controller.ts:34` | sí |
+| `CaptioningsService.submit` | servicio | `src/modules/captionings/captionings.service.ts:86` | sí |
 | `CaptioningBodySchema` | esquema | `src/modules/captionings/captioning.schemas.ts` | sí |
 | `AuthGuard` | seguridad | `src/modules/auth/auth.guard.ts:25` | sí |
-| `CredentialFirst` | seguridad | `src/modules/auth/credential-first.ts:17` | sí |
+| `CredentialFirst` | seguridad | `src/modules/auth/credential-first.ts:19` | sí |
 
 ## Pruebas
 
 | Prueba | Cubre | Ubicación |
 | --- | --- | --- |
-| asks for a captioning through the API, lists it and cancels it | flujo principal | `tests/integration/captionings.spec.ts:258` |
+| asks for a captioning through the API, lists it and cancels it | flujo principal | `tests/integration/captionings.spec.ts:260` |
 | refuses a request without force through the API, and takes it with force | RN-005 | `tests/integration/existing-captions.spec.ts:47` |
-| refuses a second captioning of a file in progress, and an order with too many languages | RN-003, RN-004 | `tests/integration/existing-captions.spec.ts:90` |
-| answers every operation as the contract describes | contrato | `tests/contract/openapi.spec.ts:40` |
+| refuses a second captioning of a file in progress, and an order with too many languages | RN-003, RN-004 | `tests/integration/existing-captions.spec.ts:92` |
+| answers every operation as the contract describes | contrato | `tests/contract/openapi.spec.ts:42` |
 | the HTTP API at its limits | credencial antes del cuerpo, 413, 415, NUL, uuid nulo, cursores, page y limit | `tests/integration/api-hardening.spec.ts:13` |

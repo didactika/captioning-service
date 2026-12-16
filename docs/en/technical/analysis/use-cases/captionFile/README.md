@@ -23,11 +23,13 @@ Requirements: [README](../../../requirements/use-cases/captionFile/README.md)
 | Start runner | control | Gets the grant and asks for the transcription. |
 | Dispatcher | control | Sends work to transcription and translation by the bus, the API or both. |
 | Inbound | control | Takes what the other services tell, without calling the network. |
-| Transcript ready runner, Translation ready runner | control | Join the parts and write the tracks. |
+| Transcript ready runner, Translation ready runner | control | Join the parts, write the tracks, and hold them, with the review entries, when the other service reported stretches. |
+| Media provision runner | control | Gives the transcription service a short read grant when it asks for the medium. |
 | Track publication runner | control | Stores a track with a condition. |
-| Captioning ledger | control | Fails or closes the captioning. |
+| Captioning ledger | control | Moves, fails or closes the captioning, or makes it wait in `needs_review` when tracks are held. |
+| Captioning sweeper | control | Sends the order of a stage again past its deadline, and fails it past the next. |
 | File manager, Transcription service, Translation service | boundary | The services that do each step. |
-| Captioning, Track, Result part | entity | What is kept at each step. |
+| Captioning, Track, Result part, Review entry | entity | What is kept at each step. |
 
 ## Collaboration
 
@@ -35,4 +37,4 @@ Requirements: [README](../../../requirements/use-cases/captionFile/README.md)
 
 ## Notes
 
-A late answer is matched by the `request.uuid` the captioning sent, or by its `request.reference` for the file manager, and ignored when the captioning moved on. The service never reads the media itself.
+A late answer is matched by the `request.uuid` the captioning sent, or by its `request.reference` for the file manager, and ignored when the captioning moved on. The service never reads the media itself. What happens after a captioning enters `needs_review` is realized in [Review a captioning](../reviewCaptioning/README.md).

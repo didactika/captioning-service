@@ -15,21 +15,22 @@ Stereotypes: `<<boundary>>` interface, `<<control>>` coordination, `<<entity>>` 
 
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
-| Captionings API, Operations API | boundary | The HTTP routes through which requesters and operators work. |
+| Captionings API, Operations API | boundary | The HTTP routes through which requesters, reviewers and operators work. |
 | Order consumer, Event relay | boundary | Take the orders and the events of the other services from the bus, and send the events and orders of the service. |
 | Worker | boundary | Takes the jobs of the queue and hands each to its runner. |
 | File manager, Transcription service, Translation service | boundary | The services that store the files and do each step. |
 | keys command | boundary | Creates keys and prints them. |
 | Captioning intake | control | Decides whether a file is captioned, applies limits and idempotence, and stores the captioning with its start. |
 | Captioning reader | control | Shows a captioning or a page of captionings to whoever may see it. |
-| Captioning ledger | control | The only place that changes the status of a captioning, closes it, fails it and tells the other services. |
+| Captioning ledger | control | The only place that changes the status of a captioning, holds the tracks a review must check, takes the decisions of a review, closes it, fails it and tells the other services. |
 | Inbound | control | Takes what the other services tell, from events or polls, without calling the network. |
 | Message guard | control | Checks signatures and opens sealed fields. |
 | Dispatcher | control | Sends work to transcription and translation by the bus, the API or both. |
-| Start runner, Ready runners, Track publication runner | control | Carry a captioning from its grant to its stored tracks. |
+| Start runner, Ready runners, Track publication runner | control | Carry a captioning from its grant to its stored tracks; the ready runners turn what the other services report for review into review entries. |
+| Captioning sweeper | control | Moves every captioning past its deadline, except one in `needs_review`. |
 | Event outbox | control | Saves each event or order in the transaction of its change. |
 | Operations reader, Retention runner | control | Compute the figures of the service and delete what passed its retention. |
-| Captioning, Track, Result part, Job, Message | entity | The stored information. |
+| Captioning, Track, Result part, Review entry, Job, Message | entity | The stored information. |
 
 ## Use-case realizations
 
@@ -43,3 +44,4 @@ Stereotypes: `<<boundary>>` interface, `<<control>>` coordination, `<<entity>>` 
 | UC-006 | [Cancel a captioning](./use-cases/cancelCaptioning/README.md) | [collaboration](./use-cases/cancelCaptioning/collaboration.svg) |
 | UC-007 | [Operate the service](./use-cases/operateService/README.md) | [collaboration](./use-cases/operateService/collaboration.svg) |
 | UC-008 | [Create keys](./use-cases/createKeys/README.md) | [collaboration](./use-cases/createKeys/collaboration.svg) |
+| UC-009 | [Review a captioning](./use-cases/reviewCaptioning/README.md) | [collaboration](./use-cases/reviewCaptioning/collaboration.svg) |

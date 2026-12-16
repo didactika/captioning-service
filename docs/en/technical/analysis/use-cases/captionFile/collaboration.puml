@@ -6,35 +6,44 @@ top to bottom direction
 
 class "Worker" as worker <<boundary>>
 class "Start runner" as start <<control>>
+class "Media provision runner" as media <<control>>
 class "Dispatcher" as dispatcher <<control>>
 class "Inbound" as inbound <<control>>
 class "Transcript ready runner" as tready <<control>>
 class "Translation ready runner" as lready <<control>>
 class "Track publication runner" as publish <<control>>
 class "Captioning ledger" as ledger <<control>>
+class "Event outbox" as outbox <<control>>
 class "File manager" as fm <<boundary>>
 class "Transcription service" as ts <<boundary>>
 class "Translation service" as tl <<boundary>>
 class "Captioning" as captioning <<entity>>
 class "Track" as track <<entity>>
 class "Result part" as part <<entity>>
+class "Review entry" as review <<entity>>
 
 worker --> start : 1: CAPTIONING_START
-start --> fm : 2: read grant of the audio
-start --> dispatcher : 3: transcribe
-dispatcher --> ts : 4: transcribe_media or POST
-ts --> inbound : 5: parts of the transcript
-inbound --> part : 6: keeps each part once
-worker --> tready : 7: TRANSCRIPT_READY
-tready --> track : 8: original track
-tready --> dispatcher : 9: translate
-dispatcher --> tl : 10: translate_content or POST
-tl --> inbound : 11: parts of each language
-worker --> lready : 12: TRANSLATION_READY
-lready --> track : 13: translated track
-worker --> publish : 14: TRACK_PUBLICATION
-publish --> fm : 15: store the caption with a condition
-publish --> ledger : 16: close the captioning with its last track
-ledger --> captioning : 17: completed or failed
+start --> dispatcher : 2: transcribe (by the bus without the address)
+dispatcher --> ts : 3: transcribe_media or POST
+ts --> inbound : 4: media_requested
+worker --> media : 5: MEDIA_PROVISION
+media --> fm : 6: short read grant of the audio
+media --> ts : 7: provide_media
+ts --> inbound : 8: parts of the transcript (with review)
+inbound --> part : 9: keeps each part once
+worker --> tready : 10: TRANSCRIPT_READY
+tready --> review : 11: stretches the transcription reported
+tready --> track : 12: original track, READY or HELD
+tready --> dispatcher : 13: translate
+dispatcher --> tl : 14: translate_content or POST
+tl --> inbound : 15: parts of each language (with review)
+worker --> lready : 16: TRANSLATION_READY
+lready --> review : 17: pieces the translation reported
+lready --> track : 18: translated track, READY or HELD
+worker --> publish : 19: TRACK_PUBLICATION (READY tracks only)
+publish --> fm : 20: store the caption with a condition
+publish --> ledger : 21: settle with its last track
+ledger --> captioning : 22: completed, completed_with_failures,\nfailed, or needs_review when tracks are held
+ledger --> outbox : 23: captioning_completed, captioning_failed\nor captioning_review_required
 
 @enduml

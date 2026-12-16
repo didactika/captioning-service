@@ -22,7 +22,8 @@ Requirements: [README](../../../requirements/use-cases/cancelCaptioning/README.m
 | Captionings API, Order consumer | boundary | Receive the cancellation. |
 | Captioning ledger | control | The only place that changes the status of a captioning. |
 | Remote cancellation runner | control | Cancels the remote requests through their API. |
-| Captioning, Track | entity | What the cancellation changes. |
+| Event outbox | control | Saves `captioning_canceled`, the cancel orders and `revoke_read_grant` with the change. |
+| Captioning, Track | entity | What the cancellation changes; open and held tracks are canceled. |
 
 ## Collaboration
 
@@ -30,4 +31,4 @@ Requirements: [README](../../../requirements/use-cases/cancelCaptioning/README.m
 
 ## Notes
 
-A `404` from the other service counts as canceled.
+A `404` from the other service counts as canceled. A captioning in `needs_review` is canceled like any other in progress.

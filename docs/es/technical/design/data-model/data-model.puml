@@ -18,6 +18,7 @@ package "captioning" {
     rendition : varchar
     source_language : varchar
     language : varchar
+    language_detected_at : timestamptz
     targets : jsonb
     status : CaptioningStatus
     history : jsonb
@@ -35,6 +36,8 @@ package "captioning" {
     last_progress_at : timestamptz
     resent_at : timestamptz
     grants : jsonb
+    review : jsonb
+    retranscriptions : int
     created_at : timestamptz
     updated_at : timestamptz
   }
@@ -69,11 +72,12 @@ package "captioning" {
   note bottom of captioning
     CaptioningStatus: WAITING, TRANSCRIPTION_REQUESTED, TRANSCRIBING,
     TRANSCRIBED, TRANSLATION_REQUESTED, TRANSLATING, PUBLISHING,
-    COMPLETED, COMPLETED_WITH_FAILURES, FAILED, CANCELED.
-    Único: file_uuid mientras el estado es anterior a COMPLETED.
+    NEEDS_REVIEW, COMPLETED, COMPLETED_WITH_FAILURES, FAILED, CANCELED.
+    Único: file_uuid mientras el estado no ha terminado (NEEDS_REVIEW incluido).
+    review: [{stage, language, start_ms, end_ms, reason}].
   end note
   note bottom of track
-    TrackStatus: PENDING, READY, STORING, STORED, KEPT, FAILED, CANCELED.
+    TrackStatus: PENDING, READY, STORING, HELD, STORED, KEPT, FAILED, CANCELED.
   end note
 }
 package "mirror_file_manager" {

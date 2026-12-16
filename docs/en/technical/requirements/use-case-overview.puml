@@ -8,6 +8,7 @@ actor "File manager" as A_File_manager
 actor "Operator" as A_Operator
 actor "Ordering service" as A_Ordering_service
 actor "Requester" as A_Requester
+actor "Reviewer" as A_Reviewer
 actor "Transcription service" as A_Transcription_service
 actor "Translation service" as A_Translation_service
 
@@ -19,6 +20,7 @@ rectangle "captioning-service" {
     usecase "Ask for a captioning" as UC_requestCaptioning
     usecase "Follow captionings" as UC_followCaptioning
     usecase "Cancel a captioning" as UC_cancelCaptioning
+    usecase "Review a captioning" as UC_reviewCaptioning
   }
   package "Messaging" {
     usecase "Order a captioning on the bus" as UC_orderCaptioning
@@ -36,13 +38,16 @@ A_File_manager --> UC_captionNewMedium
 A_Requester --> UC_requestCaptioning
 A_Ordering_service --> UC_orderCaptioning
 A_Requester --> UC_followCaptioning
+A_Reviewer --> UC_followCaptioning
 A_Requester --> UC_cancelCaptioning
 A_Ordering_service --> UC_cancelCaptioning
 A_File_manager --> UC_cancelCaptioning
 A_Operator --> UC_operateService
 A_Operator --> UC_createKeys
+A_Reviewer --> UC_reviewCaptioning
 UC_captionNewMedium ..> UC_captionFile : <<include>>
 UC_requestCaptioning ..> UC_captionFile : <<include>>
 UC_orderCaptioning ..> UC_captionFile : <<include>>
+UC_reviewCaptioning ..> UC_captionFile : <<extend>>
 
 @enduml

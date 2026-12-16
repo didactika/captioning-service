@@ -19,6 +19,7 @@ package "Level 3 - Detail" <<level3>> {
   class Rendition
   class "Result part" as Part
   class Job
+  class "Review entry" as Review
 }
 package "Level 4 - Support" <<level4>> {
   class "Read grant" as Grant
@@ -33,6 +34,8 @@ Captioning o-down- Remote
 File *-down- Rendition
 Remote o-down- Part
 Captioning o-down- Job
+Captioning *-down- Review
+Remote .down. Review
 Rendition -down- Grant
 Captioning .down. Message
 @enduml

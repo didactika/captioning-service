@@ -34,7 +34,7 @@ Necesita `operations:read`.
 
 | Campo | Significado |
 |---|---|
-| `type` | El tipo de trabajo: `CAPTIONING_START`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
+| `type` | El tipo de trabajo: `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
 | `pending` | A la espera de un worker, incluidos los trabajos que esperan a los límites de trabajos en curso o a la siguiente consulta periódica |
 | `processing` | En ejecución ahora |
 | `retrying` | Han fallado al menos una vez y esperan su siguiente intento |
@@ -142,7 +142,8 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 |---|---|---|
 | `notification_generated` | El bus, clave de enrutamiento `captioning.notification_generated` | Según `notification.kind`: `captioning_job_failed`, un trabajo agotó sus intentos e hizo fallar una pista o un subtitulado (`details` indica qué trabajo, qué subtitulado, qué idioma y por qué); `remote_cancel_undelivered`, no se pudo comunicar a los otros servicios, a través de su API, que un subtitulado terminó, tras cerca de un día de rondas (su transcripción o traducción pueden seguir en marcha y sus permisos de lectura funcionar hasta que caduquen); `service_access_denied`, otro servicio responde `401` o `403` a la clave de este, como mucho cada quince minutos por proceso |
 | Subtitulados `failed` | `GET /v1/captionings?status=failed` | Lea el `failure.reason_code` de cada uno |
-| `oldest_pending_seconds` de `CAPTIONING_START` | La cola | Cuánto esperan los subtitulados a que haya hueco bajo el límite de transcripción |
+| `oldest_pending_seconds` de `CAPTIONING_START` | La cola | Cuánto tarda el worker en empezar los subtitulados; se envían enseguida al servicio de transcripción, que lleva su propia cola |
+| Subtitulados en `needs_review` | `GET /v1/captionings?status=needs_review` con `captionings:read_all`, o el evento `captioning_review_required` | Subtitulados cuyas pistas están retenidas hasta que una persona decide; no tienen plazo y esperan indefinidamente. Véase [Revisar un subtitulado](page:guides/review-a-captioning) |
 | `deadline_at` y `waiting_on` de los subtitulados en curso | `GET /v1/captionings/{uuid}`, o la lista por estado | Qué espera cada uno y hasta cuándo. Pasado su plazo, el `worker` vuelve a enviar una vez la orden de la etapa, y después la hace fallar con `<etapa>_timeout`; el registro del `worker` dice `Swept:` con cuántos se reenviaron, vencieron, se reconciliaron y se abandonaron |
 | Subtitulados fallidos con `<etapa>_timeout` o `<etapa>_order_undelivered` | La lista por estado | Un servicio que dejó de responder, un mensaje perdido o un receptor sin cola enlazada |
 | `service_calls[].failed` | Las métricas | Otro servicio falla a través de su API |
@@ -158,6 +159,7 @@ Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon 
 | Subtitulados que fallan | Más `captioning_failed` de lo habitual en una hora |
 | Trabajo atascado | Subtitulados que fallan con `<etapa>_timeout`, o un subtitulado en curso cuyo `deadline_at` pasó hace más de `SWEEP_INTERVAL_MS` (el `worker` no está barriendo) |
 | Clave rechazada | Cualquier `notification_generated` con `service_access_denied` |
+| Revisiones pendientes | Subtitulados en `needs_review` más tiempo del que su equipo acordó para revisarlos |
 | Mensajes muertos | `service_messages_dead_lettered_last_hour` por encima de cero, o mensajes en `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto) |
 | Otro servicio que falla | `service_calls_failed_last_hour` creciente |
 | API caída | `/health/ready` distinto de `200` |

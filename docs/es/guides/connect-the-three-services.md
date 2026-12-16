@@ -198,6 +198,7 @@ Opcionales y desactivados por defecto. Actívelos cuando el bus se comparta con 
    | `transcribing` durante mucho tiempo | El servicio de transcripción no recibió la orden, no puede leer la dirección o sus eventos no llegan a este servicio |
    | `translating` con pistas `pending` | El servicio de traducción no recibió la orden, o sus eventos no llegan a este servicio |
    | Pistas `ready` | El gestor de archivos no responde a `store_attachment` |
+   | `needs_review` con pistas `held` | No es un eslabón roto: la transcripción o una traducción informó de tramos que comprobar. Véase [Revisar un subtitulado](page:guides/review-a-captioning) |
    | `failed` | `failure.reason_code`; véase [Errores](page:reference/errors) |
 
 `GET /v1/operations/metrics` muestra las llamadas hechas a cada servicio a través de su API, con los fallos y el tiempo medio; los registros del `subscriber` muestran cada mensaje que rechazó o ignoró. [Resolución de problemas](page:guides/troubleshooting) recorre cada síntoma.

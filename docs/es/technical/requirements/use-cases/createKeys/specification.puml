@@ -6,17 +6,16 @@ hide empty description
 state "createKeys" as createKeys {
   state " " as Run
   state " " as Printed
+  state " " as Accepted
   state " " as Wrong
 
-  [*] --> Run
+  [*] --> Run : Operator: keys --id --scopes [--expires],\nor keys --event-keys --namespace [--types]
   Run --> Wrong : System prints what is wrong and creates nothing
-  Run --> Printed : System prints the key and the entry for the key file, or the keys of the messages
-  Wrong --> [*]
+  Run --> Printed : System prints the key and the entry for the key file,\nor the keys of the messages and the entries for the other services
+  Printed --> Accepted : Operator adds the entry;\nSystem takes it within AUTH_KEYS_RELOAD_SECONDS
+  Accepted --> [*]
   Printed --> [*]
-
-  note on link
-    Operator: keys --id --scopes, keys --event-keys
-  end note
+  Wrong --> [*]
 }
 
 @enduml

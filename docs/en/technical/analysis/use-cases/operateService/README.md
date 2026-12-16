@@ -22,7 +22,8 @@ Requirements: [README](../../../requirements/use-cases/operateService/README.md)
 | Operations API | boundary | Health, queue and metrics. |
 | Operations reader | control | Computes the figures. |
 | Service worker, Retention runner | control | Run the retention and report failed jobs. |
-| Job, Call log, Captioning | entity | What is counted and deleted. |
+| Dead letter replay | control | Sends the messages of the dead queue back to the subscriber (`replay`). |
+| Job, Call log, Captioning, Message | entity | What is counted, deleted or replayed. |
 
 ## Collaboration
 
@@ -30,4 +31,4 @@ Requirements: [README](../../../requirements/use-cases/operateService/README.md)
 
 ## Notes
 
-Captionings are deleted only once ended, by `finished_at`.
+Captionings are deleted only once ended, by `finished_at`; one in `needs_review` has not ended and is never deleted.

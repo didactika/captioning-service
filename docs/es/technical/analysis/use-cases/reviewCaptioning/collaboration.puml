@@ -1,0 +1,33 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Reviewer" as user <<actor>>
+class "Order consumer" as consumer <<boundary>>
+class "Ready runners" as ready <<control>>
+class "Captionings API" as api <<boundary>>
+class "Captioning reader" as reader <<control>>
+class "Captioning ledger" as ledger <<control>>
+class "Event outbox" as outbox <<control>>
+class "Captioning sweeper" as sweeper <<control>>
+class "Captioning" as captioning <<entity>>
+class "Track" as track <<entity>>
+class "Review entry" as review <<entity>>
+class "Job" as job <<entity>>
+
+consumer --> ready : 1: parts with transcript.review / target.review
+ready --> review : 2: stretches with stage, language and times
+ready --> track : 3: HELD instead of READY
+ready --> ledger : 4: settle
+ledger --> captioning : 5: NEEDS_REVIEW, no deadline, grants revoked
+ledger --> outbox : 6: captioning_review_required
+sweeper ..> captioning : never moves NEEDS_REVIEW
+user --> api : 7: list, read, approve / retranscribe / reject
+api --> reader : 8: captioning with its review
+api --> ledger : 9: decision on the locked row
+ledger --> track : 10a: approve: HELD to READY
+ledger --> job : 10b: TRACK_PUBLICATION per held track, or CAPTIONING_START
+ledger --> outbox : 10c: reject: captioning_failed
+@enduml

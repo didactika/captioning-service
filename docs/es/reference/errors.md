@@ -55,7 +55,7 @@ Un problema nunca lleva una traza de pila ni datos internos.
 | 404 | `not_found` | El subtitulado no existe o pertenece a otro solicitante (para cancelar, tenga los ámbitos que tenga); o la ruta no existe | No | Compruebe el `uuid`, o use una clave con `captionings:read_all` |
 | 405 | `method_not_allowed` | La ruta no admite ese método | No | Corrija el método |
 | 409 | `request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid` | No | Use otro uuid |
-| 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado `waiting`, `transcribing` o `translating`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` | Sí, cuando haya terminado | Espere a que termine o cancélelo |
+| 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado sin terminar, de `waiting` a `publishing`, o en `needs_review`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` | Sí, cuando haya terminado | Espere a que termine o cancélelo |
 | 409 | `not_in_review` | Una decisión de revisión (`approve`, `retranscribe`, `reject`) sobre un subtitulado que no está en `needs_review`, o que otra decisión movió antes | No | Lea el subtitulado; solo uno en `needs_review` admite una decisión |
 | 409 | `auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y este servicio ya guardó subtítulos automáticos del archivo | No | Envíe `"force": true` para subtitularlo de nuevo |
 | 413 | `payload_too_large` | El cuerpo supera `BODY_LIMIT_BYTES` | No | Envíe un cuerpo más pequeño |
@@ -76,7 +76,7 @@ Un subtitulado que termina en `failed` tiene `failure`:
 
 | Campo | Significado |
 |---|---|
-| `stage` | La etapa en la que falló: `request`, `file_manager`, `transcription`, `translation`, `publication` o `captioning` (este mismo servicio) |
+| `stage` | La etapa en la que falló: `request`, `file_manager`, `transcription`, `translation`, `publication`, `review` (lo rechazó una persona) o `captioning` (este mismo servicio) |
 | `reason_code` | Un código estable, siempre `<etapa>_<causa>`. Los códigos construidos a partir del código de otro servicio son ese código bajo la etapa, cortado a 80 caracteres |
 | `message` | Qué ocurrió, en palabras |
 | `retryable` | Si volver a pedir el subtitulado del archivo, con un `request.uuid` nuevo, puede salir bien. Nada se reintenta por ello |

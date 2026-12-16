@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "reviewCaptioning" as reviewCaptioning {
+  state " " as Held
+  state " " as Read
+  state " " as Asked
+  state " " as Publishing
+  state " " as Again
+  state " " as Rejected
+  state " " as Refused
+  state " " as Canceled
+
+  [*] --> Held : System holds the tracks, waits in needs_review\nand publishes captioning_review_required
+  Held --> Read : Reviewer lists needs_review or reads the captioning;\nSystem shows the review and the held tracks
+  Held --> Canceled : Requester, order or file_deleted cancels;\nSystem cancels it with its held tracks
+  Read --> Asked : Reviewer sends approve, retranscribe or reject
+  Asked --> Refused : System answers 401, 403, 404,\nor 409 not_in_review when it no longer waits
+  Asked --> Publishing : approve: System moves it to publishing,\nqueues the held tracks and answers 202
+  Asked --> Again : retranscribe: System discards tracks and review,\nmoves it to waiting with new request names, answers 202
+  Asked --> Rejected : reject: System fails it with review_rejected,\npublishes captioning_failed and answers 200
+  Publishing --> [*] : System stores the tracks and closes the captioning
+  Again --> [*] : continues with captionFile from its start
+  Rejected --> [*]
+  Refused --> [*]
+  Canceled --> [*]
+}
+
+@enduml
