@@ -126,8 +126,9 @@ A track that fails has its own `failure`, the object above with `cause`: `track`
 | `translation_timeout` | The translation did not move before the deadline of `translation_requested` or `translating`, even after `translate_content` was sent again | Check the translation service and its queue |
 | `translation_result_mismatch` | The parts of that language did not match their fingerprint | Ask again |
 | `translation_content_too_large` | The text to translate does not fit in one `translate_content` of `EVENT_MAX_BYTES`; it was not sent, and the original track is stored all the same | Raise `EVENT_MAX_BYTES` here and in the translation service, or use `SERVICES_TRANSPORT=api` |
-| `publication_rejected` | The file manager did not accept the caption (`invalid_attachment` on the bus, `400`/`422` through its API) | See the message |
-| `publication_retries_exhausted` | The store was refused or failed every time it was tried (five times on the bus, `WORKER_MAX_ATTEMPTS` through the API) | Check the file manager |
+| `publication_rejected` | The file manager did not accept the caption through its API (`400`/`422`) | See the message |
+| `publication_invalid_attachment`, `publication_superseded`, `publication_exists`, `publication_invalid_order` | On the bus, the file manager refused the caption with `attachment_refused` and a reason its contract marks not retryable: the same order would be refused again, so it is not sent again | See the message |
+| `publication_retries_exhausted` | The store was refused as retryable or failed every time it was tried (five times on the bus, `WORKER_MAX_ATTEMPTS` through the API) | Check the file manager |
 | `publication_unavailable` | Storing the track through the API of the file manager did not get through | Check the file manager |
 | `publication_timeout` | No answer to the store before the deadline of `publishing` | Check the file manager |
 | `publication_order_undelivered` | No queue took `store_attachment` after `OUTBOX_ORDER_MAX_ATTEMPTS` | Check that the file manager is subscribed |

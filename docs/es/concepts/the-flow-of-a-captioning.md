@@ -30,9 +30,9 @@ Con `AUTO_CAPTION=true`, el `subscriber` inicia un subtitulado cuando el tipo de
 
 Un subtitulado pedido a través de `POST /v1/captionings` o de la orden `caption_file` indica solo el `uuid` del archivo; la variante se elige en el paso siguiente. Todavía no se pide nada al gestor de archivos, pero se rechaza un archivo que ya tiene un subtitulado en curso: la API responde `409 captioning_in_progress`, y una orden termina en `captioning_failed` con `request_captioning_in_progress`, sin iniciarse. La base de datos también protege la regla, con un índice único sobre el archivo de los subtitulados en curso, de modo que dos peticiones en el mismo instante no pueden iniciarse las dos.
 
-Este servicio guarda: el subtitulado, en `waiting`, con el archivo, la variante cuando se conoce, el idioma pedido y los idiomas de destino.
+Este servicio guarda: el subtitulado, en `waiting`, con el archivo, el idioma pedido y los idiomas de destino.
 
-Antes de enviar nada, su inicio comprueba que el archivo esté disponible. El estado de cada archivo se refleja desde los eventos del gestor de archivos (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), ordenados por `fired_at`; por su API, en cambio, se lee el archivo. Mientras el contenido no ha llegado (`pending_upload`) o el proveedor lo prepara (`processing`), el subtitulado espera (`waiting_on: file_manager.file`) y vuelve a mirar cada treinta segundos, hasta su plazo. Un archivo que falló, caducó o se borró lo hace fallar con `file_manager_file_failed`, `file_manager_file_expired` o `file_manager_file_deleted`, y un archivo que falla o caduca después hace fallar todos sus subtitulados en curso. Un archivo que el espejo no conoce puede empezar.
+Antes de enviar nada, su inicio comprueba que el archivo esté disponible. El estado de cada archivo se refleja desde los eventos del gestor de archivos (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), ordenados por `fired_at`; por su API, en cambio, se lee el archivo, y lo leído sirve solo a ese subtitulado: el espejo se alimenta solo de los eventos. Mientras el contenido no ha llegado (`pending_upload`) o el proveedor lo prepara (`processing`), el subtitulado espera (`waiting_on: file_manager.file`) y vuelve a mirar cada treinta segundos, hasta su plazo. Un archivo que falló, caducó o se borró lo hace fallar con `file_manager_file_failed`, `file_manager_file_expired` o `file_manager_file_deleted`, y un archivo que falla o caduca después hace fallar todos sus subtitulados en curso. Un archivo que el espejo no conoce puede empezar.
 
 ## 2. Permiso de lectura: cómo llega el audio a la transcripción
 
@@ -42,22 +42,22 @@ El `worker` lo pide enseguida, tenga el servicio de transcripción los subtitula
 
 ### Con `FILE_MANAGER_TRANSPORT=bus` (el valor predeterminado)
 
-1. El `worker` envía la orden `issue_read_grant` al gestor de archivos, con el archivo, la variante y `expires_in_seconds` fijado en `MEDIA_GRANT_SECONDS` (21600, seis horas, por defecto). La variante es `audio`, lo que permite al gestor de archivos elegir su variante más ligera con audio; una vez dado un permiso, los siguientes del mismo subtitulado piden la variante que nombró. La orden lleva `requester: "captioning"` (el `EVENT_NAMESPACE` de este servicio) y, en `request.reference`, el `uuid` del subtitulado.
+1. El `worker` envía la orden `issue_read_grant` al gestor de archivos, con el archivo, la variante y `expires_in_seconds` fijado en `MEDIA_GRANT_SECONDS` (21600, seis horas, por defecto). La variante es siempre `audio`, lo que permite al gestor de archivos elegir su variante más ligera con audio, en el primer permiso y en cada renovación: la clave que nombra un permiso es del proveedor del gestor de archivos y nunca se pide. La orden lleva `requester: "captioning"` (el `EVENT_NAMESPACE` de este servicio) y, en `request.reference`, el `uuid` del subtitulado.
 2. El gestor de archivos responde con el evento `read_grant_issued`, cuyo `grant.url` es la dirección y cuyo `grant.rendition` es la variante que lee. Cuando el gestor de archivos tiene la clave pública de este servicio, `grant.url` viaja sellado, de modo que solo este servicio puede leerlo; todos los servicios suscritos a `read_grant_issued` ven el evento.
 3. El `subscriber` solo toma las respuestas cuyo `requester` es su propio `EVENT_NAMESPACE`; las respuestas a otros servicios se ignoran. Asocia la respuesta al subtitulado mediante `request.reference` y, si el subtitulado sigue en `waiting`, vuelve a poner en cola el inicio con el permiso. Esa segunda ejecución envía la transcripción.
 
 Si el gestor de archivos responde `read_grant_refused`:
 
 - con `no_audio`, el subtitulado falla con `file_manager_no_audio`;
-- con un rechazo que marca como reintentable, como un archivo cuyo contenido aún no ha llegado, el permiso se vuelve a pedir un minuto después, hasta `MEDIA_GRANT_RENEWALS` veces;
+- con un rechazo que marca como reintentable (`retries_exhausted`), el permiso se vuelve a pedir un minuto después, hasta `MEDIA_GRANT_RENEWALS` veces; una orden de un archivo cuyo contenido no ha llegado no se rechaza, dice su contrato: espera;
 - con cualquier otro rechazo, el subtitulado falla con `file_manager_<reason_code>`.
 
 No hace falta ninguna dirección ni ninguna clave del gestor de archivos.
 
 ### Con `FILE_MANAGER_TRANSPORT=api`
 
-1. El `worker` pide el permiso con `POST /v1/files/{uuid}/grants` y `rendition: audio`: el gestor de archivos elige la variante más ligera con audio y la nombra en su respuesta, que el subtitulado guarda para sus siguientes permisos. Cuando todavía no se conoce la biblioteca del archivo, el `worker` la lee antes con `GET /v1/files/{uuid}`. Un archivo sin audio (`422 no_audio`) hace fallar el subtitulado con `file_manager_no_audio`.
-2. Pide el permiso con `POST /v1/files/{uuid}/grants`, indicando la variante y `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), y toma la `url` de la respuesta.
+1. El `worker` pide el permiso con `POST /v1/files/{uuid}/grants` y `rendition: audio`: el gestor de archivos elige la variante más ligera con audio y la nombra en su respuesta, que el subtitulado solo guarda para su traza: cada permiso siguiente vuelve a pedir `audio`. Cuando todavía no se conoce la biblioteca del archivo, el `worker` la lee antes con `GET /v1/files/{uuid}`. Un archivo sin audio (`422 no_audio`) hace fallar el subtitulado con `file_manager_no_audio`.
+2. Pide el permiso con `POST /v1/files/{uuid}/grants`, indicando `rendition: audio` y `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), y toma la `url` de la respuesta.
 
 Ambas llamadas usan la clave de `FILE_MANAGER_KEY_FILE`, que necesita los ámbitos `files:read` y `grants:create` del gestor de archivos.
 
@@ -147,8 +147,8 @@ El `worker` envía la orden `store_attachment` con el subtítulo (tipo `caption`
 | `attachment_stored` | `stored` |
 | `attachment_refused` con `manual_exists` | `kept`: el subtítulo de una persona se mantiene |
 | `attachment_refused` con `file_not_found` | Todo el subtitulado falla con `publication_file_not_found` |
-| `attachment_refused` con `invalid_attachment` | La pista falla con `publication_invalid_attachment` |
-| `attachment_refused` con otro motivo (`exists`, `retries_exhausted`) | La orden se vuelve a enviar tras una espera creciente (30 segundos, y el doble cada vez), como a través de la API; tras cinco rechazos la pista falla con `publication_retries_exhausted` |
+| `attachment_refused` no reintentable (`invalid_attachment`, `superseded`, `exists`, `invalid_order`) | La pista falla con `publication_<reason_code>`: la misma orden se volvería a rechazar |
+| `attachment_refused` reintentable (`retries_exhausted`) | La orden se vuelve a enviar tras una espera creciente (30 segundos, y el doble cada vez), como a través de la API; tras cinco rechazos la pista falla con `publication_retries_exhausted` |
 
 La pista está en `storing` (`waiting_on: file_manager.store`) hasta que llega la respuesta. La orden se escribe solo mientras el subtitulado está en curso, en la transacción que lo comprueba.
 

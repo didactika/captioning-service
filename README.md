@@ -25,7 +25,7 @@ Version **1.0.0**. Licence: [Apache-2.0](LICENSE).
 
 | Service | What the captioning needs from it | How |
 |---|---|---|
-| File manager | The life of each file (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), mirrored by `fired_at` so that a captioning starts only for a file that is available and ends when its file fails or expires; a read grant of the audio, revoked when the captioning ends, and the storage of each caption | Its events on the bus. With `FILE_MANAGER_TRANSPORT=bus` (default), the orders `issue_read_grant` and `store_attachment` and their answers `read_grant_issued`, `read_grant_refused`, `attachment_stored`, `attachment_refused`, with no API and no key, plus `revoke_read_grant` once `FILE_MANAGER_REVOKES_BY_BUS=true` (off until the file manager takes that order; meanwhile the grants are revoked through its API when `FILE_MANAGER_URL` is set); with `api`, `GET /v1/files/{uuid}`, `POST /v1/files/{uuid}/grants`, `GET` and `PUT /v1/files/{uuid}/attachments/caption/{key}` with a key with `files:read`, `grants:create` and `attachments:write` |
+| File manager | The life of each file (`file_created`, `file_imported`, `file_available`, `file_failed`, `file_expired`, `file_deleted`), mirrored from its events alone by `fired_at` (a deletion leaves a mark for `DELETED_RECORD_RETENTION_MS`) so that a captioning starts only for a file that is available and ends when its file fails, expires or is deleted; a read grant of the audio, revoked when the captioning ends, and the storage of each caption | Its events on the bus. With `FILE_MANAGER_TRANSPORT=bus` (default), the orders `issue_read_grant` and `store_attachment` and their answers `read_grant_issued`, `read_grant_refused`, `attachment_stored`, `attachment_refused`, with no API and no key, plus `revoke_read_grant` once `FILE_MANAGER_REVOKES_BY_BUS=true` (off until the contract of the file manager deployed lists that order; meanwhile the grants are revoked through its API when `FILE_MANAGER_URL` is set); with `api`, `GET /v1/files/{uuid}`, `POST /v1/files/{uuid}/grants`, `GET` and `PUT /v1/files/{uuid}/attachments/caption/{key}` with a key with `files:read`, `grants:create` and `attachments:write` |
 | Transcription | `transcribe_media`, `cancel_transcription`; `language_detected`, `transcription_completed`, `transcription_failed` | Orders and events, or `POST`/`GET /v1/transcriptions` with `transcriptions:read` and `transcriptions:write` |
 | Translation | `translate_content`, `cancel_translation`; `translation_completed`, `translation_failed`, `translation_request_completed` | Orders and events, or `POST`/`GET /v1/translations` with `translations:read` and `translations:write` |
 
@@ -35,7 +35,7 @@ Version **1.0.0**. Licence: [Apache-2.0](LICENSE).
 
 ```text
 file manager ──file_available──► subscriber ──► captioning waiting + CAPTIONING_START
-worker ──CAPTIONING_START──► file manager: read grant of the lightest rendition with audio
+worker ──CAPTIONING_START──► file manager: read grant of the rendition `audio` (the lightest with audio, its choice)
        (bus: issue_read_grant ──► read_grant_issued ──► subscriber ──► CAPTIONING_START again)
        ──transcribe_media──► transcription (the address sealed for it when its key is known)
 transcription ──transcription_completed (parts)──► subscriber ──► TRANSCRIPT_READY
@@ -110,6 +110,7 @@ Every variable is validated at start-up, per process. `.env.example` lists them 
 | `EXISTING_AUTO_CAPTIONS` | `replace` | `replace`: a new captioning replaces the automatic captions a file has. `keep`: a file whose automatic captions this service stored is captioned again only with `force: true` (API and order); without it the API answers `409 auto_captions_exist` and the order ends in `captioning_failed` with `request_auto_captions_exist`, and a medium announced again is left alone |
 | `MAX_TARGETS` | `20` | Most target languages in one captioning |
 | `MEDIA_GRANT_SECONDS`, `MEDIA_GRANT_RENEWALS` | `3600`, `2` | Life of the read grant, and how many times it is renewed |
+| `DELETED_RECORD_RETENTION_MS` | `86400000` | How long the mark of a file deleted from the mirror of the file manager is kept |
 | `TIMEOUT_<STATUS>_SECONDS` | 3 days in the queues of transcription and translation, 12 hours while they run, 6 hours otherwise | How long each stage may go without progress: its order is sent again once, then the stage fails with `<stage>_timeout` |
 | `SERVICES_TRANSPORT` | `bus` | `bus`, `api` or `both` |
 | `FILE_MANAGER_TRANSPORT` | `bus` | `bus`: orders to the file manager on the bus; `api`: its API |

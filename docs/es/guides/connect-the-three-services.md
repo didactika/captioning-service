@@ -38,10 +38,10 @@ Cuando arranca, el `subscriber` vincula su cola a cada clave de enrutamiento que
 | Clave de enrutamiento | Vinculada |
 |---|---|
 | `captioning.caption_file`, `captioning.cancel_captioning` | Siempre |
-| `file-manager.file_available`, `file-manager.file_deleted` | Siempre |
-| `transcription.language_detected`, `transcription.transcription_completed`, `transcription.transcription_failed` | Siempre |
-| `translation.translation_completed`, `translation.translation_failed`, `translation.translation_request_completed` | Siempre |
-| `file-manager.read_grant_issued`, `file-manager.read_grant_refused`, `file-manager.attachment_stored`, `file-manager.attachment_refused` | Solo con `FILE_MANAGER_TRANSPORT=bus` |
+| `file-manager.file_created`, `file-manager.file_imported`, `file-manager.file_available`, `file-manager.file_failed`, `file-manager.file_expired`, `file-manager.file_deleted` | Siempre |
+| `transcription.media_requested`, `transcription.transcription_started`, `transcription.language_detected`, `transcription.transcription_completed`, `transcription.transcription_failed`, `transcription.transcription_canceled` | Siempre |
+| `translation.translation_started`, `translation.translation_completed`, `translation.translation_failed`, `translation.translation_request_completed`, `translation.translation_canceled` | Siempre |
+| `file-manager.read_grant_issued`, `file-manager.read_grant_refused`, `file-manager.attachment_read`, `file-manager.attachment_read_refused`, `file-manager.attachment_stored`, `file-manager.attachment_refused` | Solo con `FILE_MANAGER_TRANSPORT=bus` |
 
 ## 2. El gestor de archivos
 
@@ -53,7 +53,7 @@ MEDIA_GRANT_SECONDS=21600
 MEDIA_GRANT_RENEWALS=2
 ```
 
-El `worker` envía `file-manager.issue_read_grant` y `file-manager.store_attachment` con `requester: "captioning"`; el gestor de archivos responde con sus eventos, y el `subscriber` toma aquellos cuyo `requester` es `captioning` y los asocia mediante `request.reference`. No hace falta nada más: ni dirección ni clave; `FILE_MANAGER_KEY_FILE` no se lee con este transporte. El gestor de archivos debe aceptar esas dos órdenes de este servicio; si comprueba firmas, debe confiar en la clave de firma de este servicio (paso 5).
+El `worker` envía `file-manager.issue_read_grant`, `file-manager.read_attachment` y `file-manager.store_attachment` (y `file-manager.revoke_read_grant` con `FILE_MANAGER_REVOKES_BY_BUS=true`) con `requester: "captioning"`, como los define el contrato del gestor de archivos; el gestor de archivos responde con sus eventos, y el `subscriber` toma aquellos cuyo `requester` es `captioning` y los asocia mediante `request.reference`. No hace falta nada más: ni dirección ni clave; `FILE_MANAGER_KEY_FILE` no se lee con este transporte. El gestor de archivos debe aceptar esas órdenes de este servicio; si comprueba firmas, debe confiar en la clave de firma de este servicio (paso 5).
 
 ### A través de su API
 
@@ -79,7 +79,7 @@ El permiso es lo que permite al servicio de transcripción leer el audio. `MEDIA
 SERVICES_TRANSPORT=bus
 ```
 
-El `worker` envía `transcription.transcribe_media` y `transcription.cancel_transcription`; el `subscriber` toma `language_detected`, `transcription_completed` y `transcription_failed`. El servicio de transcripción debe aceptar órdenes de este servicio y, si comprueba firmas, confiar en su clave de firma para esos dos tipos.
+El `worker` envía `transcription.transcribe_media`, `transcription.provide_media` y `transcription.cancel_transcription`; el `subscriber` toma `media_requested`, `transcription_started`, `language_detected`, `transcription_completed`, `transcription_failed` y `transcription_canceled`. El servicio de transcripción debe aceptar órdenes de este servicio y, si comprueba firmas, confiar en su clave de firma para esos tres tipos.
 
 ### A través de su API
 
@@ -105,7 +105,7 @@ Sin ellos, la transcripción falla y el subtitulado falla con `transcription_<co
 
 ### Por el bus
 
-El `worker` envía `translation.translate_content` y `translation.cancel_translation`; el `subscriber` toma `translation_completed`, `translation_failed` y `translation_request_completed`. Si el servicio de traducción comprueba firmas, debe confiar en la clave de firma de este servicio para esos dos tipos.
+El `worker` envía `translation.translate_content` y `translation.cancel_translation`; el `subscriber` toma `translation_started`, `translation_completed`, `translation_failed`, `translation_request_completed` y `translation_canceled`. Si el servicio de traducción comprueba firmas, debe confiar en la clave de firma de este servicio para esos dos tipos.
 
 ### A través de su API
 
@@ -128,7 +128,7 @@ Opcionales y desactivados por defecto. Actívelos cuando el bus se comparta con 
 
    ```bash
    docker run --rm ghcr.io/didactika/captioning-service:1.0.0 node dist/main.keys.js --event-keys --namespace captioning \
-     --types captioning.*,transcription.transcribe_media,transcription.cancel_transcription,translation.translate_content,translation.cancel_translation,file-manager.issue_read_grant,file-manager.store_attachment
+     --types captioning.*,transcription.transcribe_media,transcription.provide_media,transcription.cancel_transcription,translation.translate_content,translation.cancel_translation,file-manager.issue_read_grant,file-manager.read_attachment,file-manager.store_attachment,file-manager.revoke_read_grant
    ```
 
    Muestra la clave privada de firma, la entrada para las claves de confianza de los otros servicios, la clave privada de cifrado y la entrada para sus claves de destinatarios.
@@ -137,9 +137,9 @@ Opcionales y desactivados por defecto. Actívelos cuando el bus se comparta con 
 
    | Servicio | Recibe | Para que |
    |---|---|---|
-   | Gestor de archivos | La entrada de clave de confianza, en su `EVENT_TRUSTED_KEYS_FILE` | Acepte `issue_read_grant` y `store_attachment` firmados por este servicio |
+   | Gestor de archivos | La entrada de clave de confianza, en su `EVENT_TRUSTED_KEYS_FILE` | Acepte `issue_read_grant`, `read_attachment`, `store_attachment` y `revoke_read_grant` firmados por este servicio |
    | Gestor de archivos | La entrada de clave de destinatario (`namespace: captioning`), en su `EVENT_RECIPIENT_KEYS_FILE` | Selle `grant.url` de `read_grant_issued` para este servicio |
-   | Transcripción | La entrada de clave de confianza | Acepte `transcribe_media` y `cancel_transcription` |
+   | Transcripción | La entrada de clave de confianza | Acepte `transcribe_media`, `provide_media` y `cancel_transcription` |
    | Traducción | La entrada de clave de confianza | Acepte `translate_content` y `cancel_translation` |
    | Solicitantes y consumidores de los eventos | La entrada de clave de confianza | Puedan comprobar los eventos `captioning.*` |
 

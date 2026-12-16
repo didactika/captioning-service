@@ -89,7 +89,7 @@ El `worker` llama a la API del gestor de archivos:
 
 | Llamada | Cuándo | Ámbito de la clave |
 |---|---|---|
-| `GET /v1/files/{uuid}?include=renditions` | Todavía no se conoce la variante: subtitulados pedidos a través de la API o de una orden | `files:read` |
+| `GET /v1/files/{uuid}` | Antes de cada inicio, para saber dónde está el archivo, su biblioteca y su nombre; nunca se piden sus variantes | `files:read` |
 | `POST /v1/files/{uuid}/grants` | En cada inicio y en cada renovación | `grants:create` |
 | `GET /v1/files/{uuid}/attachments/caption/{key}` | Antes de guardar cada pista | `files:read` |
 | `PUT /v1/files/{uuid}/attachments/caption/{key}` | Al guardar cada pista, con `If-None-Match: *` o `If-Match` | `attachments:write` |

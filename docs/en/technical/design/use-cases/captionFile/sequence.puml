@@ -18,7 +18,7 @@ database "PostgreSQL" as D
 
 W -> SR : CAPTIONING_START
 SR -> D : captioning waiting?
-SR -> FM : read grant of the lightest rendition with audio
+SR -> FM : read grant of the rendition audio (its choice)
 SR -> L : transcriptionDispatching(uuid)
 L -> D : lock; request.uuid derived from the captioning, written first
 SR -> DI : transcribe(grant)

@@ -16,6 +16,8 @@ sourceOfTruth: code
 | Status changes of a captioning | class | `src/modules/captionings/captioning-ledger.ts` | yes |
 | What the other services tell | class | `src/modules/captionings/inbound.service.ts` | yes |
 | File status mirror | table, class | `src/database/prisma/schemas/mirror-file-manager.prisma`, `src/modules/captionings/file-mirror.ts` | yes |
+| Marks of mirrored records deleted | table, class | `src/database/prisma/schemas/operations.prisma` (`deleted_record`), `src/modules/captionings/deleted-record.service.ts` | yes |
+| The rendition every read grant asks for | constant | `src/modules/clients/file-manager.rendition.ts` | yes |
 | Whether a file may be captioned | class | `src/modules/work/file-availability.ts` | yes |
 | Clock of the database | class | `src/database/database-clock.ts` | yes |
 | HTTP API | controllers | `src/modules/captionings/captionings.controller.ts`, `src/modules/operations/operations.controller.ts` | yes |
