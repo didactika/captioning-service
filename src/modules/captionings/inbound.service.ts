@@ -4,6 +4,7 @@ import { CaptioningStatus, ProcessType } from "@prisma/client";
 import { z } from "zod";
 import DatabaseClock from "../../database/database-clock";
 import { PrismaService } from "../../database/prisma.service";
+import { activeClient } from "../../database/transaction-context";
 import { GrantVault } from "../events/security/grant-vault";
 import { ProcessQueueService } from "../queue/process-queue.service";
 import { CaptioningLedger, QUEUE_PRIORITY, TRANSCRIPTION_STATUSES } from "./captioning-ledger";
@@ -114,7 +115,7 @@ export class InboundService {
     public async grantRefused(captioningUuid: string, failure: ReceivedFailure): Promise<void> {
         if (!InboundService.isUuid(captioningUuid)) return;
 
-        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, status: { in: [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES] } } });
+        const captioning = await activeClient(this.prisma).captioning.findFirst({ where: { uuid: captioningUuid, status: { in: [CaptioningStatus.WAITING, ...TRANSCRIPTION_STATUSES] } } });
 
         if (!captioning) return;
 
@@ -154,7 +155,7 @@ export class InboundService {
     public async manualCaptionAnswered(captioningUuid: string, caption: CaptionContent | null, reason?: string): Promise<boolean> {
         if (!InboundService.isUuid(captioningUuid)) return false;
 
-        const captioning = await this.prisma.captioning.findFirst({ where: { uuid: captioningUuid, manualCaptionAskedAt: { not: null } } });
+        const captioning = await activeClient(this.prisma).captioning.findFirst({ where: { uuid: captioningUuid, manualCaptionAskedAt: { not: null } } });
 
         if (!captioning) return false;
 

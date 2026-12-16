@@ -33,6 +33,56 @@ export default class DatabaseUrlUtils {
     }
 
     /**
+     * The options of the `pg` pool behind `@prisma/adapter-pg`.
+     *
+     * `pg` ignores the `connection_limit` and `pool_timeout` of the connection
+     * string, which only Prisma's own engines read; the pool would otherwise
+     * keep its defaults (10 connections, waiting for one forever). The values
+     * come from `DB_CONNECTION_LIMIT` and `DB_POOL_TIMEOUT` (seconds, 0 = no
+     * limit), then from the parameters of the connection string, then from the
+     * defaults.
+     *
+     * @param connectionString - The connection string the pool uses.
+     * @returns `max` and `connectionTimeoutMillis` for the pool.
+     */
+    public static poolOptions(connectionString: string): { max: number; connectionTimeoutMillis: number } {
+        const parameters = DatabaseUrlUtils.parameters(connectionString);
+        const limit = DatabaseUrlUtils.wholeNumber(process.env.DB_CONNECTION_LIMIT ?? parameters.get("connection_limit"), 1) ?? Number(this.DEFAULT_CONNECTION_LIMIT);
+        const timeout = DatabaseUrlUtils.wholeNumber(process.env.DB_POOL_TIMEOUT ?? parameters.get("pool_timeout"), 0) ?? Number(this.DEFAULT_POOL_TIMEOUT);
+
+        return { max: limit, connectionTimeoutMillis: timeout * 1000 };
+    }
+
+    /**
+     * The query parameters of a connection string.
+     *
+     * @param connectionString - The connection string.
+     * @returns Its parameters; none when it cannot be read as an address.
+     */
+    private static parameters(connectionString: string): URLSearchParams {
+        try {
+            return new URL(connectionString).searchParams;
+        } catch {
+            return new URLSearchParams();
+        }
+    }
+
+    /**
+     * Reads a whole number not below a minimum.
+     *
+     * @param value - The text, if any.
+     * @param min - The smallest value accepted.
+     * @returns The number, or null when there is no usable one.
+     */
+    private static wholeNumber(value: string | null | undefined, min: number): number | null {
+        if (value === null || value === undefined || value.trim() === "") return null;
+
+        const parsed = Number(value);
+
+        return Number.isInteger(parsed) && parsed >= min ? parsed : null;
+    }
+
+    /**
      * Assembles the connection string from the parts.
      *
      * DB_HOST here can be a transaction-mode PgBouncer rather than Postgres

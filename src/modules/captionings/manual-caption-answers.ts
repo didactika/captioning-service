@@ -52,7 +52,7 @@ export class ManualCaptionAnswers {
      * @returns The answer, or `null` when nothing is known yet.
      */
     public async of(captioningUuid: string): Promise<ManualCaptionAnswer | null> {
-        const part = await this.prisma.resultPart.findUnique({ where: { captioningUuid_origin_index: { captioningUuid, origin: ManualCaptionAnswers.ORIGIN, index: 0 } } });
+        const part = await activeClient(this.prisma).resultPart.findUnique({ where: { captioningUuid_origin_index: { captioningUuid, origin: ManualCaptionAnswers.ORIGIN, index: 0 } } });
 
         return part ? part.payload as unknown as ManualCaptionAnswer : null;
     }

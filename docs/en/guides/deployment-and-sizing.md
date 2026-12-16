@@ -57,7 +57,7 @@ A start job is short: with the file manager on the bus it writes one order; thro
 
 ### The database
 
-Each process opens up to `DB_CONNECTION_LIMIT` connections (10) when the address is built from the `DB_*` variables; with `DATABASE_URL`, set `connection_limit` in the address. With the defaults one worker may run up to 39 jobs at once (2 starts, 8 of each of the two polls, of the publications and of the remote cancellations, 2 of each of the two result jobs, and 1 retention), and each of them uses the database. Raise the connection limit of the worker when you raise `WORKER_CONCURRENCY`, and check that the server accepts the connections of every process together.
+Each process opens up to `DB_CONNECTION_LIMIT` connections (10), or else the `connection_limit` of `DATABASE_URL`, and a query waits up to `DB_POOL_TIMEOUT` seconds (20) for a free one before it fails. A transaction never needs a second connection, so a pool smaller than the work at once makes work wait, never stall. With the defaults one worker may run up to 39 jobs at once (2 starts, 8 of each of the two polls, of the publications and of the remote cancellations, 2 of each of the two result jobs, and 1 retention), and each of them uses the database. Raise the connection limit of the worker when you raise `WORKER_CONCURRENCY`, and check that the server accepts the connections of every process together.
 
 ### Grants and polling
 

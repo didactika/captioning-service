@@ -44,7 +44,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
     public constructor() {
         const connectionString = DatabaseUrlUtils.ensure();
-        const pool = new Pool({ connectionString });
+        const pool = new Pool({ connectionString, ...DatabaseUrlUtils.poolOptions(connectionString) });
         const adapter = new PrismaPg(pool);
 
         super({
