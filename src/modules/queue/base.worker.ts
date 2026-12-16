@@ -2,6 +2,7 @@ import { Logger } from "@nestjs/common";
 import { Prisma, ProcessStatus, type ProcessQueue, type ProcessType } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
+import { LeaseLostError } from "./lease-lost.error";
 import { ProcessQueueService } from "./process-queue.service";
 import RetryBackoffUtils from "../../shared/utils/retry-backoff.utils";
 import type {
@@ -58,6 +59,20 @@ export abstract class BaseWorker {
      */
     protected readonly maxWaits: number = 10;
 
+    /**
+     * How long a process of this kind may keep waiting (`notYet`), counted from
+     * the first wait of its current run of waits, before it is given up on and
+     * fails with what it was waiting for. Six hours by default; a kind whose
+     * waits are its normal life, such as polling a long remote job, answers
+     * null for no ceiling.
+     *
+     * @param _type - The kind of work.
+     * @returns Milliseconds, or null for no ceiling.
+     */
+    protected maxWaitMsFor(_type: ProcessType): number | null {
+        return 6 * 60 * 60 * 1000;
+    }
+
     /** The first wait after the queue empties. */
     protected abstract readonly minIntervalMs: number;
 
@@ -78,6 +93,12 @@ export abstract class BaseWorker {
 
     /** The pass currently in flight, so shutdown can wait for it. */
     private currentPass: Promise<number> | null = null;
+
+    /** True once shutdown has handed back the work in flight: its results are no longer this worker's to write. */
+    private abandoned = false;
+
+    /** The last count of waiting work, for the log line; counted at most once a minute. */
+    private waitingCount = { at: 0, value: 0 };
 
     /** Processes this worker is holding right now. */
     private held: number[] = [];
@@ -219,72 +240,51 @@ export abstract class BaseWorker {
      *          empty, which is what tells the loop to wait before looking again.
      */
     private async pass(): Promise<number> {
-        const running = new Map<number, Promise<FinishedProcess>>();
         const runningKinds = new Map<number, ProcessType>();
+        const finished: FinishedProcess[] = [];
+        const signal: { wake: (() => void) | null } = { wake: null };
         let completed = 0;
+        let lastPeriodicAt = Date.now();
 
-        try {
-            for (;;) {
-                if (!this.shuttingDown) {
+        for (;;) {
+            if (!this.shuttingDown) {
+                try {
                     for (const process of await this.claimWhatThereIsRoomFor(runningKinds)) {
                         this.hold(process.id);
                         runningKinds.set(process.id, process.type);
-                        running.set(process.id, this.runTracked(process));
+                        void this.runTracked(process).then((one) => {
+                            finished.push(one);
+                            signal.wake?.();
+                        });
                     }
+                } catch (error) {
+                    this.logger.error("Claim failed", error instanceof Error ? error.stack : String(error));
                 }
-
-                if (running.size === 0) break;
-
-                const finished = await this.firstOf(running);
-
-                if (!finished) {
-                    await this.reclaimExpiredLeasesIfDue();
-                    await this.runPeriodicWork();
-
-                    continue;
-                }
-
-                running.delete(finished.process.id);
-                runningKinds.delete(finished.process.id);
-                this.letGo(finished.process.id);
-
-                await this.settle(finished, running.size);
-                await this.reclaimExpiredLeasesIfDue();
-
-                completed += 1;
             }
 
-            return completed;
-        } catch (error) {
-            this.logger.error("Pass failed", error instanceof Error ? error.stack : String(error));
+            if (this.abandoned || (runningKinds.size === 0 && finished.length === 0)) return completed;
 
-            return completed + await this.drain(running);
-        }
-    }
+            if (finished.length === 0) await this.waitForFinished(signal);
 
-    /**
-     * Waits for whatever is still in flight and writes each one back.
-     *
-     * @param running - What is still in flight.
-     * @returns How many of them finished.
-     */
-    private async drain(running: Map<number, Promise<FinishedProcess>>): Promise<number> {
-        const finished = await Promise.all(running.values());
+            for (const one of finished.splice(0)) {
+                runningKinds.delete(one.process.id);
+                this.letGo(one.process.id);
 
-        for (const one of finished) {
-            this.letGo(one.process.id);
+                try {
+                    await this.settle(one, runningKinds.size);
+                    completed += 1;
+                } catch (error) {
+                    this.logger.error(`Could not write back #${one.process.id}`, error instanceof Error ? error.stack : String(error));
+                }
+            }
 
-            try {
-                await this.settle(one, 0);
-            } catch (error) {
-                this.logger.error(
-                    `Could not write back #${one.process.id}`,
-                    error instanceof Error ? error.stack : String(error),
-                );
+            await this.reclaimExpiredLeasesIfDue();
+
+            if (Date.now() - lastPeriodicAt >= this.refillMs) {
+                lastPeriodicAt = Date.now();
+                await this.runPeriodicWork();
             }
         }
-
-        return finished.length;
     }
 
     /**
@@ -333,6 +333,14 @@ export abstract class BaseWorker {
     private async runTracked(process: ProcessQueue): Promise<FinishedProcess> {
         const startedAt = Date.now();
 
+        if (process.attempts >= this.maxAttempts) {
+            const error = new Error(`Given up after ${process.attempts} attempts; the last runs stopped their worker before they finished`);
+
+            error.name = "AttemptsExhausted";
+
+            return { process, outcome: { id: process.id, result: "failed", error }, startedAt };
+        }
+
         try {
             return { process, outcome: await this.runOne(process), startedAt };
         } catch (error) {
@@ -356,10 +364,18 @@ export abstract class BaseWorker {
      * @returns Resolves once the process is no longer PROCESSING.
      */
     private async settle(finished: FinishedProcess, stillRunning: number): Promise<void> {
-        await this.saveResult(finished.process, this.buildProcessUpdate(finished.process, finished.outcome));
+        try {
+            await this.saveResult(finished.process, this.buildProcessUpdate(finished.process, finished.outcome));
+        } catch (error) {
+            if (!(error instanceof LeaseLostError)) throw error;
+
+            this.logger.warn(`${finished.process.type} #${finished.process.id}: ${error.message}`);
+
+            return;
+        }
 
         const seconds = ((Date.now() - finished.startedAt) / 1000).toFixed(1);
-        const waiting = await this.queue.countByType(this.processTypes);
+        const waiting = await this.countWaiting();
 
         this.logger.log(
             `${finished.process.type} #${finished.process.id} — ${finished.outcome.result} `
@@ -369,9 +385,30 @@ export abstract class BaseWorker {
         this.explainProblem(finished);
     }
 
-    /** Persists an outcome. A specialised worker may write a domain event in the same transaction. */
+    /**
+     * How much work is waiting, for the log line: counted at most once a minute,
+     * since counting the queue after every process costs a scan of it each time.
+     *
+     * @returns The last count.
+     */
+    private async countWaiting(): Promise<number> {
+        if (Date.now() - this.waitingCount.at >= 60_000) {
+            this.waitingCount = { at: Date.now(), value: await this.queue.countByType(this.processTypes) };
+        }
+
+        return this.waitingCount.value;
+    }
+
+    /**
+     * Persists an outcome, only while this worker still holds the lease of the
+     * process. A specialised worker may write a domain event in the same
+     * transaction: when the lease was lost, {@link LeaseLostError} rolls it back too.
+     *
+     * @param _process - The process as it was claimed.
+     * @param update - What to write.
+     */
     protected async saveResult(_process: ProcessQueue, update: ProcessUpdate): Promise<void> {
-        await this.queue.saveResults([update]);
+        await this.queue.saveResults([update], this.workerId);
     }
 
     /**
@@ -428,8 +465,12 @@ export abstract class BaseWorker {
         delete details.lastReason;
         delete details.skippedReason;
 
-        if (outcome.result === "notYet") details.waits = (details.waits ?? 0) + 1;
-        else delete details.waits;
+        if (outcome.result === "notYet") {
+            details.waits = (details.waits ?? 0) + 1;
+        } else {
+            delete details.waits;
+            delete details.waitingSince;
+        }
 
         if (outcome.result === "skipped" && outcome.reason) {
             details.skippedReason = outcome.reason;
@@ -449,7 +490,7 @@ export abstract class BaseWorker {
             lastError: null,
         };
 
-        if (outcome.result === "notYet") return this.waitingUpdate(update, details, outcome);
+        if (outcome.result === "notYet") return this.waitingUpdate(process, update, details, outcome);
 
         if (outcome.result !== "failed" && outcome.result !== "retry") return update;
 
@@ -458,7 +499,7 @@ export abstract class BaseWorker {
 
         return {
             ...update,
-            ...(willRunAgain ? { availableAt: RetryBackoffUtils.nextAttemptAt(next.attempts) } : {}),
+            ...(willRunAgain ? { delayMs: RetryBackoffUtils.delayMs(next.attempts) } : {}),
             lastError: `${outcome.error?.name ?? "UnreportedFailure"}: `
                 + (outcome.error?.message
                     ?? "The worker reported a failure without saying what went wrong."),
@@ -469,42 +510,50 @@ export abstract class BaseWorker {
      * Where a process that is waiting for something lands.
      *
      * It comes back later rather than at once, because whatever it is waiting
-     * for does not arrive faster for being asked again immediately, and a
-     * process that asks in a tight loop keeps a worker and the system it asks busy
-     * doing nothing.
+     * for does not arrive faster for being asked again immediately: after the
+     * time the system it waits for asked for (`retryAfterMs`), or after a growing
+     * backoff. Every wait counts, and none is endless: past
+     * {@link BaseWorker.maxWaitMsFor} since its waits began, or past
+     * {@link BaseWorker.maxWaits} waits without a time given, it fails and says
+     * what it was waiting for, so the failure reaches whatever it belongs to.
      *
-     * Once it has waited as often as it is allowed to, it is given up on and
-     * says what it was waiting for.
-     *
+     * @param process - The process as it was claimed.
      * @param update - What has been decided so far.
-     * @param details - The payload, carrying how many times it has waited.
+     * @param details - The payload, carrying how many times and since when it has waited.
      * @param outcome - What the subclass reported.
      * @returns What to write to the row.
      */
     private waitingUpdate(
+        process: ProcessQueue,
         update: ProcessUpdate,
-        details: ProcessDetails & { waits?: number },
+        details: ProcessDetails,
         outcome: ProcessOutcome,
     ): ProcessUpdate {
-        if (outcome.retryAfterMs !== undefined) {
-            delete details.waits;
-
-            return { ...update, details, availableAt: new Date(Date.now() + Math.round(outcome.retryAfterMs * (1 + Math.random() / 2))) };
-        }
-
+        const since = details.waitingSince ? Date.parse(details.waitingSince) : Date.now();
+        const ceiling = this.maxWaitMsFor(process.type);
         const waits = details.waits ?? 1;
 
-        if (waits > this.maxWaits) {
-            details.skippedReason = outcome.reason
-                ? `gave up after waiting ${waits} times: ${outcome.reason}`
-                : `gave up after waiting ${waits} times`;
+        details.waitingSince = new Date(since).toISOString();
 
+        const pastCeiling = ceiling !== null && Date.now() - since > ceiling;
+        const tooMany = outcome.retryAfterMs === undefined && waits > this.maxWaits;
+
+        if (pastCeiling || tooMany) {
+            const waited = pastCeiling ? `for ${Math.round((Date.now() - since) / 60_000)} minutes` : `${waits} times`;
+            const why = `gave up after waiting ${waited}${outcome.reason ? `: ${outcome.reason}` : ""}`;
+
+            details.lastReason = why;
             delete details.waits;
+            delete details.waitingSince;
 
-            return { ...update, status: ProcessStatus.SKIPPED, details };
+            return { ...update, status: ProcessStatus.FAILED, details, lastError: `WaitTimeout: ${why}` };
         }
 
-        return { ...update, availableAt: RetryBackoffUtils.nextAttemptAt(waits) };
+        const delayMs = outcome.retryAfterMs !== undefined
+            ? Math.round(outcome.retryAfterMs * (1 + Math.random() / 2))
+            : RetryBackoffUtils.delayMs(waits);
+
+        return { ...update, details, delayMs };
     }
 
     /**
@@ -618,10 +667,9 @@ export abstract class BaseWorker {
      * @returns Resolves once they are pending again.
      */
     private async recoverExpiredLeases(): Promise<void> {
-        const expiredBefore = new Date(Date.now() - this.leaseExpiryMs);
-        const recovered = await this.queue.recoverExpiredLeases(this.processTypes, expiredBefore);
+        const recovered = await this.queue.recoverExpiredLeases(this.processTypes, this.leaseExpiryMs);
 
-        if (recovered > 0) this.logger.warn(`Recovered ${recovered} process(es) whose lease had expired`);
+        if (recovered > 0) this.logger.warn(`Recovered ${recovered} process(es) whose lease had expired; the lost run counts as an attempt`);
     }
 
     /**
@@ -690,6 +738,7 @@ export abstract class BaseWorker {
         if (returned > 0) this.logger.log(`Returned ${returned} unfinished process(es) to the queue`);
 
         this.held = [];
+        this.abandoned = true;
     }
 
     /**
@@ -717,20 +766,26 @@ export abstract class BaseWorker {
     }
 
     /**
-     * The first running process to finish, or nothing when none has finished
-     * within {@link BaseWorker.refillMs}.
+     * Waits until a running process finishes, or for {@link BaseWorker.refillMs}
+     * at most, so that the pass looks at the queue again even while long work
+     * runs. Each process signals its own end once; nothing is attached to the
+     * running work on every look.
      *
-     * @param running - What is in flight.
-     * @returns The finished process, or null.
+     * @param signal - Where the finishing process finds how to wake the pass.
+     * @returns Resolves on the first of the two.
      */
-    private async firstOf(running: Map<number, Promise<FinishedProcess>>): Promise<FinishedProcess | null> {
-        let timer: NodeJS.Timeout | undefined;
-        const look = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), this.refillMs); });
+    private waitForFinished(signal: { wake: (() => void) | null }): Promise<void> {
+        return new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+                signal.wake = null;
+                resolve();
+            }, this.refillMs);
 
-        try {
-            return await Promise.race([...running.values(), look]);
-        } finally {
-            clearTimeout(timer);
-        }
+            signal.wake = (): void => {
+                clearTimeout(timer);
+                signal.wake = null;
+                resolve();
+            };
+        });
     }
 }

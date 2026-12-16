@@ -10,6 +10,9 @@ export interface ProcessDetailsBase {
 
     /** Why the job was deliberately not done. */
     skippedReason?: string;
+
+    /** When the job started its current run of waits, as an ISO instant; waiting past the ceiling fails it. */
+    waitingSince?: string;
 }
 
 /** A job about one captioning. */

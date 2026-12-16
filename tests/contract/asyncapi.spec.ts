@@ -132,7 +132,7 @@ describe("the AsyncAPI contract", () => {
         await app.get(PrismaService).captioning.create({ data: { uuid: translatingUuid, source: "api", owner: "x", fileUuid: file, targets: ["en"], status: "TRANSLATING", translationUuid: randomUUID(), history: [] } });
         await app.get(CaptioningsService).fromFileDeleted(file);
 
-        const job = await app.get(PrismaService).processQueue.create({ data: { type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PROCESSING, details: { target: "captioning" } } });
+        const job = await app.get(PrismaService).processQueue.create({ data: { type: ProcessType.RETENTION_CLEANUP, status: ProcessStatus.PROCESSING, lockedBy: (app.get(ServiceWorker) as unknown as { workerId: string }).workerId, details: { target: "captioning" } } });
 
         await (app.get(ServiceWorker) as unknown as { saveResult(process: unknown, update: unknown): Promise<void> }).saveResult(job, { id: job.id, status: ProcessStatus.FAILED, attempts: 6, details: job.details });
 
