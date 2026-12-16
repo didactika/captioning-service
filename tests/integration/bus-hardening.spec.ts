@@ -1,8 +1,11 @@
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { IgnoredEventError } from "@resilientmq/core";
+import { ConfigService } from "@nestjs/config";
+import { IgnoredEventError, type EventMessage } from "@resilientmq/core";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaService } from "../../src/database/prisma.service";
+import { EventStores } from "../../src/modules/events/event-stores";
+import { StorableInbox } from "../../src/modules/events/storable-inbox";
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
 import { FakeServices } from "../support/fake-services";
 import { drainQueue } from "../support/queue-drain";
@@ -104,5 +107,62 @@ describe("messages at the limits of their contract", () => {
         await drainQueue(app);
 
         expect((await app.get(PrismaService).captioning.findFirstOrThrow()).status).toBe("TRANSLATION_REQUESTED");
+    });
+
+    const transcribing = async (): Promise<string> => {
+        await bus.fileAvailable();
+        await drainQueue(app);
+
+        const captioningUuid = (await app.get(PrismaService).captioning.findFirstOrThrow()).uuid;
+        const [grant] = await bus.orders("issue_read_grant");
+
+        await bus.deliver("file-manager.read_grant_issued", { request: { uuid: grant!.payload.request.uuid, reference: captioningUuid }, requester: "captioning", file: { uuid: FILE }, grant: { uuid: randomUUID(), rendition: "audio", url: "https://files.example.org/v1/content/grant-token", expires_at: new Date(Date.now() + 3_600_000).toISOString() } });
+        await drainQueue(app);
+
+        return (await bus.orders("transcribe_media"))[0]!.payload.request.uuid as string;
+    };
+
+    it("sets aside a message with a NUL character or broken UTF-16 anywhere, which the database could not store", async () => {
+        const requestUuid = await transcribing();
+        const poisoned = [
+            ["transcription.transcription_completed", { request: { uuid: requestUuid }, transcript: { language: "es", segment_count: 1, sha256: "x", part: { index: 0, count: 1 }, segments: [{ start_ms: 0, end_ms: 10, text: "Hola\u0000" }] } }],
+            ["transcription.transcription_failed", { request: { uuid: requestUuid }, failure: { reason_code: "media_unsupported", message: "broken \ud800 text", retryable: false } }],
+            ["captioning.caption_file", { request: { uuid: randomUUID(), reference: "unit \udc00" }, file: { uuid: "7d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" } }],
+            ["file-manager.file_available", { file: { uuid: FILE, library: { provider: "local", external_id: "media" }, name: "Lesson", media_type: "video/mp4" }, renditions: AUDIO, note: "\u0000" }],
+        ] as const;
+
+        for (const [type, payload] of poisoned) await expect(bus.deliver(type, payload as Json), type).rejects.toBeInstanceOf(IgnoredEventError);
+
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "TRANSCRIPTION_REQUESTED" });
+        expect(await app.get(PrismaService).resultPart.count({ where: { origin: "transcription" } })).toBe(0);
+    });
+
+    it("records in the inbox a message with a NUL character, which the store of the connector alone cannot", async () => {
+        const { consumerOptions } = await new EventStores(app.get(ConfigService), app.get(PrismaService)).load();
+        const claim = (event: EventMessage) => ({ event, attempt: 1, serviceId: "captioning-tests", instanceId: randomUUID(), leaseDurationMs: 60_000, now: Date.now() });
+        const event = (): EventMessage => ({ messageId: randomUUID(), type: "transcription.transcription_completed", payload: { uuid: randomUUID(), text: "a\u0000b \ud800" } } as EventMessage);
+
+        await expect(consumerOptions.store.claimConsumeEvent(claim(event()))).rejects.toThrow();
+        await expect(new StorableInbox(consumerOptions.store).claimConsumeEvent(claim(event()))).resolves.toMatchObject({ outcome: "acquired" });
+    });
+
+    it("reads an order tolerantly: a field this version does not know, at any level, is dropped", async () => {
+        await bus.deliver("captioning.caption_file", { request: { uuid: randomUUID(), priority: "high", channel: "example" }, file: { uuid: FILE, size_bytes: 9000 }, origin: "example" });
+
+        expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "WAITING", priority: "high", source: "order" });
+    });
+
+    it("keeps the newest language_detected by fired_at, whatever the order they arrive in", async () => {
+        const requestUuid = await transcribing();
+        const at = (seconds: number) => new Date(Date.UTC(2026, 11, 11, 9, 0, seconds)).toISOString();
+
+        await bus.deliver("transcription.language_detected", { fired_at: at(20), request: { uuid: requestUuid }, language: "es" });
+        await bus.deliver("transcription.language_detected", { fired_at: at(10), request: { uuid: requestUuid }, language: "pt" });
+
+        expect((await app.get(PrismaService).captioning.findFirstOrThrow()).language).toBe("es");
+
+        await bus.deliver("transcription.language_detected", { fired_at: at(30), request: { uuid: requestUuid }, language: "ca" });
+
+        expect((await app.get(PrismaService).captioning.findFirstOrThrow()).language).toBe("ca");
     });
 });

@@ -72,6 +72,8 @@ model Captioning {
   rendition         String?            @db.VarChar(100)
   sourceLanguage    String?            @map("source_language") @db.VarChar(16)
   language          String?            @db.VarChar(16)
+  /// The fired_at of the language_detected applied; an older one changes nothing.
+  languageDetectedAt DateTime?         @map("language_detected_at") @db.Timestamptz(3)
   targets           Json
   status            CaptioningStatus
   history           Json

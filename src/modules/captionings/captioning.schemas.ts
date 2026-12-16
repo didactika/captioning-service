@@ -1,14 +1,21 @@
 import { z } from "zod";
 import { PageQuerySchema } from "../../shared/http/page-query.schema";
+import StorableText from "../../shared/utils/storable-text.utils";
 
 /** A language code as the catalogues write it: ISO 639-1 or 639-3, with an optional region. */
 export const LanguageCodeSchema = z.string().trim().toLowerCase().regex(/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/, "must be a language code such as es or pt-br");
 
 /**
- * Text kept as it was given, such as `request.reference`: at most 200
- * characters and never the NUL character, which the database cannot store.
+ * Free text, at most `max` characters, that can be stored as it came:
+ * without NUL characters nor broken UTF-16.
+ *
+ * @param max - The most characters.
+ * @returns The schema.
  */
-export const ReferenceSchema = z.string().max(200).refine((value) => !value.includes("\u0000"), "must not contain the NUL character");
+export const textSchema = (max: number): z.ZodString => z.string().max(max).refine((value) => StorableText.is(value), "must be text without NUL characters or broken UTF-16");
+
+/** `request.reference`: opaque text of the requester, given back unchanged. */
+export const ReferenceSchema = textSchema(200);
 
 /**
  * The uuid of a file of the file manager. The nil uuid is refused: it names no
@@ -40,9 +47,9 @@ export const CaptioningBodySchema = z.object({
 
 const EnvelopeSchema = z.object({ uuid: z.uuid(), fired_at: z.iso.datetime({ offset: true }) });
 
-/** The order `caption_file`. */
+/** The order `caption_file`, read tolerantly: a field this version does not know, at any level, is dropped. */
 export const CaptionFileOrderSchema = EnvelopeSchema.extend({
-    request: RequestObjectSchema.extend({ uuid: z.uuid() }),
+    request: z.object({ uuid: z.uuid(), reference: ReferenceSchema.optional(), priority: z.enum(["high", "normal", "low"]).default("normal") }),
     file: z.object({ uuid: FileUuidSchema }),
     source_language: LanguageCodeSchema.optional(),
     target_languages: z.array(LanguageCodeSchema).transform((languages) => [...new Set(languages)]).optional(),
@@ -96,7 +103,7 @@ export const FileAvailableSchema = EnvelopeSchema.extend({
     file: z.object({
         uuid: FileUuidSchema,
         library: z.object({ provider: z.string().max(40), external_id: z.string().max(255) }),
-        name: z.string().max(1024).refine((value) => !value.includes("\u0000"), "must not contain the NUL character"),
+        name: textSchema(1024),
         media_type: z.string(),
     }),
     renditions: z.array(z.object({ key: z.string(), kind: z.string(), has_audio: z.boolean(), has_video: z.boolean(), size_bytes: z.number().nullable().optional() })).default([]),

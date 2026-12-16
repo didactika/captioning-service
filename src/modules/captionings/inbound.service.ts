@@ -241,9 +241,10 @@ export class InboundService {
      *
      * @param requestUuid - The `request.uuid` of the transcription.
      * @param language - The language.
+     * @param firedAt - When it was found; the newest counts.
      */
-    public async languageDetected(requestUuid: string, language: string): Promise<void> {
-        await this.ledger.languageDetected(requestUuid, language);
+    public async languageDetected(requestUuid: string, language: string, firedAt: Date): Promise<void> {
+        await this.ledger.languageDetected(requestUuid, language, firedAt);
     }
 
     /**
