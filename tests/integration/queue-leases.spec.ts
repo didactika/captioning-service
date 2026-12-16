@@ -85,3 +85,28 @@ describe("the process queue", () => {
         expect(measured?.ahead).toBeLessThanOrEqual(60);
     });
 });
+
+describe("queueing with a delay", () => {
+    let app: NestFastifyApplication;
+    let prisma: PrismaService;
+
+    beforeAll(async () => {
+        app = await createTestApplication();
+        prisma = app.get(PrismaService);
+    });
+
+    afterAll(async () => {
+        await app.close();
+    });
+
+    it("makes the process due after the delay, by the database clock", async () => {
+        await resetDatabase(app);
+
+        const queue = app.get(ProcessQueueService) as unknown as { insertUnlessQueued(type: ProcessType, details: object[], options: { delayMs: number }): Promise<ProcessQueue[]> };
+        const [row] = await queue.insertUnlessQueued(KIND!, [{}], { delayMs: 120_000 });
+        const [measured] = await prisma.$queryRaw<{ ahead: number }[]>`SELECT EXTRACT(EPOCH FROM ("available_at" - NOW()))::float AS "ahead" FROM "operations"."process_queue" WHERE "id" = ${row!.id}`;
+
+        expect(measured?.ahead).toBeGreaterThan(115);
+        expect(measured?.ahead).toBeLessThanOrEqual(120);
+    });
+});

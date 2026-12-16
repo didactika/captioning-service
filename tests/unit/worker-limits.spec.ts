@@ -24,7 +24,7 @@ class AnsweringWorker extends BaseWorker {
         super(queue);
     }
 
-    protected async runOne(process: ProcessQueue): Promise<ProcessOutcome> {
+    protected async runOne(process: ProcessQueue, _signal?: AbortSignal): Promise<ProcessOutcome> {
         this.runs += 1;
 
         return await Promise.resolve(this.answer(process));
@@ -93,5 +93,45 @@ describe("the limits of the worker", () => {
         expect(runs).toBe(0);
         expect(update).toMatchObject({ status: ProcessStatus.FAILED });
         expect(update?.lastError).toMatch(/^AttemptsExhausted/);
+    });
+});
+
+describe("the runtime of a process", () => {
+    it("gives up on a run that goes past the maximum of its kind, aborting its signal and spending an attempt", async () => {
+        let aborted = false;
+        const pending = [claimed(0)];
+        const written: ProcessUpdate[] = [];
+        const queue = {
+            claim: async (): Promise<ProcessQueue[]> => await Promise.resolve(pending.splice(0)),
+            saveResults: async (updates: readonly ProcessUpdate[]): Promise<void> => { written.push(...updates); await Promise.resolve(); },
+            countByType: async (): Promise<number> => await Promise.resolve(0),
+            extendLease: async (): Promise<number> => await Promise.resolve(0),
+            release: async (): Promise<number> => await Promise.resolve(0),
+            recoverExpiredLeases: async (): Promise<number> => await Promise.resolve(0),
+        } as unknown as ProcessQueueService;
+
+        /** A worker whose only kind may run for 50 ms, and whose process never ends by itself. */
+        class StuckWorker extends AnsweringWorker {
+            protected override maxRuntimeMsFor(): number | null {
+                return 50;
+            }
+
+            protected override async runOne(_process: ProcessQueue, signal: AbortSignal): Promise<ProcessOutcome> {
+                return await new Promise<ProcessOutcome>((_resolve, reject) => {
+                    signal.addEventListener("abort", () => {
+                        aborted = true;
+                        reject(new Error("stopped"));
+                    });
+                });
+            }
+        }
+
+        const worker = new StuckWorker(queue, () => ({ id: 0, result: "succeeded" }));
+
+        await (worker as unknown as { pass(): Promise<number> }).pass();
+
+        expect(aborted).toBe(true);
+        expect(written[0]).toMatchObject({ status: ProcessStatus.RETRYING, attempts: 1 });
+        expect(written[0]?.lastError).toMatch(/^RuntimeExceeded/);
     });
 });

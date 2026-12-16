@@ -8,6 +8,10 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
+- Worker: a kind of work may have a maximum runtime (`maxRuntimeMsFor`); a run past it has its
+  signal aborted, so work that can stop does, and counts as a failed attempt, so a stuck call never
+  holds a slot for ever. Runners receive the signal. Queueing takes a delay measured by the database
+  clock (`delayMs`). A kind with no runner fails instead of being reported as canceled.
 - `created_at` and `updated_at` are stamped by the database clock: triggers set `created_at` on
   every insert and `updated_at` on every insert and update, for every table of the service (the
   tables of the bus library excepted), with `clock_timestamp()` so rows of one transaction keep

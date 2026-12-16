@@ -8,6 +8,8 @@ export interface EnqueueOptions {
 
     /** Earliest instant the process may be claimed. Defaults to now, by the database's clock. */
     availableAt?: Date;
+    /** How long from now, by the database clock, before the process may be claimed; wins over `availableAt`. */
+    delayMs?: number;
 }
 
 /** What to write to a process row once its run has finished. */
@@ -111,9 +113,10 @@ export interface ProcessRunner {
      * Runs one process.
      *
      * @param process - The claimed process.
+     * @param signal - Aborted when the process ran past the maximum runtime of its kind: work that can stop should.
      * @returns How it went.
      */
-    run(process: ProcessQueue): Promise<ProcessOutcome>;
+    run(process: ProcessQueue, signal?: AbortSignal): Promise<ProcessOutcome>;
 }
 
 /** How a worker answers one kind of work. */
