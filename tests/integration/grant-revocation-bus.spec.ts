@@ -1,4 +1,5 @@
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import type { RevokeReadGrantBody } from "../../src/types/events/event.types";
 import { ConfigService } from "@nestjs/config";
 import { ProcessType } from "@prisma/client";
 import type { EventMessage, EventProcessConfig } from "@resilientmq/core";
@@ -65,9 +66,21 @@ describe("the read grants of a captioning that ended, revoked by the bus", () =>
 
         const revoke = (await outboxEvents(app)).filter((event) => event.name === "revoke_read_grant");
 
-        expect(revoke).toEqual([{ name: "revoke_read_grant", payload: expect.objectContaining({ request: { uuid: expect.any(String), reference: captioning }, requester: "captioning", file: { uuid: FILE }, grant: { uuid: grant } }) }]);
+        expect(revoke).toEqual([{ name: "revoke_read_grant", payload: expect.objectContaining({ request: { uuid: expect.any(String), reference: captioning }, requester: "captioning", grant: { uuid: grant } }) }]);
+        expect(revoke[0]?.payload).not.toHaveProperty("file");
         expect((await app.get(PrismaService).resilientMqOutboxEvent.findFirstOrThrow({ where: { type: "file-manager.revoke_read_grant" } })).routingKey).toBe("file-manager.revoke_read_grant");
         expect(await app.get(PrismaService).processQueue.count({ where: { type: ProcessType.REMOTE_CANCELLATION } })).toBe(0);
+    });
+
+    it("names several grants in grants, at most a hundred per order, and a single one in grant", () => {
+        const grants = Array.from({ length: 101 }, () => randomUUID());
+        const orders = app.get(CaptioningLedger).revokeOrders({ uuid: randomUUID() }, grants).map((order) => order.body as RevokeReadGrantBody);
+
+        expect(orders).toHaveLength(2);
+        expect(orders[0]?.grants?.map((grant) => grant.uuid)).toEqual(grants.slice(0, 100));
+        expect(orders[0]).not.toHaveProperty("grant");
+        expect(orders[1]).toMatchObject({ grant: { uuid: grants[100] } });
+        expect(orders[1]).not.toHaveProperty("grants");
     });
 
     it("revokes at once a grant issued after its captioning ended", async () => {

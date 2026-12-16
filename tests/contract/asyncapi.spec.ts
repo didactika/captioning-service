@@ -149,7 +149,8 @@ describe("the AsyncAPI contract", () => {
             await app.get(FileManagerOrders).askManualCaption(other, file, "es");
             await app.get(Dispatcher).provideMedia(randomUUID(), "https://files.example.org/v1/content/grant-token");
             await app.get(FileManagerOrders).storeCaption(other, file, { key: "es-auto", label: "Español (auto)", language: "es", content: "WEBVTT\n" });
-            await app.get(EventOutbox).record([app.get(CaptioningLedger).revokeOrder({ uuid: other, fileUuid: file }, randomUUID())]);
+            await app.get(EventOutbox).record(app.get(CaptioningLedger).revokeOrders({ uuid: other }, [randomUUID()]));
+            await app.get(EventOutbox).record(app.get(CaptioningLedger).revokeOrders({ uuid: other }, [randomUUID(), randomUUID()]));
         });
 
         const sent = await outbox();

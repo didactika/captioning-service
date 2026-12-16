@@ -146,7 +146,7 @@ Con `FILE_MANAGER_TRANSPORT=bus`. Cuando `requester` es el `EVENT_NAMESPACE` de 
 | `grant.rendition` | La variante que lee el permiso |
 
 ```json
-{ "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "grant": { "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "rendition": "audio", "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8", "expires_at": "2026-12-11T15:00:01.000Z" } }
+{ "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "grant": { "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "rendition": "audio", "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8", "expires_at": "2026-12-11T15:00:01.000Z" } }
 ```
 
 ### `file-manager.read_grant_refused`
@@ -392,7 +392,7 @@ Con `bus` o `both`, cuando un subtitulado que está en `translating` falla o se 
 
 ### `file-manager.revoke_read_grant`
 
-Solo con `FILE_MANAGER_TRANSPORT=bus` y `FILE_MANAGER_REVOKES_BY_BUS=true`: una por cada permiso de lectura de un subtitulado que terminó, en la transacción que lo termina, y una enseguida por un permiso emitido después de terminar. No se espera la respuesta `read_grant_revoked`: un permiso que el gestor de archivos no conoce cuenta como revocado, y todo permiso caduca tras `MEDIA_GRANT_SECONDS`. Una orden que ninguna cola toma se abandona tras `OUTBOX_ORDER_MAX_ATTEMPTS` y solo se registra en el log. Desactivada, los permisos se revocan por la API (`DELETE /v1/grants/{uuid}`) con el trabajo `REMOTE_CANCELLATION`, cuando hay `FILE_MANAGER_URL`.
+Solo con `FILE_MANAGER_TRANSPORT=bus` y `FILE_MANAGER_REVOKES_BY_BUS=true`: una por cada subtitulado que terminó, en la transacción que lo termina, con su permiso en `grant` o sus permisos en `grants` (hasta 100 por orden), y una enseguida por un permiso emitido después de terminar. No se esperan las respuestas `read_grant_revoked` ni `read_grant_revocation_refused`: un permiso que el gestor de archivos no conoce cuenta como revocado, y todo permiso caduca tras `MEDIA_GRANT_SECONDS`. Una orden que ninguna cola toma se abandona tras `OUTBOX_ORDER_MAX_ATTEMPTS` y solo se registra en el log. Desactivada, los permisos se revocan por la API (`DELETE /v1/grants/{uuid}`) con el trabajo `REMOTE_CANCELLATION`, cuando hay `FILE_MANAGER_URL`.
 
 ```json
 { "uuid": "6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8a9b", "fired_at": "2026-12-11T09:40:00.000Z", "request": { "uuid": "7f8a9b0c-1d2e-4f3a-9b4c-5d6e7f8a9b0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "grant": { "uuid": "16f551b8-fd40-4468-b1b8-5e6febafb31f" } }

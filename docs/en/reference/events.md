@@ -150,7 +150,7 @@ With `FILE_MANAGER_TRANSPORT=bus`. When `requester` is this service's `EVENT_NAM
 | `grant.rendition` | The rendition the grant reads |
 
 ```json
-{ "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "grant": { "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "rendition": "audio", "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8", "expires_at": "2026-12-11T15:00:01.000Z" } }
+{ "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "grant": { "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "rendition": "audio", "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8", "expires_at": "2026-12-11T15:00:01.000Z" } }
 ```
 
 ### `file-manager.read_grant_refused`
@@ -396,7 +396,7 @@ With `bus` or `both`, when a captioning that is `translating` fails or is cancel
 
 ### `file-manager.revoke_read_grant`
 
-Only with `FILE_MANAGER_TRANSPORT=bus` and `FILE_MANAGER_REVOKES_BY_BUS=true`: one per read grant of a captioning that ended, in the transaction that ends it, and one at once for a grant issued after it ended. The answer `read_grant_revoked` is not awaited: a grant the file manager does not know counts as revoked, and every grant expires after `MEDIA_GRANT_SECONDS`. An order no queue takes is given up after `OUTBOX_ORDER_MAX_ATTEMPTS` and only logged. Off, the grants are revoked through the API (`DELETE /v1/grants/{uuid}`) by the job `REMOTE_CANCELLATION`, when `FILE_MANAGER_URL` is set.
+Only with `FILE_MANAGER_TRANSPORT=bus` and `FILE_MANAGER_REVOKES_BY_BUS=true`: one per captioning that ended, in the transaction that ends it, naming its grant in `grant` or its grants in `grants` (up to 100 per order), and one at once for a grant issued after it ended. The answers `read_grant_revoked` and `read_grant_revocation_refused` are not awaited: a grant the file manager does not know counts as revoked, and every grant expires after `MEDIA_GRANT_SECONDS`. An order no queue takes is given up after `OUTBOX_ORDER_MAX_ATTEMPTS` and only logged. Off, the grants are revoked through the API (`DELETE /v1/grants/{uuid}`) by the job `REMOTE_CANCELLATION`, when `FILE_MANAGER_URL` is set.
 
 ```json
 { "uuid": "6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8a9b", "fired_at": "2026-12-11T09:40:00.000Z", "request": { "uuid": "7f8a9b0c-1d2e-4f3a-9b4c-5d6e7f8a9b0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "grant": { "uuid": "16f551b8-fd40-4468-b1b8-5e6febafb31f" } }
