@@ -1,10 +1,10 @@
 ---
 title: Errores
-summary: Todos los códigos de problema que responde la API HTTP y todos los motivos por los que falla un subtitulado o una de sus pistas, qué significa cada uno, si merece la pena volver a intentarlo y qué hacer.
+summary: Todos los códigos de problema que responde la API HTTP y todos los motivos por los que falla un subtitulado o uno de sus idiomas, qué significa cada uno, si merece la pena volver a intentarlo y qué hacer.
 order: 40
 ---
 
-El servicio informa de dos tipos de fallo: una llamada HTTP rechazada con un *problema*, y un subtitulado, o una de sus pistas, que termina en `failed` con un *código de motivo*. Esta página enumera ambos.
+El servicio informa de dos tipos de fallo: una llamada HTTP rechazada con un *problema*, y un subtitulado, o uno de sus idiomas, que termina en `failed` con un *código de motivo*. Esta página enumera ambos.
 
 ## La forma de un problema
 
@@ -52,10 +52,13 @@ Un problema nunca lleva una traza de pila ni datos internos.
 | 400 | `invalid_request` | Un cuerpo, una ruta o una consulta no se ajusta al contrato, contiene un campo que no figura en él, un cursor no lo escribió el servicio, `page` o `limit` no está escrito con cifras decimales, un texto contiene un carácter NUL o UTF-16 roto, o `file.uuid` es el uuid nulo. `detail` indica el primer problema, como `file.uuid: Invalid UUID` | No | Corrija la llamada |
 | 401 | `unauthorized` | No hay credencial, o la clave o el token no es válido, se ha revocado o ha caducado. Una petición con cuerpo recibe esta respuesta antes de que se lea su cuerpo | No | Use una credencial válida |
 | 403 | `insufficient_scope` | A la credencial le falta el ámbito de la ruta; `detail` lo indica, como `This operation needs the scope captionings:write.` | No | Use una credencial con ese ámbito |
-| 404 | `not_found` | El subtitulado no existe o pertenece a otro solicitante (para cancelar, tenga los ámbitos que tenga); o la ruta no existe | No | Compruebe el `uuid`, o use una clave con `captionings:read_all` |
+| 404 | `not_found` | El subtitulado no existe o pertenece a otro solicitante (para cancelar o reintentar, tenga los ámbitos que tenga); el subtitulado no tiene ese idioma; o la ruta no existe | No | Compruebe el `uuid` y el idioma, o use una clave con `captionings:read_all` |
+| 404 | `content_not_kept` | `GET .../languages/{language}/content` para un idioma cuyo texto ya no se conserva: se guardó o falló y ningún reintento puede necesitarlo (`content_kept: false`) | No | Lea el subtítulo en el gestor de archivos |
 | 405 | `method_not_allowed` | La ruta no admite ese método | No | Corrija el método |
 | 409 | `request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid` | No | Use otro uuid |
-| 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado sin terminar, de `waiting` a `publishing`, o en `needs_review`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` | Sí, cuando haya terminado | Espere a que termine o cancélelo |
+| 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado sin terminar, de `waiting` a `publishing`, o en `needs_review`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` También lo responde un reintento cuando reabrir su subtitulado dejaría al archivo con dos en curso | Sí, cuando haya terminado | Espere a que termine o cancélelo |
+| 409 | `language_not_failed` | `POST .../languages/{language}/retry` para un idioma que no está `failed`, también el segundo de dos reintentos enviados a la vez | No | Lea el idioma; solo se reintenta uno fallido |
+| 409 | `language_not_retryable` | El idioma está fallido pero no se puede reintentar: una revisión lo rechazó a él o a su original, el texto de la voz ya no se conserva, o el subtitulado falló antes de que existiera ese texto (falló su transcripción) | No | Pida de nuevo el subtitulado del archivo, con un `request.uuid` nuevo |
 | 409 | `not_in_review` | Una decisión de revisión (`approve`, `retranscribe`, `reject`) sobre un subtitulado que no está en `needs_review`, o que otra decisión movió antes | No | Lea el subtitulado; solo uno en `needs_review` admite una decisión |
 | 409 | `auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y este servicio ya guardó subtítulos automáticos del archivo | No | Envíe `"force": true` para subtitularlo de nuevo |
 | 413 | `payload_too_large` | El cuerpo supera `BODY_LIMIT_BYTES` | No | Envíe un cuerpo más pequeño |
@@ -107,17 +110,17 @@ El mismo objeto está en el evento `captioning_failed`. `retryable` sigue una so
 | `transcription_result_mismatch` | Las partes de la transcripción no coinciden con la huella que dio el servicio de transcripción | Sí | Vuelva a pedirlo; si se repite, avise a quien opera el servicio de transcripción |
 | `transcription_not_found`, `transcription_rejected`, `transcription_unavailable` | Por su API, el servicio de transcripción respondió `404`/`410`, rechazó la petición, o no respondió en todos los intentos | No, no, sí | Revise `TRANSCRIPTION_URL` y el servicio |
 | `translation_not_found`, `translation_rejected`, `translation_unavailable` | Lo mismo, para el servicio de traducción | Igual | Revise `TRANSLATION_URL` y el servicio |
-| `translation_timeout`, `translation_order_undelivered` | Solo cuando la traducción hace fallar todas las pistas: vea los motivos de una pista | Sí | Como abajo |
-| `publication_<causa>` | El subtitulado falló al guardar sus pistas: el archivo ya no existe (`publication_file_not_found`), o todas las pistas fallaron y este es el motivo más fuerte | Depende | Vea los motivos de una pista |
-| `review_rejected` | Una persona con `captionings:review` rechazó el subtitulado mientras esperaba una revisión; sus pistas retenidas no se guardaron | No | Vuelva a pedirlo con un `request.uuid` nuevo cuando el medio esté corregido |
+| `translation_timeout`, `translation_order_undelivered` | Solo cuando la traducción hace fallar todos los idiomas: vea los motivos de un idioma | Sí | Como abajo |
+| `publication_<causa>` | El subtitulado falló al guardar sus idiomas: el archivo ya no existe (`publication_file_not_found`), o todos los idiomas fallaron al guardarse y este es el motivo más fuerte | Depende | Vea los motivos de un idioma |
+| `review_rejected` | Una persona con `captionings:review` rechazó el subtitulado mientras esperaba una revisión, y no se había guardado ningún idioma; sus idiomas retenidos no se guardaron | No | Vuelva a pedirlo con un `request.uuid` nuevo cuando el medio esté corregido |
 | `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo de este servicio falló hasta agotar sus intentos, por ejemplo por un error de la base de datos | Sí, cuando se corrija la causa | Lea el registro del worker |
 | `captioning_timeout` | Un trabajo de este servicio no movió el subtitulado antes de su plazo (por ejemplo, el worker estuvo parado durante horas) | Sí | Revise el worker |
 
-Cuando todas las pistas fallan, el subtitulado falla con el motivo de su pista más fuerte: el de la pista original cuando falló por sí misma, si no la primera traducción fallida por idioma; el mensaje nombra la pista.
+Cuando no se guardó ni se conservó ningún idioma, el subtitulado falla con el motivo de su idioma más fuerte: el del original cuando falló por sí mismo, si no la primera traducción fallida por idioma; el mensaje nombra el idioma.
 
-## Motivos de fallo de una pista
+## Motivos de fallo de un idioma
 
-Una pista que falla tiene su propio `failure`, el objeto de arriba con `cause`: `track` cuando falló por sí misma y el subtitulado siguió con las demás, `captioning` cuando el subtitulado falló o se canceló con la pista abierta. Aparece en `tracks[].failure` y, como `reason_code`, en la lista de pistas de `captioning_completed`. El fallo de una pista nunca es reintentable: una pista no se puede pedir por separado.
+Un idioma que falla tiene su propio `failure`, el objeto de arriba con `cause`: `track` cuando falló por sí mismo y el subtitulado siguió con los demás, `captioning` cuando el subtitulado falló o se canceló con el idioma abierto. Aparece en `languages[].failure`, en el evento `caption_failed` y, como `reason_code`, en la lista de idiomas de `captioning_completed`. Su `retryable` es siempre `false`, porque habla de volver a pedir el subtitulado entero: un idioma fallido se vuelve a pedir por separado con `POST /v1/captionings/{uuid}/languages/{language}/retry` (véase [Seguir y cancelar](page:guides/follow-and-cancel)), sea cual sea su motivo, salvo `review_rejected`.
 
 | `reason_code` | Significado | Qué hacer |
 |---|---|---|
@@ -127,6 +130,7 @@ Una pista que falla tiene su propio `failure`, el objeto de arriba con `cause`: 
 | `translation_canceled` | El servicio de traducción canceló la traducción sin que este servicio lo pidiera | Vuelva a pedirlo |
 | `translation_timeout` | La traducción no avanzó antes del plazo de `translation_requested` o `translating`, ni tras reenviar `translate_content` | Revise el servicio de traducción y su cola |
 | `translation_result_mismatch` | Las partes de ese idioma no coinciden con su huella | Vuelva a pedirlo |
+| `translation_source_not_kept` | Un reintento del idioma encontró que el texto del original ya no se conservaba | Pida de nuevo el subtitulado del archivo |
 | `translation_content_too_large` | El texto que traducir no cabe en un `translate_content` de `EVENT_MAX_BYTES`; no se envió, y la pista original se guarda igualmente | Suba `EVENT_MAX_BYTES` aquí y en el servicio de traducción, o use `SERVICES_TRANSPORT=api` |
 | `publication_rejected` | El gestor de archivos no aceptó el subtítulo por su API (`400`/`422`) | Vea el mensaje |
 | `publication_invalid_attachment`, `publication_superseded`, `publication_exists`, `publication_invalid_order` | En el bus, el gestor de archivos rechazó el subtítulo con `attachment_refused` y un motivo que su contrato marca como no reintentable: la misma orden se rechazaría de nuevo, así que no se vuelve a enviar | Vea el mensaje |
@@ -135,9 +139,10 @@ Una pista que falla tiene su propio `failure`, el objeto de arriba con `cause`: 
 | `publication_timeout` | Sin respuesta al guardado antes del plazo de `publishing` | Revise el gestor de archivos |
 | `publication_order_undelivered` | Ninguna cola tomó `store_attachment` tras `OUTBOX_ORDER_MAX_ATTEMPTS` intentos | Revise que el gestor de archivos esté suscrito |
 | `publication_caption_too_large` | El subtítulo no cabe en un `store_attachment` de `EVENT_MAX_BYTES`; no se envió | Suba `EVENT_MAX_BYTES` (el gestor de archivos acepta subtítulos de hasta 5 MiB), o use `FILE_MANAGER_TRANSPORT=api` |
-| `captioning_canceled` (`cause: captioning`) | El subtitulado se canceló con la pista abierta; un guardado que responde después registra igualmente la pista como `stored` | Nada |
+| `review_rejected` | Una revisión rechazó el texto retenido del idioma; no se puede reintentar | Pida de nuevo el subtitulado del archivo |
+| `captioning_canceled` (`cause: captioning`) | El subtitulado se canceló con el idioma abierto (su estado es entonces `canceled`, no `failed`); un guardado que responde después registra igualmente el idioma como `stored` | Nada |
 
-Un subtitulado termina `completed` cuando todas sus pistas se guardaron o conservaron, `completed_with_failures` cuando al menos una sí y al menos una falló, y `failed` cuando ninguna.
+Un subtitulado termina `completed` cuando todos sus idiomas terminaron y al menos uno se guardó o se conservó, pase lo que pase con los demás, y `failed` cuando ninguno. `completed_with_failures` ya no se usa: los subtitulados que lo tenían pasaron a `completed`, con el motivo en su historial.
 
 ## Mensajes rechazados en el bus
 

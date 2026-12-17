@@ -57,8 +57,10 @@ De los mensajes de los otros servicios, aquí solo se describen los campos que l
 | `translation.cancel_translation` | Orden | Se envía, con `bus` o `both` | Un subtitulado que se estaba traduciendo terminó o se canceló |
 | `file-manager.revoke_read_grant` | Orden | Se envía, con `FILE_MANAGER_TRANSPORT=bus` y `FILE_MANAGER_REVOKES_BY_BUS=true` | Terminó un subtitulado con permisos de lectura, o llegó un permiso después de terminar |
 | `captioning.captioning_started` | Evento | Se publica | Se ha creado un subtitulado |
-| `captioning.caption_published` | Evento | Se publica | Se ha guardado o conservado una pista |
-| `captioning.captioning_completed` | Evento | Se publica | Han terminado todas las pistas |
+| `captioning.caption_published` | Evento | Se publica | Se ha guardado o conservado un idioma |
+| `captioning.caption_failed` | Evento | Se publica | Ha fallado un idioma |
+| `captioning.caption_canceled` | Evento | Se publica | Se ha cancelado un idioma junto con su subtitulado |
+| `captioning.captioning_completed` | Evento | Se publica | Han terminado todos los idiomas y al menos uno se guardó o se conservó |
 | `captioning.captioning_failed` | Evento | Se publica | El subtitulado no puede completarse |
 | `captioning.captioning_review_required` | Evento | Se publica | Todos los textos están listos y se indicó algo que revisar; sus pistas quedan retenidas |
 | `captioning.captioning_canceled` | Evento | Se publica | Se ha cancelado |
@@ -284,7 +286,7 @@ Con `target_language`, hace fallar esa pista con `translation_<reason_code>`; si
 
 ### `translation.translation_request_completed`
 
-Hace fallar las pistas de los idiomas que figuran como `failed`, con `translation_<reason_code>`, y las de los idiomas que no figuran, con `translation_not_reported`, o con el `failure` de toda la petición cuando `status` es `failed`; los idiomas en `done` esperan a sus resultados. Por eso `status: partially_completed` termina el subtitulado en `completed_with_failures` una vez guardados los idiomas hechos.
+Hace fallar las pistas de los idiomas que figuran como `failed`, con `translation_<reason_code>`, y las de los idiomas que no figuran, con `translation_not_reported`, o con el `failure` de toda la petición cuando `status` es `failed`; los idiomas en `done` esperan a sus resultados. Por eso `status: partially_completed` termina el subtitulado en `completed` una vez guardados los idiomas hechos, con cada idioma fallido en `captioning_completed` y su propio `caption_failed`. Los eventos de un idioma pedido de nuevo llevan el `request.uuid` de su propia traducción, y solo cambian ese idioma.
 
 ```json
 { "uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fired_at": "2026-12-11T09:02:31.400Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "status": "completed", "targets": [{ "language": "en", "status": "done" }, { "language": "it", "status": "failed", "reason_code": "pair_unsupported" }] }
@@ -383,13 +385,15 @@ Con `bus` o `both`. Con `api`, el mismo cuerpo se envía a `POST /v1/translation
 | `target_languages` | Los idiomas de destino distintos del de la voz |
 | `content` | `{"type": "segments", "items": [...]}`: todos los segmentos de la transcripción |
 
+Un idioma fallido que se vuelve a pedir a través de la API envía su propio `translate_content`: un `request.uuid` nuevo, derivado del subtitulado, del idioma y de su intento (para que el mismo reintento enviado dos veces sea una sola traducción), ese único idioma como `target_languages`, y el texto del idioma original como `content`. Se guarda como `translation.uuid` del idioma.
+
 ```json
 { "uuid": "29a09220-05f3-44a7-97a3-742f71698fd9", "fired_at": "2026-12-11T09:02:17.800Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "priority": "high" }, "source_language": "es", "target_languages": ["en", "pt"], "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Bienvenidos a la primera sesión del curso." }] } }
 ```
 
 ### `translation.cancel_translation`
 
-Con `bus` o `both`, cuando un subtitulado que está en `translating` falla o se cancela antes de que termine la traducción. Con `api`, un subtitulado cancelado llama en su lugar a `DELETE /v1/translations/{uuid}`, mediante el trabajo `REMOTE_CANCELLATION`.
+Con `bus` o `both`, cuando un subtitulado que está en `translating` falla o se cancela antes de que termine la traducción; una por su traducción, y una por cada traducción de un idioma pedido de nuevo que siga pendiente. Con `api`, un subtitulado cancelado llama en su lugar a `DELETE /v1/translations/{uuid}`, mediante el trabajo `REMOTE_CANCELLATION`.
 
 ```json
 { "uuid": "7638f595-8d85-483f-a109-8b2f33fc3652", "fired_at": "2026-12-11T09:03:10.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" } }
@@ -417,36 +421,59 @@ Se ha creado un subtitulado. `targets` son los idiomas de destino tal como se pi
 
 ### `captioning.caption_published`
 
-Se ha guardado una pista en el gestor de archivos (`status: stored`), o se ha conservado un subtítulo puesto por una persona (`status: kept`).
+Se ha guardado un idioma en el gestor de archivos (`status: stored`), o se ha conservado un subtítulo puesto por una persona (`status: kept`).
 
 | Campo | Significado |
 |---|---|
+| `track.uuid` | El uuid del idioma, derivado del subtitulado y del idioma: el mismo en todos los eventos sobre él |
 | `track.language` | Su idioma |
 | `track.kind` | `original` o `translated` |
 | `track.key` | Su clave en el gestor de archivos |
 | `track.status` | `stored` o `kept` |
-| `after_end` | Presente y `true` cuando el guardado respondió después de que el subtitulado se cancelara o fallara: el adjunto existe igualmente |
+| `after_end` | Presente y `true` cuando el guardado respondió después de que el subtitulado hubiera terminado: el adjunto existe igualmente |
 
 ```json
-{ "uuid": "4274bb94-f10d-4e8c-92ee-a19237b9f696", "fired_at": "2026-12-11T09:02:18.300Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "language": "es", "kind": "original", "key": "es-auto", "status": "stored" } }
+{ "uuid": "4274bb94-f10d-4e8c-92ee-a19237b9f696", "fired_at": "2026-12-11T09:02:18.300Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "key": "es-auto", "status": "stored" } }
+```
+
+### `captioning.caption_failed`
+
+Ha fallado un idioma, por sí mismo o junto con su subtitulado. Se puede volver a pedir con `POST /v1/captionings/{uuid}/languages/{language}/retry`; véase [Seguir y cancelar](page:guides/follow-and-cancel).
+
+| Campo | Significado |
+|---|---|
+| `track` | `uuid`, `language`, `kind` y `status: failed` |
+| `failure` | `stage`, `reason_code` (`<etapa>_<causa>`), `message`, `retryable` (siempre `false` para un idioma) y `cause`: `track` cuando falló por sí mismo, `captioning` cuando su subtitulado falló con él abierto |
+
+```json
+{ "uuid": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b", "fired_at": "2026-12-11T09:02:29.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "campaign:2026-spring:unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "uuid": "49d81100-f337-513f-9392-fa3e11151fb1", "language": "pt", "kind": "translated", "status": "failed" }, "failure": { "stage": "translation", "reason_code": "translation_engine_unavailable", "message": "The translation into this language failed.", "retryable": false, "cause": "track" } }
+```
+
+### `captioning.caption_canceled`
+
+Se ha cancelado, junto con su subtitulado, un idioma que no había terminado. `track` tiene `uuid`, `language`, `kind` y `status: canceled`.
+
+```json
+{ "uuid": "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d", "fired_at": "2026-12-11T09:02:20.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "campaign:2026-spring:unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "canceled" } }
 ```
 
 ### `captioning.captioning_completed`
 
-Han terminado todas las pistas, con al menos una guardada o conservada, o el medio no tenía voz. `status` es `completed` cuando se guardaron o conservaron todas, y `completed_with_failures` cuando al menos una falló.
+Han terminado todos los idiomas y al menos uno se guardó o se conservó, o el medio no tenía voz. Un subtitulado que un reintento reabrió lo publica de nuevo cuando vuelve a terminar: el último indica el resultado.
 
 | Campo | Significado |
 |---|---|
+| `status` | Siempre `completed`. `completed_with_failures` ya no se publica: cada idioma indica su propio resultado |
 | `language` | El idioma de la voz; `null` cuando el medio no tiene voz |
-| `tracks[]` | `language`, `kind`, `status` (`stored`, `kept` o `failed`), `key` cuando la tiene y `reason_code` cuando falló |
+| `languages[]` | `uuid`, `language`, `kind`, `status` (`stored`, `kept`, `failed` o `canceled`), `key` cuando se guardó o se conservó, y `reason_code` cuando falló o se canceló. Se llamaba `tracks` antes de esta versión |
 
 ```json
-{ "uuid": "9cdf740d-cfa6-42d6-a83d-f07e938b60c6", "fired_at": "2026-12-11T09:02:31.400Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "status": "completed_with_failures", "language": "es", "tracks": [{ "language": "es", "kind": "original", "status": "stored", "key": "es-auto" }, { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" }, { "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }] }
+{ "uuid": "9cdf740d-cfa6-42d6-a83d-f07e938b60c6", "fired_at": "2026-12-11T09:02:31.400Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "status": "completed", "language": "es", "languages": [{ "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "status": "stored", "key": "es-auto" }, { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" }, { "uuid": "a4a06b82-046f-554e-b22f-1e7ffb7585c9", "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }] }
 ```
 
 ### `captioning.captioning_failed`
 
-El subtitulado no puede completarse. `failure` tiene `stage`, `reason_code` (`<etapa>_<causa>`), `message` y `retryable`; véase [Errores](page:reference/errors).
+El subtitulado no puede completarse: no se guardó ni se conservó ningún idioma (con el motivo más fuerte de sus idiomas), o no pudo continuar. `failure` tiene `stage`, `reason_code` (`<etapa>_<causa>`), `message` y `retryable`; véase [Errores](page:reference/errors).
 
 ```json
 { "uuid": "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b", "fired_at": "2026-12-11T09:00:01.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "failure": { "stage": "file_manager", "reason_code": "file_manager_no_audio", "message": "No rendition of the file has audio.", "retryable": false } }
@@ -454,7 +481,7 @@ El subtitulado no puede completarse. `failure` tiene `stage`, `reason_code` (`<e
 
 ### `captioning.captioning_review_required`
 
-Todos los textos están listos y la transcripción o una traducción indicaron algo que revisar: las pistas afectadas quedan retenidas y no se guarda nada más hasta que una revisión decida a través de la API. `review` lista cada tramo: `stage` (`transcription` o `translation`), `language` (de la voz, o el de destino), `start_ms`, `end_ms` y `reason` (`repetition` para la transcripción, `broken` para una traducción, en los tiempos del segmento que nombró). Si se aprueba, se guardan las pistas retenidas (`caption_published`, `captioning_completed`); si se rechaza, `captioning_failed` con `review_rejected`; si se devuelve a la transcripción, sigue un `transcribe_media` nuevo.
+Todos los textos están listos y la transcripción o una traducción indicaron algo que revisar: las pistas afectadas quedan retenidas y no se guarda nada más hasta que una revisión decida a través de la API. `review` lista cada tramo: `stage` (`transcription` o `translation`), `language` (de la voz, o el de destino), `start_ms`, `end_ms` y `reason` (`repetition` para la transcripción, `broken` para una traducción, en los tiempos del segmento que nombró). Si se aprueba, se guardan las pistas retenidas (`caption_published`, `captioning_completed`); si se rechaza, cada idioma retenido falla (`caption_failed` con `review_rejected`) y el subtitulado termina con `captioning_completed` cuando ya se había guardado algún idioma, y con `captioning_failed` con `review_rejected` cuando no se había guardado ninguno; si se devuelve a la transcripción, sigue un `transcribe_media` nuevo.
 
 ```json
 { "uuid": "8f0b2d4f-6a8c-4e0b-9d3f-5b7d9f1b3d5f", "fired_at": "2026-12-11T10:33:40.000Z", "captioning": { "uuid": "3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c", "reference": "course-2026/unit-03" }, "file": { "uuid": "8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b" }, "language": "es", "review": [{ "stage": "transcription", "language": "es", "start_ms": 1833400, "end_ms": 1845100, "reason": "repetition" }, { "stage": "translation", "language": "en", "start_ms": 1846000, "end_ms": 1849200, "reason": "broken" }] }
@@ -462,7 +489,7 @@ Todos los textos están listos y la transcripción o una traducción indicaron a
 
 ### `captioning.captioning_canceled`
 
-El subtitulado se ha cancelado, a petición o porque se borró su archivo.
+El subtitulado se ha cancelado, a petición o porque se borró su archivo. Cada uno de sus idiomas que no había terminado tiene antes su propio `caption_canceled`.
 
 ```json
 { "uuid": "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fired_at": "2026-12-11T09:03:10.000Z", "captioning": { "uuid": "ec786b8e-9100-44af-aea7-63057c93d17b" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" } }

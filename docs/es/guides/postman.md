@@ -43,11 +43,14 @@ La colección ya usa la autorización **Bearer Token** con `{{key}}` como token,
 | `captionings` | Ask for the captioning of a file (Speech in Spanish, into English and Portuguese) | `POST /v1/captionings`, con todas las opciones | `captionings:write` |
 | `captionings` | Ask for the captioning of a file (Caption again, replacing the automatic captions it has) | `POST /v1/captionings`, con `force: true` | `captionings:write` |
 | `captionings` | List captionings, newest first | `GET /v1/captionings` | `captionings:read` |
-| `captionings` | Read a captioning: status, tracks, the requests sent to the other services and its history | `GET /v1/captionings/:uuid` | `captionings:read` |
+| `captionings` | Read a captioning: status, languages, the requests sent to the other services and its history | `GET /v1/captionings/:uuid` | `captionings:read` |
 | `captionings` | Cancel a captioning in progress, and the work asked of the other services | `DELETE /v1/captionings/:uuid` | `captionings:write` |
+| `captionings` | Read one language of a captioning: its uuid, status, history, failure and attempts | `GET /v1/captionings/:uuid/languages/:language` | `captionings:read` |
+| `captionings` | Read the text of a language, in WebVTT, while the service keeps it | `GET /v1/captionings/:uuid/languages/:language/content` | `captionings:read` o `captionings:review` |
+| `captionings` | Ask again for a failed language of a captioning | `POST /v1/captionings/:uuid/languages/:language/retry` | `captionings:write` |
 | `captionings` | Approve a captioning that waits for a review: its held tracks are stored | `POST /v1/captionings/:uuid/approve` | `captionings:review` |
 | `captionings` | Send a captioning that waits for a review back to the transcription | `POST /v1/captionings/:uuid/retranscribe` | `captionings:review` |
-| `captionings` | Reject a captioning that waits for a review: it fails and nothing is stored | `POST /v1/captionings/:uuid/reject` | `captionings:review` |
+| `captionings` | Reject a captioning that waits for a review: its held languages fail and nothing more is stored | `POST /v1/captionings/:uuid/reject` | `captionings:review` |
 | `contracts` | The contract of this HTTP API, as JSON | `GET /v1/openapi.json` | `captionings:read` |
 | `contracts` | The contract of this HTTP API, as YAML | `GET /v1/openapi.yaml` | `captionings:read` |
 | `contracts` | The contract of the messages of the service, as JSON | `GET /v1/asyncapi.json` | `captionings:read` |
@@ -98,11 +101,11 @@ La petición **(Caption again, replacing the automatic captions it has)** añade
 
 Abra **Read a captioning…**. En la pestaña **Params**, la variable de ruta `uuid` contiene el uuid del ejemplo; cámbiela por el `uuid` de su subtitulado. Envíela cada pocos segundos hasta que `status` sea `completed`, `failed` o `canceled`. Para no copiar el uuid en cada petición, añada una variable de colección `uuid` y escriba `{{uuid}}` como valor de la variable de ruta.
 
-La respuesta muestra `transcription.uuid` y `translation.uuid`, las solicitudes enviadas a los otros servicios, y las `tracks` con sus claves en el gestor de archivos. Los propios subtítulos se leen en el gestor de archivos.
+La respuesta muestra `transcription.uuid` y `translation.uuid`, las solicitudes enviadas a los otros servicios, y los `languages` con sus claves en el gestor de archivos, su estado, su historial y sus intentos. Un idioma fallido se reintenta con **Ask again for a failed language of a captioning**, configurando las variables de ruta `uuid` y `language`. Los propios subtítulos se leen en el gestor de archivos.
 
 ## 7. Listar, cancelar y observar el servicio
 
-**List captionings, newest first** tiene cinco parámetros de consulta, `limit`, `cursor`, `status`, `reference` y `file_uuid`, todos desactivados, con valores de ejemplo. Marque solo los que use y configure sus valores: un valor de ejemplo que se deja marcado filtra la lista por ese valor, o la hace empezar en el lugar equivocado.
+**List captionings, newest first** tiene ocho parámetros de consulta, `limit`, `cursor`, `status`, `reference`, `reference_prefix`, `file_uuid`, `language` y `language_status`, todos desactivados, con valores de ejemplo. Marque solo los que use y configure sus valores: un valor de ejemplo que se deja marcado filtra la lista por ese valor, o la hace empezar en el lugar equivocado.
 
 **Cancel a captioning…** responde `202` con el subtitulado en el estado `canceled`, o sin cambios cuando ya había terminado.
 

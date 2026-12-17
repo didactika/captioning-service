@@ -18,7 +18,8 @@ Los tres servicios están documentados en este portal: el servicio gestor de arc
 | 4. Pista original | Escribe la transcripción como WebVTT y la guarda | El gestor de archivos guarda el subtítulo `es-auto` (para una voz en español) | `translation_requested`, o `publishing` cuando no hay nada que traducir |
 | 5. Traducción | Envía los segmentos para cada uno de los demás idiomas de destino | El servicio de traducción los pone en cola y los traduce, y conserva sus tiempos | `translation_requested`, después `translating` |
 | 6. Pistas traducidas | Escribe cada idioma como WebVTT y lo guarda | El gestor de archivos guarda `en-auto`, `pt-auto`… | `translating`, después `publishing` cuando todos los textos están listos |
-| 7. Final | Cierra el subtitulado cuando han terminado todas las pistas | Nada | `completed`, `completed_with_failures`, `failed` |
+| 7. Final | Cierra el subtitulado cuando han terminado todos los idiomas | Nada | `completed` (al menos un idioma guardado o conservado), `failed` (ninguno) |
+| 8. Reintento (opcional) | Vuelve a pedir un idioma fallido, traduciéndolo de nuevo o guardándolo de nuevo | El servicio de traducción o el gestor de archivos, como en los pasos 5 y 6 | De nuevo `translation_requested` o `publishing`, y después otra vez `completed` o `failed` |
 
 Cuando el servicio de transcripción indica tramos que dejó fuera de la transcripción, o el servicio de traducción segmentos que dejó sin traducir, las pistas afectadas quedan retenidas en lugar de guardarse en los pasos 4 y 6, y cuando todos los textos están listos el subtitulado espera en `needs_review`, sin plazo, hasta que una persona lo aprueba, lo devuelve al paso 3 o lo rechaza; véase [Revisar un subtitulado](page:guides/review-a-captioning).
 
@@ -108,7 +109,7 @@ Cuando la transcripción está completa:
 - en otro caso, si la transcripción no tiene ningún segmento, el medio no contiene voz: el subtitulado termina en `completed`, sin pistas y con `language: null`;
 - en otro caso, el idioma de la voz es, por este orden, el que figura en la transcripción, el detectado, el pedido o `und` cuando no se conoce ninguno. La transcripción pasa a ser la pista original en ese idioma, escrita como WebVTT, y se pone en cola su publicación.
 
-Este servicio guarda: el WebVTT de la pista, su huella y el modelo que indicó el servicio de transcripción, hasta que se guarda la pista.
+Este servicio guarda: el registro de cada idioma del subtitulado, cada uno con su uuid (derivado del subtitulado y del idioma), su estado y su historial; y el WebVTT del original, su huella y el modelo que indicó el servicio de transcripción. El texto del original se conserva después de guardarse mientras un idioma fallido pueda necesitarlo para traducirse de nuevo (véase [8. Reintento](#8-reintento)).
 
 ## 5. Traducción
 
@@ -120,14 +121,14 @@ En otro caso, el `worker` envía enseguida al servicio de traducción una solici
 - con `api`, como `POST /v1/translations`, con la clave de `TRANSLATION_KEY_FILE`;
 - con `both`, como la orden, con la API como alternativa.
 
-El subtitulado guarda `translation.uuid` y crea una pista `pending` por idioma de destino.
+El subtitulado guarda `translation.uuid`, y cada idioma traducido queda `pending` con ese `request.uuid` como su propio `translation.uuid`.
 
 El servicio de traducción responde por idioma:
 
 | Respuesta | Qué hace este servicio |
 |---|---|
 | `translation_completed` para un idioma, en una o varias partes ordenadas | Guarda cada parte; cuando han llegado todas, las une, comprueba su huella y escribe la pista |
-| `translation_failed` con `target_language` | Hace fallar esa pista con `translation_<code>` |
+| `translation_failed` con `target_language` | Hace fallar ese idioma con `translation_<code>` y publica `caption_failed` |
 | `translation_failed` sin `target_language` | Hace fallar todas las pistas traducidas aún pendientes |
 | `translation_request_completed` | Hace fallar las pistas de los idiomas que indica como fallidos, y con `translation_not_reported` las de los idiomas que no nombra; los idiomas hechos esperan a sus resultados, que pueden estar todavía en camino |
 | `translation_canceled` | Nada cuando lo pidió este servicio; en otro caso, hace fallar las pistas traducidas abiertas con `translation_canceled` |
@@ -158,11 +159,21 @@ La pista está en `storing` (`waiting_on: file_manager.store`) hasta que llega l
 
 El `worker` lee el subtítulo con esa clave (`GET /v1/files/{uuid}/attachments/caption/{key}`). Si existe y su origen es `manual`, la pista termina en `kept` y no se escribe nada. En otro caso, escribe el subtítulo con `PUT` en la misma dirección, con `If-None-Match: *` cuando no existía ninguno o con `If-Match` y la versión que leyó cuando existía uno generado. Si el subtítulo cambió entre la lectura y la escritura, el gestor de archivos rechaza la escritura y el trabajo vuelve a intentarlo, leyendo de nuevo; si mientras tanto una persona puso allí un subtítulo, la pista termina en `kept`. La clave necesita el ámbito `attachments:write` del gestor de archivos.
 
-Una vez guardada o conservada, el contenido de la pista se olvida y se publica `caption_published`.
+Una vez guardada o conservada, el contenido de una traducción se olvida y se publica `caption_published`, con el uuid del idioma. Un idioma que falla publica `caption_failed` con su fallo.
 
 ## 7. Final
 
-Cuando termina la última pista, el subtitulado se cierra: `completed` cuando todas las pistas están `stored` o `kept`, `completed_with_failures` cuando al menos una lo está y al menos una falló, y `failed` cuando ninguna lo está, con el motivo de su pista más fuerte (el de la pista original cuando falló por sí misma, si no el de la primera traducción fallida). `captioning_completed` lo indica en `status` y da el resultado de cada pista. Se borran las partes de resultados que aún se conservaban, y se revocan los permisos de lectura del subtitulado a través de la API del gestor de archivos cuando `FILE_MANAGER_URL` está definida.
+Cuando termina el último idioma, el subtitulado se cierra: `completed` cuando al menos un idioma está `stored` o `kept`, pase lo que pase con los demás, con el número de los que fallaron en el último paso de su historial (`1 of 3 languages failed`); `failed` cuando ninguno lo está, con el motivo de su idioma más fuerte (el del original cuando falló por sí mismo, si no el de la primera traducción fallida). Cada idioma mantiene su propio resultado: `captioning_completed` los enumera todos, con su uuid, su estado y, cuando falló, su motivo. El texto del original se olvida salvo que haya fallado algún idioma.
+
+## 8. Reintento
+
+Un idioma fallido se vuelve a pedir con `POST /v1/captionings/{uuid}/languages/{language}/retry` (véase [Seguir y cancelar](page:guides/follow-and-cancel)):
+
+- Una traducción se traduce de nuevo a partir del texto del original, conservado para ello: un trabajo `RETRANSLATION` envía una solicitud propia, con un `request.uuid` nuevo derivado del subtitulado, del idioma y de su intento, y con ese único idioma como destino. Sus respuestas solo cambian ese idioma.
+- El original se guarda de nuevo, cuando falló su guardado.
+- Un subtitulado que había terminado vuelve a `translation_requested` o a `publishing`, con el motivo en su historial, y se cierra de nuevo según las mismas reglas cuando terminan sus idiomas, con un `captioning_completed` o un `captioning_failed` nuevo.
+
+Un subtitulado cuya transcripción falló no tiene texto desde el que reintentar: se vuelve a pedir entero. Se borran las partes de resultados que aún se conservaban, y se revocan los permisos de lectura del subtitulado a través de la API del gestor de archivos cuando `FILE_MANAGER_URL` está definida.
 
 ## Cuando un servicio no está disponible
 
@@ -181,7 +192,7 @@ Cuando termina la última pista, el subtitulado se cierra: `completed` cuando to
 
 Cada etapa de un subtitulado puede pasar un tiempo propio sin avanzar: `TIMEOUT_<ESTADO>_SECONDS`, generoso para las colas de los servicios de transcripción y de traducción (tres días hasta que empiezan, doce horas mientras trabajan) y de seis horas para las demás etapas. El tiempo cuenta desde el último avance: cada cambio de estado y cada mensaje de los otros servicios sobre el subtitulado (`media_requested`, `transcription_started`, `language_detected`, una parte de un resultado, `translation_started`, una respuesta del gestor de archivos) lo vuelve a empezar, con el reloj de la base de datos, en `deadline_at`.
 
-El `worker` busca los subtitulados con el plazo vencido cada `SWEEP_INTERVAL_MS`. La primera vez, vuelve a enviar la orden de la etapa, la misma orden con el mismo `request.uuid`, que el otro servicio toma una sola vez; a través de la API, vuelve a poner en cola la consulta de la etapa. La segunda vez, la etapa falla con `<etapa>_timeout`: antes de la traducción, falla el subtitulado; en la traducción, fallan sus pistas traducidas abiertas y sigue con lo que tiene; en `publishing`, fallan sus pistas abiertas y se cierra con lo que se guardó.
+El `worker` busca los subtitulados con el plazo vencido cada `SWEEP_INTERVAL_MS`. La primera vez, vuelve a enviar la orden de la etapa, la misma orden con el mismo `request.uuid`, que el otro servicio toma una sola vez; a través de la API, vuelve a poner en cola la consulta de la etapa. La segunda vez, la etapa falla con `<etapa>_timeout`: antes de la traducción, falla el subtitulado; en la traducción, fallan sus idiomas traducidos abiertos y sigue con lo que tiene; en `publishing`, fallan sus idiomas abiertos y se cierra con lo que se guardó. Después, un idioma fallido se puede reintentar.
 
 Una orden que el publicador no puede entregar porque ninguna cola está enlazada a su clave de enrutamiento se intenta cada `OUTBOX_ORDER_RETRY_MS` hasta `OUTBOX_ORDER_MAX_ATTEMPTS` veces; después, su etapa falla con `<etapa>_order_undelivered`.
 
@@ -189,4 +200,4 @@ Cada subtitulado se envía enseguida: las colas son las de los servicios de tran
 
 ## Cancelación
 
-Un subtitulado cancelado, o cuyo archivo ha borrado el gestor de archivos (`file_deleted`), avisa al servicio que trabaja en él: al servicio de transcripción mientras se transcribe y al servicio de traducción mientras se traduce. Con órdenes en el bus, envía `cancel_transcription` o `cancel_translation`; con `SERVICES_TRANSPORT=api`, un trabajo `REMOTE_CANCELLATION` llama a `DELETE /v1/transcriptions/{uuid}` o a `DELETE /v1/translations/{uuid}`. Una llamada a través de su API que estaba en camino cuando se canceló el subtitulado se cancela en cuanto vuelve. Los permisos de lectura del subtitulado se revocan a través de la API del gestor de archivos cuando `FILE_MANAGER_URL` está definida. Un `REMOTE_CANCELLATION` que falla espera más en cada ronda, hasta doce horas, y tras la última los operadores reciben `notification_generated` con `remote_cancel_undelivered`. Lo que los otros servicios todavía produzcan para él se descarta cuando llega, salvo un subtítulo que el gestor de archivos guardó entretanto: el adjunto existe, así que la pista se registra como `stored` y `caption_published` lo indica con `after_end`. Véase [Seguir y cancelar](page:guides/follow-and-cancel).
+Un subtitulado cancelado, o cuyo archivo ha borrado el gestor de archivos (`file_deleted`), avisa al servicio que trabaja en él: al servicio de transcripción mientras se transcribe y al servicio de traducción mientras se traduce. Con órdenes en el bus, envía `cancel_transcription` o `cancel_translation`; con `SERVICES_TRANSPORT=api`, un trabajo `REMOTE_CANCELLATION` llama a `DELETE /v1/transcriptions/{uuid}` o a `DELETE /v1/translations/{uuid}`. Una llamada a través de su API que estaba en camino cuando se canceló el subtitulado se cancela en cuanto vuelve. Los permisos de lectura del subtitulado se revocan a través de la API del gestor de archivos cuando `FILE_MANAGER_URL` está definida. Un `REMOTE_CANCELLATION` que falla espera más en cada ronda, hasta doce horas, y tras la última los operadores reciben `notification_generated` con `remote_cancel_undelivered`. Cada idioma que no había terminado se cancela, con `caption_canceled`. Lo que los otros servicios todavía produzcan para él se descarta cuando llega, salvo un subtítulo que el gestor de archivos guardó entretanto: el adjunto existe, así que el idioma se registra como `stored` y `caption_published` lo indica con `after_end`. Véase [Seguir y cancelar](page:guides/follow-and-cancel).

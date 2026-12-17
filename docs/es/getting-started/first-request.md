@@ -50,7 +50,7 @@ La respuesta es `201 Created` con el subtitulado, a la espera de empezar:
   "target_languages": ["en", "pt"],
   "transcription": { "uuid": null },
   "translation": { "uuid": null },
-  "tracks": [],
+  "languages": [],
   "failure": null,
   "history": [{ "status": "waiting", "at": "2026-12-11T09:00:00.100Z" }],
   "created_at": "2026-12-11T09:00:00.100Z",
@@ -91,10 +91,10 @@ Cuando ha terminado, la respuesta tiene este aspecto:
   "target_languages": ["en", "pt"],
   "transcription": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" },
   "translation": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" },
-  "tracks": [
-    { "language": "es", "kind": "original", "status": "stored", "key": "es-auto", "model": "primary", "sha256": "812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb", "failure": null, "stored_at": "2026-12-11T09:02:18.300Z" },
-    { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto", "model": "from_romance", "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "failure": null, "stored_at": "2026-12-11T09:02:31.000Z" },
-    { "language": "pt", "kind": "translated", "status": "kept", "key": "pt-auto", "model": "to_romance", "sha256": "4c15577f5ef2946bc81eed0e0cab522a0a25d6d83a8d693b53cb39a221c7904e", "failure": null, "stored_at": "2026-12-11T09:02:31.400Z" }
+  "languages": [
+    { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "status": "stored", "key": "es-auto", "model": "primary", "sha256": "812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb", "failure": null, "attempts": 1, "translation": { "uuid": null }, "content_kept": false, "history": [{ "status": "ready", "at": "2026-12-11T09:02:17.500Z" }, { "status": "stored", "at": "2026-12-11T09:02:18.300Z" }], "stored_at": "2026-12-11T09:02:18.300Z" },
+    { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "stored", "key": "en-auto", "model": "from_romance", "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "failure": null, "attempts": 1, "translation": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "content_kept": false, "history": [{ "status": "pending", "at": "2026-12-11T09:02:17.500Z" }, { "status": "ready", "at": "2026-12-11T09:02:30.900Z" }, { "status": "stored", "at": "2026-12-11T09:02:31.000Z" }], "stored_at": "2026-12-11T09:02:31.000Z" },
+    { "uuid": "49d81100-f337-513f-9392-fa3e11151fb1", "language": "pt", "kind": "translated", "status": "kept", "key": "pt-auto", "model": "to_romance", "sha256": "4c15577f5ef2946bc81eed0e0cab522a0a25d6d83a8d693b53cb39a221c7904e", "failure": null, "attempts": 1, "translation": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "content_kept": false, "history": [{ "status": "pending", "at": "2026-12-11T09:02:17.500Z" }, { "status": "ready", "at": "2026-12-11T09:02:30.900Z" }, { "status": "kept", "at": "2026-12-11T09:02:31.400Z" }], "stored_at": "2026-12-11T09:02:31.400Z" }
   ],
   "failure": null,
   "history": [
@@ -112,7 +112,7 @@ Cuando ha terminado, la respuesta tiene este aspecto:
 Cómo leerla:
 
 - `language` es el idioma de la voz tal como lo encontró la transcripción.
-- Cada entrada de `tracks` es una pista de subtítulos. `stored` significa que este servicio la guardó; `kept` significa que un subtítulo puesto por una persona ya tenía esa clave y se dejó tal como estaba.
+- Cada entrada de `languages` es una pista de subtítulos, un registro propio con un `uuid` que no cambia en ningún reintento y un `history` de sus movimientos; uno fallido puede volver a pedirse (consulte [Seguir y cancelar](page:guides/follow-and-cancel)). `stored` significa que este servicio la guardó; `kept` significa que un subtítulo puesto por una persona ya tenía esa clave y se dejó tal como estaba.
 - `key` es el nombre del subtítulo en el gestor de archivos.
 - `model` es el modelo o la ruta que el otro servicio indicó para el texto; `sha256` es la huella de los segmentos a partir de los que se escribió la pista.
 - `file.library` y `file.name` se rellenan cuando el servicio leyó el archivo de la API del gestor de archivos o de su evento `file_available`. Un subtitulado pedido a través de esta API, con el gestor de archivos accesible por el bus, que es la opción predeterminada, los deja en `null`.
