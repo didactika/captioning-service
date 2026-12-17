@@ -53,7 +53,7 @@ Una vez guardado un subtitulado, el `worker` coordina a los otros tres servicios
 
 ## Postcondiciones
 
-- Éxito: Cada pista está `stored`, `kept` o `failed`. El subtitulado queda `completed` cuando todas las pistas se guardaron o conservaron, o el medio no tenía habla, y `completed_with_failures` cuando unas sí y otras fallaron. Se publica `captioning_completed` y se revocan los permisos de lectura.
+- Éxito: Cada idioma está `stored`, `kept` o `failed`, cada uno con su propio historial y sus eventos. El subtitulado queda `completed` cuando al menos un idioma se guardó o se conservó, o el medio no tenía habla, con el número de los que fallaron en su historial; cada idioma conserva su propio resultado y uno fallido se puede reintentar ([Reintentar un idioma](../retryLanguage/README.md)). `captioning_completed` lista todos los idiomas y se revocan los permisos de lectura.
 - Éxito con revisión: Algunas pistas están `held` y el subtitulado espera en `needs_review` con `captioning_review_required` ([Revisar un subtitulado](../reviewCaptioning/README.md)).
 - Fallo: El subtitulado queda `failed` con un `failure` cuyo `reason_code` dice la etapa y la causa, y se publica `captioning_failed`. Si no se guardó ni conservó ninguna pista, el motivo es el de su pista más fuerte.
 - Garantía mínima: Nunca se sustituye un subtítulo de una persona, nunca se guarda una pista retenida sin aprobación, y todo permiso de lectura se revoca cuando el subtitulado termina o espera una revisión.
@@ -71,7 +71,7 @@ Una vez guardado un subtitulado, el `worker` coordina a los otros tres servicios
 | 7 |  | Pide a la vez la traducción de los demás idiomas de destino (`translate_content`, o la API), con una pista `pending` por idioma. El subtitulado pasa a `translation_requested`. |
 | 8 | Servicio de traducción: envía `translation_started` y después las partes de `translation_completed` por idioma. | Pasa a `translating`, guarda cada parte una vez y, por cada idioma completo, encola `TRANSLATION_READY`. Ese trabajo escribe la pista y encola su `TRACK_PUBLICATION`. |
 | 9 | Gestor de archivos: recibe cada subtítulo, por su API con una condición o con la orden `store_attachment`. | Escribe una pista solo donde no hay subtítulo, o donde el que hay lo generó el servicio y no ha cambiado. Marca la pista `stored` o `kept` y publica `caption_published`. Mientras tanto el subtitulado está en `publishing`. |
-| 10 |  | Con su última pista, bloquea el subtitulado y lo cierra como `completed` o `completed_with_failures`. Publica `captioning_completed` con todas las pistas y revoca sus permisos de lectura. |
+| 10 |  | Con su último idioma, bloquea el subtitulado y lo cierra como `completed` (al menos uno guardado o conservado) o `failed` (ninguno). Publica `captioning_completed` con todos los idiomas, su uuid y su resultado, y revoca sus permisos de lectura. |
 
 ## Flujos alternativos
 
@@ -117,7 +117,11 @@ Una vez guardado un subtitulado, el `worker` coordina a los otros tres servicios
 | RN-009 | El idioma del habla recibe la pista original; cada otro idioma de destino, una pista traducida; un medio sin habla se completa sin pistas. |
 | RN-010 | Cada pista se guarda con su propio trabajo, con el nombre de `CAPTION_KEY_TEMPLATE` y `CAPTION_LABEL_TEMPLATE`, en WebVTT; un idioma que no se puede traducir solo hace fallar su pista. |
 | RN-011 | Una pista se escribe solo si ningún subtítulo tiene su clave, o si el que hay lo generó el servicio y no ha cambiado; un subtítulo de una persona nunca se sustituye. |
-| RN-012 | Un subtitulado termina `completed`, `completed_with_failures` o `failed` según sus pistas, nunca mientras una está retenida. Dos pistas que terminan a la vez lo cierran una sola vez. |
+| RN-012 | Un subtitulado termina `completed` con al menos un idioma guardado o conservado, `failed` con ninguno, nunca mientras uno está retenido. Dos idiomas que terminan a la vez lo cierran una sola vez. |
+| RN-026 | Cada idioma tiene un uuid derivado del subtitulado y del idioma. |
+| RN-027 | Cada paso de un idioma queda en su historial y se avisa con `caption_published`, `caption_failed` o `caption_canceled`. |
+| RN-029 | El texto del original se conserva mientras un idioma está fallido. |
+| RN-031 | Las opciones de transcripción que pidió una revisión se envían con cada transcripción posterior. |
 | RN-015 | Cada mensaje se aplica una vez, y cualquier orden de llegada lleva al mismo estado. |
 | RN-019 | Otro servicio ocupado hace esperar a un trabajo sin gastar intento; un recurso que falta falla con `<service>_not_found` y otro rechazo con `<service>_rejected`. |
 | RN-020 | Lo que informan la transcripción o una traducción se guarda, y las pistas afectadas se retienen. |

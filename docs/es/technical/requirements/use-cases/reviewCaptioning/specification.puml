@@ -14,16 +14,16 @@ state "reviewCaptioning" as reviewCaptioning {
   state " " as Canceled
 
   [*] --> Held : System holds the tracks, waits in needs_review\nand publishes captioning_review_required
-  Held --> Read : Reviewer lists needs_review or reads the captioning;\nSystem shows the review and the held tracks
+  Held --> Read : Reviewer lists needs_review, reads the captioning\nand the held text (content, 404 content_not_kept);\nSystem shows the review and the held languages
   Held --> Canceled : Requester, order or file_deleted cancels;\nSystem cancels it with its held tracks
   Read --> Asked : Reviewer sends approve, retranscribe or reject
-  Asked --> Refused : System answers 401, 403, 404,\nor 409 not_in_review when it no longer waits
+  Asked --> Refused : System answers 400 for a body it does not take,\n401, 403, 404, or 409 not_in_review when it no longer waits
   Asked --> Publishing : approve: System moves it to publishing,\nqueues the held tracks and answers 202
-  Asked --> Again : retranscribe: System discards tracks and review,\nmoves it to waiting with new request names, answers 202
-  Asked --> Rejected : reject: System fails it with review_rejected,\npublishes captioning_failed and answers 200
+  Asked --> Again : retranscribe, with or without transcript_mode\nand region_max_seconds: System keeps the options,\ndiscards languages and review, moves it to waiting\nwith new request names, answers 202
+  Asked --> Rejected : reject: System fails each held language\nwith review_rejected (caption_failed), answers 200
   Publishing --> [*] : System stores the tracks and closes the captioning
   Again --> [*] : continues with captionFile from its start
-  Rejected --> [*]
+  Rejected --> [*] : System ends it completed when a language was stored,\nfailed with review_rejected when none was
   Refused --> [*]
   Canceled --> [*]
 }

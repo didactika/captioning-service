@@ -1,0 +1,51 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Requester" as R
+participant "CaptioningsController" as CC
+participant "CaptioningsService" as CS
+participant "CaptioningLedger" as L
+database "PostgreSQL" as D
+participant "RetranslationRunner" as RT
+participant "Dispatcher" as DI
+participant "EventOutbox" as O
+
+R -> CC : POST /v1/captionings/{uuid}/languages/{language}/retry
+CC -> CS : retry(requester, uuid, language)
+CS -> D : el subtitulado, solo del propio solicitante
+alt no existe o es de otro solicitante
+  CC --> R : 404 not_found
+else existe
+  CS -> L : languageRetried(uuid, language)
+  L -> D : SELECT ... FOR UPDATE; sus idiomas
+  alt no tiene ese idioma
+    L --> CS : unknown_language
+    CC --> R : 404 not_found
+  else no está fallido (o se reintentó a la vez)
+    L --> CS : not_failed
+    CC --> R : 409 language_not_failed
+  else rechazado, sin texto o transcripción fallida
+    L --> CS : not_retryable
+    CC --> R : 409 language_not_retryable
+  else terminado y el archivo tiene otro subtitulado en curso
+    L --> CS : file_busy
+    CC --> R : 409 captioning_in_progress
+  else una traducción
+    L -> D : subtitulado a TRANSLATION_REQUESTED (reabierto: historial,\nfinished_at y failure vaciados, plazo)
+    L -> D : idioma PENDING, attempts + 1, translation_uuid nuevo,\nhistorial retry_requested; RETRANSLATION encolado
+    CC --> R : 202 el subtitulado
+    RT -> D : el idioma PENDING y el texto del original
+    RT -> DI : callApi(translate_content) con SERVICES_TRANSPORT=api
+    RT -> L : retranslationSent(uuid, language)
+    L -> O : translate_content (bus), TRANSLATION_POLL (api, both)
+  else el original
+    L -> D : subtitulado a PUBLISHING, idioma READY,\nattempts + 1, historial; TRACK_PUBLICATION encolado
+    CC --> R : 202 el subtitulado
+  end
+end
+== Como en Subtitular un archivo (UC-004), para este idioma ==
+L -> O : caption_published o caption_failed (track.uuid)
+L -> O : captioning_completed o captioning_failed de nuevo
+@enduml

@@ -15,7 +15,9 @@ sourceOfTruth: code
 | Entrada y lectura de subtitulados | clase | `src/modules/captionings/captionings.service.ts` | sí |
 | Cambios de estado de un subtitulado | clase | `src/modules/captionings/captioning-ledger.ts` | sí |
 | Conjuntos de estados (con plazo, activos, finales; pistas abiertas, sin terminar, finales) | constantes | `src/modules/captionings/captioning-statuses.ts` | sí |
-| Revisión de un subtitulado: lo informado, pistas retenidas, decisiones | tipos, clase | `src/types/captionings/review.types.d.ts`, `src/modules/captionings/captioning-ledger.ts` (`trackReady`, `reviewRequired`, `approved`, `retranscribed`, `rejected`) | sí |
+| Revisión de un subtitulado: lo informado, pistas retenidas, decisiones, opciones de transcripción | tipos, clase | `src/types/captionings/review.types.d.ts`, `src/modules/captionings/captioning-ledger.ts` (`trackReady`, `reviewRequired`, `approved`, `retranscribed`, `rejected`) | sí |
+| Registros de idioma: uuid, historial, eventos, reintento, texto conservado | clase, tipos | `src/modules/captionings/captioning-ledger.ts` (`languageRetried`, `moveTracks`, `stepped`, `failTracks`, `closeTracks`, `close`, `releaseText`), `src/modules/captionings/request-uuids.ts`, `src/types/captionings/captioning-ledger.types.d.ts` | sí |
+| Retraducción de un idioma reintentado | ejecutor | `src/modules/work/retranslation.runner.ts` | sí |
 | Nombres de las peticiones a los demás servicios | clase | `src/modules/captionings/request-uuids.ts` | sí |
 | Plazos de un subtitulado | clase | `src/modules/worker/captioning-sweeper.ts` | sí |
 | Lo que dicen los demás servicios | clase | `src/modules/captionings/inbound.service.ts` | sí |

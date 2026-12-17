@@ -21,7 +21,9 @@ alt some tracks HELD, every other one ended
 end
 
 == The decision ==
-R -> CC : POST /v1/captionings/{uuid}/approve | retranscribe | reject
+R -> CC : GET /v1/captionings/{uuid}/languages/{language}/content
+CC --> R : 200 text/vtt (held text), or 404 content_not_kept
+R -> CC : POST /v1/captionings/{uuid}/approve | retranscribe {transcript_mode?, region_max_seconds?} | reject
 CC -> CS : review(uuid, decision)
 CS -> D : find the captioning (any requester)
 alt not found
@@ -36,12 +38,19 @@ else found
     L -> D : PUBLISHING (review_approved), HELD tracks READY,\nTRACK_PUBLICATION per held track
     CC --> R : 202 publishing
   else retranscribe
-    L -> D : WAITING, retranscriptions + 1, tracks and parts deleted,\nreview emptied, CAPTIONING_START
+    L -> D : WAITING, retranscriptions + 1, languages and parts deleted,\nreview emptied, transcription options kept, CAPTIONING_START
     CC --> R : 202 waiting
   else reject
-    L -> D : FAILED review_rejected, HELD tracks FAILED
-    L -> O : captioning_failed, cancel orders
-    CC --> R : 200 failed
+    L -> D : HELD languages FAILED (review_rejected), history
+    L -> O : caption_failed per held language
+    alt a language was stored before
+      L -> D : COMPLETED
+      L -> O : captioning_completed
+    else none was
+      L -> D : FAILED review_rejected
+      L -> O : captioning_failed
+    end
+    CC --> R : 200 completed or failed
   end
   opt the decision was taken
     CC -> D : audit <decision>_captioning

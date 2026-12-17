@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Requester" as user <<actor>>
+class "Captionings API" as api <<boundary>>
+class "Captioning reader" as reader <<control>>
+class "Captioning ledger" as ledger <<control>>
+class "Retranslation runner" as retranslation <<control>>
+class "Publication runner" as publication <<control>>
+class "Translation poll / Order consumer" as inbound <<boundary>>
+class "Event outbox" as outbox <<control>>
+class "Captioning" as captioning <<entity>>
+class "Language" as language <<entity>>
+class "Remote request" as remote <<entity>>
+class "Job" as job <<entity>>
+
+user --> api : 1: lee el idioma y después lo reintenta
+api --> reader : 2: subtitulado propio, el idioma
+api --> ledger : 3: languageRetried(uuid, language)
+ledger --> captioning : 4: bloqueado; reabierto en translation_requested\no publishing, historial
+ledger --> language : 5: de failed a pending (o ready),\nattempts + 1, historial, uuid de petición nuevo
+ledger --> job : 6: RETRANSLATION o TRACK_PUBLICATION
+retranslation --> remote : 7: un destino, texto del original
+retranslation --> outbox : 8: translate_content (bus)
+publication --> language : 7b: guardado de nuevo
+inbound --> ledger : 9: resultado por su propio uuid de petición
+ledger --> outbox : 10: caption_published o caption_failed,\ndespués captioning_completed o captioning_failed
+@enduml

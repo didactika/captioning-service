@@ -97,3 +97,4 @@ Only the table of applied migrations, `_prisma_migrations`, lives in `public`. T
 | UC-007 | [Operate the service](./use-cases/operateService/README.md) | [sequence](./use-cases/operateService/sequence.svg) |
 | UC-008 | [Create keys](./use-cases/createKeys/README.md) | [sequence](./use-cases/createKeys/sequence.svg) |
 | UC-009 | [Review a captioning](./use-cases/reviewCaptioning/README.md) | [sequence](./use-cases/reviewCaptioning/sequence.svg) |
+| UC-010 | [Retry a language](./use-cases/retryLanguage/README.md) | [sequence](./use-cases/retryLanguage/sequence.svg) |
