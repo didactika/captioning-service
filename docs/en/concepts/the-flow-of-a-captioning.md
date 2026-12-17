@@ -18,7 +18,8 @@ The three services are documented on this portal: the file manager service, the 
 | 4. Original track | Writes the transcript as WebVTT and stores it | The file manager stores the caption `es-auto` (for Spanish speech) | `translation_requested`, or `publishing` when there is nothing to translate |
 | 5. Translation | Sends the segments for every other target language | The translation service queues them and translates them, keeping their times | `translation_requested`, then `translating` |
 | 6. Translated tracks | Writes each language as WebVTT and stores it | The file manager stores `en-auto`, `pt-auto`… | `translating`, then `publishing` once every text is ready |
-| 7. End | Closes the captioning when every track has ended | Nothing | `completed`, `completed_with_failures`, `failed` |
+| 7. End | Closes the captioning when every language has ended | Nothing | `completed` (at least one language stored or kept), `failed` (none) |
+| 8. Retry (optional) | Asks again for a failed language, translating it again or storing it again | The translation service or the file manager, as in steps 5 and 6 | Back to `translation_requested` or `publishing`, then `completed` or `failed` again |
 
 When the transcription service reports stretches it left out of the transcript, or the translation service segments it left without translation, the tracks concerned are held instead of stored in steps 4 and 6, and once every text is ready the captioning waits in `needs_review`, with no deadline, until a person approves it, sends it back to step 3 or rejects it; see [Review a captioning](page:guides/review-a-captioning).
 
@@ -106,7 +107,7 @@ When the transcript is whole:
 - otherwise, if the transcript has no segment, the medium holds no speech: the captioning ends `completed`, with no tracks and `language: null`;
 - otherwise the language of the speech is, in this order, the one in the transcript, the one detected, the one asked for, or `und` when none is known. The transcript becomes the original track in that language, written as WebVTT, and its publication is queued.
 
-This service stores: the WebVTT of the track, its fingerprint and the model the transcription service named, until the track is stored.
+This service stores: the record of every language of the captioning, each with its uuid (derived from the captioning and the language), its status and its history; and the WebVTT of the original, its fingerprint and the model the transcription service named. The text of the original is kept after it is stored for as long as a failed language may need it to be translated again (see [8. Retry](#8-retry)).
 
 ## 5. Translation
 
@@ -118,14 +119,14 @@ Otherwise, the worker sends the translation service a request at once, with a `r
 - with `api`, as `POST /v1/translations`, with the key of `TRANSLATION_KEY_FILE`;
 - with `both`, as the order, with the API as a fallback.
 
-The captioning stores `translation.uuid` and creates one `pending` track per target language.
+The captioning stores `translation.uuid`, and every translated language is `pending` with that `request.uuid` as its own `translation.uuid`.
 
 The translation service answers per language:
 
 | Answer | What this service does |
 |---|---|
 | `translation_completed` for one language, in one or several ordered parts | Keeps each part; when all have arrived, joins them, checks their fingerprint and writes the track |
-| `translation_failed` with `target_language` | Fails that track with `translation_<code>` |
+| `translation_failed` with `target_language` | Fails that language with `translation_<code>` and publishes `caption_failed` |
 | `translation_failed` without `target_language` | Fails every translated track still pending |
 | `translation_request_completed` | Fails the tracks of the languages it lists as failed, and with `translation_not_reported` those of the languages it does not name; the languages done wait for their results, which may still be on their way |
 | `translation_canceled` | Nothing when this service asked for it; otherwise fails the open translated tracks with `translation_canceled` |
@@ -156,11 +157,21 @@ The track is `storing` (`waiting_on: file_manager.store`) until the answer arriv
 
 The worker reads the caption with that key (`GET /v1/files/{uuid}/attachments/caption/{key}`). If it exists and its origin is `manual`, the track ends `kept` and nothing is written. Otherwise it writes the caption with `PUT` on the same address, with `If-None-Match: *` when none existed or `If-Match` with the version it read when a generated one existed. If the caption changed between the read and the write, the file manager refuses the write and the job tries again, reading again; if a person put a caption there meanwhile, the track ends `kept`. The key needs the scope `attachments:write` of the file manager.
 
-Once stored or kept, the content of the track is forgotten and `caption_published` is published.
+Once stored or kept, the content of a translation is forgotten and `caption_published` is published, with the uuid of the language. A language that fails publishes `caption_failed` with its failure.
 
 ## 7. End
 
-When the last track ends, the captioning closes: `completed` when every track is `stored` or `kept`, `completed_with_failures` when at least one is and at least one failed, `failed` when none is, with the reason of its strongest track (that of the original track when it failed by itself, otherwise of the first failed translation). `captioning_completed` says which, in `status`, and lists the outcome of each track. The parts of results still kept are deleted, and the read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set.
+When the last language ends, the captioning closes: `completed` when at least one language is `stored` or `kept`, whatever happened to the others, with the number that failed in the last step of its history (`1 of 3 languages failed`); `failed` when none is, with the reason of its strongest language (that of the original when it failed by itself, otherwise of the first failed translation). Each language keeps its own outcome: `captioning_completed` lists every one, with its uuid, its status and, when it failed, its reason. The text of the original is forgotten unless a language failed.
+
+## 8. Retry
+
+A failed language is asked for again with `POST /v1/captionings/{uuid}/languages/{language}/retry` (see [Follow and cancel](page:guides/follow-and-cancel)):
+
+- A translation is translated again from the text of the original, kept for that: a job `RETRANSLATION` sends a request of its own, with a new `request.uuid` derived from the captioning, the language and its attempt, and that one language as target. Its answers change only that language.
+- The original is stored again, when its store failed.
+- A captioning that had ended moves back to `translation_requested` or `publishing`, with the reason in its history, and closes again by the same rules once its languages end, with a new `captioning_completed` or `captioning_failed`.
+
+A captioning whose transcription failed has no text to retry from: it is asked for again as a whole. The parts of results still kept are deleted, and the read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set.
 
 ## When a service is down
 
@@ -179,7 +190,7 @@ When the last track ends, the captioning closes: `completed` when every track is
 
 Every stage of a captioning may go a time of its own without progress: `TIMEOUT_<STATUS>_SECONDS`, generous for the queues of the transcription and translation services (three days to be started, twelve hours while running), six hours for the other stages. The time counts from the last progress: every move and every message of the other services about the captioning (`media_requested`, `transcription_started`, `language_detected`, a part of a result, `translation_started`, an answer of the file manager) starts it again, by the clock of the database, in `deadline_at`.
 
-The worker looks for captionings past their deadline every `SWEEP_INTERVAL_MS`. The first time, it sends the order of the stage again, the same order with the same `request.uuid`, which the other service takes once; through the API, it queues the poll of the stage again. The second time, the stage fails with `<stage>_timeout`: before the translation, the captioning fails; in the translation, its open translated tracks fail and it goes on with what it has; in `publishing`, its open tracks fail and it closes with what was stored.
+The worker looks for captionings past their deadline every `SWEEP_INTERVAL_MS`. The first time, it sends the order of the stage again, the same order with the same `request.uuid`, which the other service takes once; through the API, it queues the poll of the stage again. The second time, the stage fails with `<stage>_timeout`: before the translation, the captioning fails; in the translation, its open translated languages fail and it goes on with what it has; in `publishing`, its open languages fail and it closes with what was stored. A failed language may then be retried.
 
 An order the publisher cannot deliver because no queue is bound to its routing key is tried every `OUTBOX_ORDER_RETRY_MS` up to `OUTBOX_ORDER_MAX_ATTEMPTS` times; then its stage fails with `<stage>_order_undelivered`.
 
@@ -187,4 +198,4 @@ Every captioning is sent at once: the queues are those of the transcription and 
 
 ## Cancellation
 
-A captioning canceled, or whose file the file manager deleted (`file_deleted`), tells the service working on it: the transcription service while it is transcribing, the translation service while it is translating. With orders on the bus it sends `cancel_transcription` or `cancel_translation`; with `SERVICES_TRANSPORT=api` a `REMOTE_CANCELLATION` job calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A call through their API that was on its way when the captioning was canceled is canceled as soon as it returns. The read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set. A `REMOTE_CANCELLATION` that fails waits longer each round, up to twelve hours, and after the last the operators get `notification_generated` with `remote_cancel_undelivered`. Whatever the other services still produce for it is discarded when it arrives, except a caption the file manager stored meanwhile: the attachment exists, so the track is recorded `stored` and `caption_published` says `after_end`. See [Follow and cancel](page:guides/follow-and-cancel).
+A captioning canceled, or whose file the file manager deleted (`file_deleted`), tells the service working on it: the transcription service while it is transcribing, the translation service while it is translating. With orders on the bus it sends `cancel_transcription` or `cancel_translation`; with `SERVICES_TRANSPORT=api` a `REMOTE_CANCELLATION` job calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A call through their API that was on its way when the captioning was canceled is canceled as soon as it returns. The read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set. A `REMOTE_CANCELLATION` that fails waits longer each round, up to twelve hours, and after the last the operators get `notification_generated` with `remote_cancel_undelivered`. Each language that had not ended is canceled, with `caption_canceled`. Whatever the other services still produce for it is discarded when it arrives, except a caption the file manager stored meanwhile: the attachment exists, so the language is recorded `stored` and `caption_published` says `after_end`. See [Follow and cancel](page:guides/follow-and-cancel).

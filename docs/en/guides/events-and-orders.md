@@ -30,9 +30,11 @@ Every message travels on the exchange with the routing key `<namespace>.<name>`,
 | `captioning.caption_file` | Order | You | You want a file captioned |
 | `captioning.cancel_captioning` | Order | You | You no longer want a captioning |
 | `captioning.captioning_started` | Event | The service | A captioning was created |
-| `captioning.caption_published` | Event | The service | A track was stored, or a caption of a person was kept |
+| `captioning.caption_published` | Event | The service | A language was stored, or a caption of a person was kept |
+| `captioning.caption_failed` | Event | The service | A language failed; it may be retried |
+| `captioning.caption_canceled` | Event | The service | A language was canceled with its captioning |
 | `captioning.captioning_review_required` | Event | The service | Every text is ready and the transcription or a translation reported stretches to check; the tracks concerned are held until a person decides ([Review a captioning](page:guides/review-a-captioning)) |
-| `captioning.captioning_completed` | Event | The service | Every track has ended, at least one stored or kept, or the medium had no speech |
+| `captioning.captioning_completed` | Event | The service | Every language has ended, at least one stored or kept, or the medium had no speech; again when a retry reopened it |
 | `captioning.captioning_failed` | Event | The service | The captioning cannot be completed |
 | `captioning.captioning_canceled` | Event | The service | It was canceled, by request or because its file was deleted |
 | `captioning.notification_generated` | Event | The service | A background job ended in failure; meant for operators |
@@ -85,7 +87,7 @@ Publish `captioning.cancel_captioning`:
 }
 ```
 
-It does what `DELETE /v1/captionings/{uuid}` does: the captioning in progress is canceled with its open tracks, the work asked of the transcription and translation services is canceled (by orders on the bus, or through their API with `SERVICES_TRANSPORT=api`), and `captioning_canceled` is published. A captioning that has ended stays as it is. If the cancellation arrives before the order that asks for the captioning, the service stores a canceled captioning with that `uuid` and publishes nothing; the later `caption_file` creates no work and publishes nothing either.
+It does what `DELETE /v1/captionings/{uuid}` does: the captioning in progress is canceled with its open languages (each with `caption_canceled`), the work asked of the transcription and translation services is canceled (by orders on the bus, or through their API with `SERVICES_TRANSPORT=api`), and `captioning_canceled` is published. A captioning that has ended stays as it is. If the cancellation arrives before the order that asks for the captioning, the service stores a canceled captioning with that `uuid` and publishes nothing; the later `caption_file` creates no work and publishes nothing either.
 
 ## Listen to the events
 
@@ -102,10 +104,12 @@ captioning.captioning_canceled
 A captioning into English and Portuguese that completes publishes:
 
 1. `captioning_started`, once, when it is created;
-2. `caption_published` for each track, as each one is stored or kept;
-3. `captioning_completed`, once, when every track has ended.
+2. `caption_published` for each language, as each one is stored or kept, or `caption_failed` for one that fails;
+3. `captioning_completed`, when every language has ended and at least one was stored or kept, or `captioning_failed` when none was.
 
-When the transcription or a translation reports stretches it could not do well, `captioning_review_required` comes before the end, and the end waits for a person: approved, the held tracks are published and `captioning_completed` follows; rejected, `captioning_failed` with `review_rejected`; sent back to the transcription, the same captioning starts again and publishes its events anew. Bind `captioning.captioning_review_required` too if someone of yours reviews.
+A failed language retried through the API reopens its captioning: its events follow again (`caption_published` or `caption_failed`), and the captioning ends again with a new `captioning_completed` or `captioning_failed`. Take the last one as the outcome, and the uuid of each language (`track.uuid`, the same on every retry) to match the events of one language.
+
+When the transcription or a translation reports stretches it could not do well, `captioning_review_required` comes before the end, and the end waits for a person: approved, the held tracks are published and `captioning_completed` follows; rejected, each held language publishes `caption_failed` with `review_rejected` and the captioning ends `captioning_completed` when a language had been stored, `captioning_failed` when none was; sent back to the transcription, the same captioning starts again and publishes its events anew. Bind `captioning.captioning_review_required` too if someone of yours reviews.
 
 ```json
 {
@@ -125,7 +129,7 @@ When the transcription or a translation reports stretches it could not do well, 
   "fired_at": "2026-12-11T09:02:18.300Z",
   "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" },
   "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" },
-  "track": { "language": "es", "kind": "original", "key": "es-auto", "status": "stored" }
+  "track": { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "key": "es-auto", "status": "stored" }
 }
 ```
 
@@ -137,16 +141,17 @@ When the transcription or a translation reports stretches it could not do well, 
   "fired_at": "2026-12-11T09:02:31.400Z",
   "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" },
   "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" },
+  "status": "completed",
   "language": "es",
-  "tracks": [
-    { "language": "es", "kind": "original", "status": "stored", "key": "es-auto" },
-    { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" },
-    { "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }
+  "languages": [
+    { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "status": "stored", "key": "es-auto" },
+    { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" },
+    { "uuid": "a4a06b82-046f-554e-b22f-1e7ffb7585c9", "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }
   ]
 }
 ```
 
-`language` is the language of the speech, or `null` when the medium had none, in which case `tracks` is empty. A track that failed carries its `reason_code`. With every track stored or kept, `status` is `completed`; with some failed, `completed_with_failures`.
+`language` is the language of the speech, or `null` when the medium had none, in which case `languages` is empty. A language that failed carries its `reason_code`. `status` is always `completed`: `completed_with_failures` is no longer published, and each language tells its own outcome.
 
 ### A failed captioning
 

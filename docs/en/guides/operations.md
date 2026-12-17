@@ -34,7 +34,7 @@ It needs `operations:read`.
 
 | Field | Meaning |
 |---|---|
-| `type` | The job type: `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
+| `type` | The job type: `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `RETRANSLATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
 | `pending` | Waiting for a worker, including jobs that wait for the in-flight limits or for the next poll |
 | `processing` | Being run now |
 | `retrying` | Failed at least once and waiting for their next attempt |
@@ -126,7 +126,7 @@ The worker deletes what has passed its retention once every `RETENTION_INTERVAL_
 
 | Data | Table | Kept for | Variable |
 |---|---|---|---|
-| Ended captionings, with their tracks and history | `captioning.captioning`, `captioning.track` | 30 days after they ended | `RETENTION_REQUEST_DAYS` |
+| Ended captionings, with their languages and history (and the text of the original while a language is failed) | `captioning.captioning`, `captioning.track` | 30 days after they ended | `RETENTION_REQUEST_DAYS` |
 | Jobs completed, canceled or skipped | `operations.process_queue` | 7 days | `RETENTION_FINISHED_JOB_DAYS` |
 | Jobs failed | `operations.process_queue` | 30 days | `RETENTION_FAILED_JOB_DAYS` |
 | Calls to other services | `operations.service_call` | 30 days | `RETENTION_SERVICE_CALL_DAYS` |
@@ -142,6 +142,7 @@ With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned liv
 |---|---|---|
 | `notification_generated` | The bus, routing key `captioning.notification_generated` | By `notification.kind`: `captioning_job_failed`, a job ran out of attempts and failed a track or a captioning (`details` says which job, which captioning, which language and why); `remote_cancel_undelivered`, the other services could not be told, through their API, that a captioning ended, after about a day of rounds (its transcription or translation may still run, its read grants may still work until they expire); `service_access_denied`, another service answers `401` or `403` to the key of this one, at most every fifteen minutes per process |
 | Captionings `failed` | `GET /v1/captionings?status=failed` | Read `failure.reason_code` of each |
+| Languages `failed` in captionings that completed | `GET /v1/captionings?language_status=failed`, or the event `caption_failed` | A captioning completes when one language was stored; read `failure` of each failed language and retry it once the cause is fixed |
 | `oldest_pending_seconds` of `CAPTIONING_START` | The queue | How long captionings wait for a worker to start them; they are sent to the transcription service at once, which keeps its own queue |
 | Captionings in `needs_review` | `GET /v1/captionings?status=needs_review` with `captionings:read_all`, or the event `captioning_review_required` | Captionings whose tracks are held until a person decides; they have no deadline and wait for ever. See [Review a captioning](page:guides/review-a-captioning) |
 | `deadline_at` and `waiting_on` of the captionings in progress | `GET /v1/captionings/{uuid}`, or the list by status | What each one waits for and until when. Past its deadline the worker sends the order of the stage again once, and then fails it with `<stage>_timeout`; the log of the worker says `Swept:` with how many were sent again, timed out, reconciled and given up |

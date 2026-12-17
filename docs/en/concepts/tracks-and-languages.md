@@ -1,6 +1,6 @@
 ---
 title: Tracks and languages
-summary: Which tracks a file gets, how they are named and labelled, the default target languages, how the language of the speech is found, which media are captioned on their own, and when captions already on a file are kept or replaced.
+summary: Which tracks a file gets, how each language is a record of its own and retried on its own, how they are named and labelled, the default target languages, how the language of the speech is found, which media are captioned on their own, and when captions already on a file are kept or replaced.
 order: 40
 ---
 
@@ -19,6 +19,36 @@ For example, with `DEFAULT_TARGET_LANGUAGES=en,fr,pt`, a video spoken in Spanish
 
 A medium without speech gets no track: its captioning ends `completed` with `language: null`.
 
+## Every language is a record
+
+Each track is a *language* of its captioning, with a life of its own, listed in `languages` and readable alone at `GET /v1/captionings/{uuid}/languages/{language}`:
+
+| Field | Meaning |
+|---|---|
+| `uuid` | Derived from the captioning and the language (a UUID version 5): the same on every retry, and in every event about the language (`caption_published`, `caption_failed`, `caption_canceled`, `captioning_completed`) |
+| `status` | `pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed` or `canceled` |
+| `history` | Every move, with its time and, when it matters, why: a failure code, `review_approved`, `retry_requested` |
+| `failure` | Why it failed, by itself (`cause: track`) or with its captioning (`cause: captioning`) |
+| `attempts` | 1, and one more for every retry |
+| `translation.uuid` | The `request.uuid` of the translation that produced it; a retry sends a new one |
+
+The original and every translation share the one transcription of the captioning: a translation is translated from the text of the original.
+
+A captioning ends `completed` once every language ended and at least one was stored or kept, `failed` when none was. A language that failed does not make the captioning fail: it keeps its own outcome, and it may be asked for again on its own.
+
+## Retrying a language
+
+`POST /v1/captionings/{uuid}/languages/{language}/retry` asks again for a failed language; see [Follow and cancel](page:guides/follow-and-cancel).
+
+- A translation is translated again from the text of the original, with a new `request.uuid` (`translation.uuid`) that counts the attempts; sending the same retry twice translates once.
+- The original is stored again, when its store failed.
+- A captioning that had ended is reopened and ends again.
+- A language a review rejected, or of a captioning whose transcription failed, cannot be retried (`409 language_not_retryable`): the captioning is asked for again as a whole.
+
+### How long the text is kept
+
+The text of a translation is forgotten once it is stored or failed: a retry translates it again. The text of the original is kept, even after it is stored, while any language of the captioning is failed, so that a retry can translate from it or store it again; it is forgotten once every language ended without a failure (stored, kept or canceled), and in any case with the captioning, `RETENTION_REQUEST_DAYS` after it ended. `content_kept` says whether the text of a language is kept, and `GET /v1/captionings/{uuid}/languages/{language}/content` reads it while it is, as WebVTT.
+
 ## Target languages
 
 | Setting | Default | Effect |
@@ -31,7 +61,7 @@ A language is a code of two or three letters in lower case, with an optional reg
 
 Through the API, more languages than `MAX_TARGETS` are refused with `422 too_many_languages`, also when they come from `DEFAULT_TARGET_LANGUAGES`. Through the order `caption_file`, the captioning is stored and ends at once in `captioning_failed` with `request_too_many_languages`. Automatic captioning uses the first `MAX_TARGETS` languages of `DEFAULT_TARGET_LANGUAGES`.
 
-Whether a language can be translated depends on the translation service. A language it cannot translate into fails only its own track, with a code such as `translation_pair_unsupported`; the other tracks are stored.
+Whether a language can be translated depends on the translation service. A language it cannot translate into fails only its own track, with a code such as `translation_pair_unsupported`; the other tracks are stored, and the captioning completes.
 
 ## The language of the speech
 

@@ -43,11 +43,14 @@ The collection already uses **Bearer Token** authorization with `{{key}}` as the
 | `captionings` | Ask for the captioning of a file (Speech in Spanish, into English and Portuguese) | `POST /v1/captionings`, with every option | `captionings:write` |
 | `captionings` | Ask for the captioning of a file (Caption again, replacing the automatic captions it has) | `POST /v1/captionings`, with `force: true` | `captionings:write` |
 | `captionings` | List captionings, newest first | `GET /v1/captionings` | `captionings:read` |
-| `captionings` | Read a captioning: status, tracks, the requests sent to the other services and its history | `GET /v1/captionings/:uuid` | `captionings:read` |
+| `captionings` | Read a captioning: status, languages, the requests sent to the other services and its history | `GET /v1/captionings/:uuid` | `captionings:read` |
 | `captionings` | Cancel a captioning in progress, and the work asked of the other services | `DELETE /v1/captionings/:uuid` | `captionings:write` |
+| `captionings` | Read one language of a captioning: its uuid, status, history, failure and attempts | `GET /v1/captionings/:uuid/languages/:language` | `captionings:read` |
+| `captionings` | Read the text of a language, in WebVTT, while the service keeps it | `GET /v1/captionings/:uuid/languages/:language/content` | `captionings:read` or `captionings:review` |
+| `captionings` | Ask again for a failed language of a captioning | `POST /v1/captionings/:uuid/languages/:language/retry` | `captionings:write` |
 | `captionings` | Approve a captioning that waits for a review: its held tracks are stored | `POST /v1/captionings/:uuid/approve` | `captionings:review` |
 | `captionings` | Send a captioning that waits for a review back to the transcription | `POST /v1/captionings/:uuid/retranscribe` | `captionings:review` |
-| `captionings` | Reject a captioning that waits for a review: it fails and nothing is stored | `POST /v1/captionings/:uuid/reject` | `captionings:review` |
+| `captionings` | Reject a captioning that waits for a review: its held languages fail and nothing more is stored | `POST /v1/captionings/:uuid/reject` | `captionings:review` |
 | `contracts` | The contract of this HTTP API, as JSON | `GET /v1/openapi.json` | `captionings:read` |
 | `contracts` | The contract of this HTTP API, as YAML | `GET /v1/openapi.yaml` | `captionings:read` |
 | `contracts` | The contract of the messages of the service, as JSON | `GET /v1/asyncapi.json` | `captionings:read` |
@@ -98,11 +101,11 @@ The request **(Caption again, replacing the automatic captions it has)** adds `"
 
 Open **Read a captioning…**. In the **Params** tab, the path variable `uuid` holds the uuid of the example; set it to the `uuid` of your captioning. Send it every few seconds until `status` is `completed`, `failed` or `canceled`. To avoid copying the uuid into every request, add a collection variable `uuid` and write `{{uuid}}` as the value of the path variable.
 
-The answer shows `transcription.uuid` and `translation.uuid`, the requests sent to the other services, and the `tracks` with their keys in the file manager. The captions themselves are read from the file manager.
+The answer shows `transcription.uuid` and `translation.uuid`, the requests sent to the other services, and the `languages` with their keys in the file manager, their status, history and attempts. A failed language is retried with **Ask again for a failed language of a captioning**, setting the path variables `uuid` and `language`. The captions themselves are read from the file manager.
 
 ## 7. List, cancel and look at the service
 
-**List captionings, newest first** has five query parameters, `limit`, `cursor`, `status`, `reference` and `file_uuid`, all disabled, with example values. Tick only the ones you use and set their values: an example value left ticked filters the list by that value, or starts it at the wrong place.
+**List captionings, newest first** has eight query parameters, `limit`, `cursor`, `status`, `reference`, `reference_prefix`, `file_uuid`, `language` and `language_status`, all disabled, with example values. Tick only the ones you use and set their values: an example value left ticked filters the list by that value, or starts it at the wrong place.
 
 **Cancel a captioning…** answers `202` with the captioning in the status `canceled`, or unchanged when it had already ended.
 

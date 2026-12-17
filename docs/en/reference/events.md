@@ -57,8 +57,10 @@ For the messages of the other services, only the fields this service reads are d
 | `translation.cancel_translation` | Order | Sent, with `bus` or `both` | A captioning that was translating ended or was canceled |
 | `file-manager.revoke_read_grant` | Order | Sent, with `FILE_MANAGER_TRANSPORT=bus` and `FILE_MANAGER_REVOKES_BY_BUS=true` | A captioning that had read grants ended, or a grant arrived after it ended |
 | `captioning.captioning_started` | Event | Published | A captioning was created |
-| `captioning.caption_published` | Event | Published | A track was stored or kept |
-| `captioning.captioning_completed` | Event | Published | Every track has ended |
+| `captioning.caption_published` | Event | Published | A language was stored or kept |
+| `captioning.caption_failed` | Event | Published | A language failed |
+| `captioning.caption_canceled` | Event | Published | A language was canceled with its captioning |
+| `captioning.captioning_completed` | Event | Published | Every language has ended and at least one was stored or kept |
 | `captioning.captioning_failed` | Event | Published | The captioning cannot be completed |
 | `captioning.captioning_review_required` | Event | Published | Every text is ready and something was reported to check; its tracks are held |
 | `captioning.captioning_canceled` | Event | Published | It was canceled |
@@ -288,7 +290,7 @@ With `target_language`, fails that track with `translation_<reason_code>`; witho
 
 ### `translation.translation_request_completed`
 
-Fails the tracks of the languages listed as `failed`, with `translation_<reason_code>`, and those of the languages it does not list, with `translation_not_reported`, or with the `failure` of the whole request when `status` is `failed`; the languages `done` wait for their results. `status: partially_completed` therefore ends the captioning `completed_with_failures` once the languages done are stored.
+Fails the tracks of the languages listed as `failed`, with `translation_<reason_code>`, and those of the languages it does not list, with `translation_not_reported`, or with the `failure` of the whole request when `status` is `failed`; the languages `done` wait for their results. `status: partially_completed` therefore ends the captioning `completed` once the languages done are stored, with each failed language in `captioning_completed` and its own `caption_failed`. The events of a language asked for again carry the `request.uuid` of its own translation, and change only that language.
 
 ```json
 { "uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fired_at": "2026-12-11T09:02:31.400Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "status": "completed", "targets": [{ "language": "en", "status": "done" }, { "language": "it", "status": "failed", "reason_code": "pair_unsupported" }] }
@@ -387,13 +389,15 @@ With `bus` or `both`. With `api`, the same body is sent to `POST /v1/translation
 | `target_languages` | The target languages other than that of the speech |
 | `content` | `{"type": "segments", "items": [...]}`: every segment of the transcript |
 
+A failed language asked for again through the API sends a `translate_content` of its own: a new `request.uuid`, derived from the captioning, the language and its attempt (so that the same retry sent twice is one translation), that one language as `target_languages`, and the text of the original language as `content`. It is kept as `translation.uuid` of the language.
+
 ```json
 { "uuid": "29a09220-05f3-44a7-97a3-742f71698fd9", "fired_at": "2026-12-11T09:02:17.800Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "priority": "high" }, "source_language": "es", "target_languages": ["en", "pt"], "content": { "type": "segments", "items": [{ "start_ms": 1200, "end_ms": 4380, "text": "Bienvenidos a la primera sesión del curso." }] } }
 ```
 
 ### `translation.cancel_translation`
 
-With `bus` or `both`, when a captioning that is `translating` fails or is canceled before the translation ended. With `api`, a canceled captioning calls `DELETE /v1/translations/{uuid}` instead, through the job `REMOTE_CANCELLATION`.
+With `bus` or `both`, when a captioning that is `translating` fails or is canceled before the translation ended; one for its translation, and one for each translation of a language asked for again that is still pending. With `api`, a canceled captioning calls `DELETE /v1/translations/{uuid}` instead, through the job `REMOTE_CANCELLATION`.
 
 ```json
 { "uuid": "7638f595-8d85-483f-a109-8b2f33fc3652", "fired_at": "2026-12-11T09:03:10.000Z", "request": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" } }
@@ -421,37 +425,59 @@ A captioning was created. `targets` are the target languages as asked for.
 
 ### `captioning.caption_published`
 
-A track was stored in the file manager (`status: stored`), or a caption put there by a person was kept (`status: kept`).
+A language was stored in the file manager (`status: stored`), or a caption put there by a person was kept (`status: kept`).
 
 | Field | Meaning |
 |---|---|
+| `track.uuid` | The uuid of the language, derived from the captioning and the language: the same in every event about it |
 | `track.language` | Its language |
 | `track.kind` | `original` or `translated` |
 | `track.key` | Its key in the file manager |
 | `track.status` | `stored` or `kept` |
-| `after_end` | Present and `true` when the store answered after the captioning was canceled or failed: the attachment exists all the same |
+| `after_end` | Present and `true` when the store answered after the captioning had ended: the attachment exists all the same |
 
 ```json
-{ "uuid": "4274bb94-f10d-4e8c-92ee-a19237b9f696", "fired_at": "2026-12-11T09:02:18.300Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "language": "es", "kind": "original", "key": "es-auto", "status": "stored" } }
+{ "uuid": "4274bb94-f10d-4e8c-92ee-a19237b9f696", "fired_at": "2026-12-11T09:02:18.300Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "key": "es-auto", "status": "stored" } }
+```
+
+### `captioning.caption_failed`
+
+A language failed, by itself or with its captioning. It can be asked for again with `POST /v1/captionings/{uuid}/languages/{language}/retry`; see [Follow and cancel](page:guides/follow-and-cancel).
+
+| Field | Meaning |
+|---|---|
+| `track` | `uuid`, `language`, `kind` and `status: failed` |
+| `failure` | `stage`, `reason_code` (`<stage>_<cause>`), `message`, `retryable` (always `false` for a language) and `cause`: `track` when it failed by itself, `captioning` when its captioning failed with it open |
+
+```json
+{ "uuid": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b", "fired_at": "2026-12-11T09:02:29.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "campaign:2026-spring:unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "uuid": "49d81100-f337-513f-9392-fa3e11151fb1", "language": "pt", "kind": "translated", "status": "failed" }, "failure": { "stage": "translation", "reason_code": "translation_engine_unavailable", "message": "The translation into this language failed.", "retryable": false, "cause": "track" } }
+```
+
+### `captioning.caption_canceled`
+
+A language that had not ended was canceled with its captioning. `track` has `uuid`, `language`, `kind` and `status: canceled`.
+
+```json
+{ "uuid": "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d", "fired_at": "2026-12-11T09:02:20.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "campaign:2026-spring:unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "track": { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "canceled" } }
 ```
 
 ### `captioning.captioning_completed`
 
-Every track has ended, at least one stored or kept, or the medium had no speech.
+Every language has ended and at least one was stored or kept, or the medium had no speech. A captioning that a retry reopened publishes it again when it ends again: the last one tells the outcome.
 
 | Field | Meaning |
 |---|---|
-| `status` | `completed` when every track was stored or kept, `completed_with_failures` when at least one failed |
+| `status` | Always `completed`. `completed_with_failures` is no longer published: each language tells its own outcome |
 | `language` | The language of the speech; `null` when the medium has none |
-| `tracks[]` | `language`, `kind`, `status` (`stored`, `kept` or `failed`), `key` when it has one, `reason_code` when it failed |
+| `languages[]` | `uuid`, `language`, `kind`, `status` (`stored`, `kept`, `failed` or `canceled`), `key` when it was stored or kept, `reason_code` when it failed or was canceled. Called `tracks` before this version |
 
 ```json
-{ "uuid": "9cdf740d-cfa6-42d6-a83d-f07e938b60c6", "fired_at": "2026-12-11T09:02:31.400Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "status": "completed_with_failures", "language": "es", "tracks": [{ "language": "es", "kind": "original", "status": "stored", "key": "es-auto" }, { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" }, { "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }] }
+{ "uuid": "9cdf740d-cfa6-42d6-a83d-f07e938b60c6", "fired_at": "2026-12-11T09:02:31.400Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "status": "completed", "language": "es", "languages": [{ "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "status": "stored", "key": "es-auto" }, { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" }, { "uuid": "a4a06b82-046f-554e-b22f-1e7ffb7585c9", "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }] }
 ```
 
 ### `captioning.captioning_failed`
 
-The captioning cannot be completed. `failure` has `stage`, `reason_code` (`<stage>_<cause>`), `message` and `retryable`; see [Errors](page:reference/errors).
+The captioning cannot be completed: no language was stored or kept (with the strongest reason of its languages), or it could not go on. `failure` has `stage`, `reason_code` (`<stage>_<cause>`), `message` and `retryable`; see [Errors](page:reference/errors).
 
 ```json
 { "uuid": "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b", "fired_at": "2026-12-11T09:00:01.000Z", "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "failure": { "stage": "file_manager", "reason_code": "file_manager_no_audio", "message": "No rendition of the file has audio.", "retryable": false } }
@@ -459,7 +485,7 @@ The captioning cannot be completed. `failure` has `stage`, `reason_code` (`<stag
 
 ### `captioning.captioning_review_required`
 
-Every text is ready and the transcription or a translation reported something to check: the tracks concerned are held and nothing more is stored until a review decides through the API. `review` lists each stretch: `stage` (`transcription` or `translation`), `language` (of the speech, or the target), `start_ms`, `end_ms` and `reason` (`repetition` for the transcription, `broken` for a translation, at the times of the segment it named). Approved, the held tracks are stored (`caption_published`, `captioning_completed`); rejected, `captioning_failed` with `review_rejected`; sent back to the transcription, a new `transcribe_media` follows.
+Every text is ready and the transcription or a translation reported something to check: the tracks concerned are held and nothing more is stored until a review decides through the API. `review` lists each stretch: `stage` (`transcription` or `translation`), `language` (of the speech, or the target), `start_ms`, `end_ms` and `reason` (`repetition` for the transcription, `broken` for a translation, at the times of the segment it named). Approved, the held tracks are stored (`caption_published`, `captioning_completed`); rejected, each held language fails (`caption_failed` with `review_rejected`) and the captioning ends `captioning_completed` when a language had already been stored, `captioning_failed` with `review_rejected` when none was; sent back to the transcription, a new `transcribe_media` follows.
 
 ```json
 { "uuid": "8f0b2d4f-6a8c-4e0b-9d3f-5b7d9f1b3d5f", "fired_at": "2026-12-11T10:33:40.000Z", "captioning": { "uuid": "3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c", "reference": "course-2026/unit-03" }, "file": { "uuid": "8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b" }, "language": "es", "review": [{ "stage": "transcription", "language": "es", "start_ms": 1833400, "end_ms": 1845100, "reason": "repetition" }, { "stage": "translation", "language": "en", "start_ms": 1846000, "end_ms": 1849200, "reason": "broken" }] }
@@ -467,7 +493,7 @@ Every text is ready and the transcription or a translation reported something to
 
 ### `captioning.captioning_canceled`
 
-The captioning was canceled, by request or because its file was deleted.
+The captioning was canceled, by request or because its file was deleted. Each of its languages that had not ended has its own `caption_canceled` before it.
 
 ```json
 { "uuid": "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fired_at": "2026-12-11T09:03:10.000Z", "captioning": { "uuid": "ec786b8e-9100-44af-aea7-63057c93d17b" }, "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" } }

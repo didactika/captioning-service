@@ -67,23 +67,26 @@ Each target language arrives on its own, as the event `translation_completed`, p
 
 ### 5. Publication of each track
 
-Each track is stored by its own `TRACK_PUBLICATION` job, so a track never waits for another. The caption is written only if the file has no caption with that key, or if the one there was generated and has not changed; a caption put there by a person stays, and the track ends `kept`. A stored track forgets its content; its fingerprint stays. `caption_published` is published for every track `stored` or `kept`. [Tracks and languages](page:concepts/tracks-and-languages) explains the names and the rule.
+Each track is stored by its own `TRACK_PUBLICATION` job, so a track never waits for another. The caption is written only if the file has no caption with that key, or if the one there was generated and has not changed; a caption put there by a person stays, and the track ends `kept`. A stored translation forgets its content; its fingerprint stays. The original keeps its text while a failed language may need it for a retry. `caption_published` is published for every track `stored` or `kept`, `caption_failed` for every one that fails, each with the uuid of the language. [Tracks and languages](page:concepts/tracks-and-languages) explains the names and the rule.
 
 ### 6. End
 
-When every track has ended, the row of the captioning is locked and the captioning is closed once:
+When every language has ended, the row of the captioning is locked and the captioning is closed once:
 
 | Ending | When | Event |
 |---|---|---|
-| `completed` | Every track has ended `stored` or `kept` | `captioning_completed` (`status: completed`), with the outcome of each track |
-| `completed_with_failures` | Every track has ended, at least one `stored` or `kept` and at least one `failed` | `captioning_completed` (`status: completed_with_failures`), with the outcome of each track |
-| `completed` | The medium had no speech | `captioning_completed` with `language: null` and no tracks |
-| `failed` | Every track has ended and none is `stored` or `kept` | `captioning_failed` with the reason of its strongest track |
+| `completed` | Every language has ended and at least one is `stored` or `kept`; the number that failed is in the last step of its history | `captioning_completed` (`status: completed`), with the outcome of each language |
+| `completed` | The medium had no speech | `captioning_completed` with `language: null` and no languages |
+| `failed` | Every language has ended and none is `stored` or `kept` | `captioning_failed` with the reason of its strongest language |
 | `failed` | A step that concerns the whole captioning failed: no audio, the file or the transcription failed, a result did not match, a job ran out of attempts, a deadline passed twice | `captioning_failed` with its `reason_code` |
 | `canceled` | Somebody canceled it, or its file was deleted | `captioning_canceled` |
-| `failed` | A review rejected it (`review_rejected`); nothing more is stored | `captioning_failed` |
+| `completed` or `failed` | A review rejected it: its held languages fail with `review_rejected`, and it ends by the rules above | `caption_failed` for each, then `captioning_completed` or `captioning_failed` |
 
-A captioning ends with exactly one of these three events.
+A captioning ends with exactly one of these three events. A failed language may be asked for again ([Retry](#retry)), which reopens the captioning; it then ends again, with a new one.
+
+### Retry
+
+`POST /v1/captionings/{uuid}/languages/{language}/retry` asks again for a failed language: a translation is sent again to the translation service by a `RETRANSLATION` job, from the text of the original, with a `request.uuid` of its own that counts the attempts; the original is stored again by a `TRACK_PUBLICATION` job. The language moves back to `pending` or `ready`; a captioning that had ended (or waits for a review) moves back to `translation_requested` or `publishing`, and closes again by the same rules.
 
 ## Statuses
 
@@ -97,9 +100,8 @@ A captioning ends with exactly one of these three events.
 | `translating` | The translation service started it |
 | `publishing` | Every text is ready or failed; the stores of the tracks are awaited (`file_manager.store` by the bus, `captioning.job` through the API) |
 | `needs_review` | Every text is ready, and the transcription or a translation reported something to check (`review`): the tracks concerned are `held`, nothing more is stored, it has no deadline and waits for a person (`captioning.review`). See [Review a captioning](page:guides/review-a-captioning) |
-| `completed` | Ended with every track stored or kept, or with no speech |
-| `completed_with_failures` | Ended with at least one track stored or kept and at least one failed |
-| `failed` | Ended without a track, or could not go on; `failure` says in which `stage` and why |
+| `completed` | Ended with at least one language stored or kept, or with no speech; each language tells its own outcome |
+| `failed` | Ended without a language stored, or could not go on; `failure` says in which `stage` and why |
 | `canceled` | Canceled; the tracks still open are canceled with it |
 
 | Track | Meaning |
@@ -110,10 +112,10 @@ A captioning ends with exactly one of these three events.
 | `held` | Its text is ready, but the stage that wrote it reported something to check: it is stored only when a review approves the captioning |
 | `stored` | The file manager stored it |
 | `kept` | A caption put there by a person had its key; it was left as it was |
-| `failed` | It could not be produced or stored; `failure.reason_code` says why, and `failure.cause` whether the track failed by itself (`track`) or with its captioning (`captioning`) |
+| `failed` | It could not be produced or stored; `failure.reason_code` says why, and `failure.cause` whether the track failed by itself (`track`) or with its captioning (`captioning`). A retry moves it back to `pending` or `ready` |
 | `canceled` | Its captioning ended before it did |
 
-`GET /v1/captionings/{uuid}` shows both, with the history of the captioning: every status it went through, when, by the clock of the database, and, when there is one, why.
+`GET /v1/captionings/{uuid}` shows both, with the history of the captioning and of each language: every status it went through, when, by the clock of the database, and, when there is one, why. `GET /v1/captionings/{uuid}/languages/{language}` shows one language.
 
 ## Processes and jobs
 
@@ -125,6 +127,7 @@ A captioning ends with exactly one of these three events.
 | `TRANSLATION_POLL` | Reads the translation through the API of the translation service, with `api` or `both` | `WORKER_CONCURRENCY` (8) |
 | `TRANSLATION_READY` | Joins the result of one language and writes its track | 2 |
 | `TRACK_PUBLICATION` | Stores one track in the file manager | `WORKER_CONCURRENCY` (8) |
+| `RETRANSLATION` | Sends one failed language asked for again to the translation service | `WORKER_CONCURRENCY` (8) |
 | `REMOTE_CANCELLATION` | With `SERVICES_TRANSPORT=api`: tells the transcription or translation service, through its API, that a canceled captioning no longer needs its work | `WORKER_CONCURRENCY` (8) |
 | `RETENTION_CLEANUP` | Deletes what has passed its retention | 1 |
 
@@ -144,7 +147,7 @@ A job ends in one of three ways besides success:
 
 The attempt that reaches `WORKER_MAX_ATTEMPTS` (10 by default) ends the job `FAILED`. With the default, the waits between the ten attempts go up to 2, 4, 8 … 512 seconds and add up to about 8.5 minutes on average and about 17 minutes at most, so a job rides out another service that restarts or is updated. When the last attempt is spent:
 
-- a `TRANSLATION_READY` or `TRACK_PUBLICATION` job fails only its track, and the captioning closes if it was the last open track;
+- a `TRANSLATION_READY`, `TRACK_PUBLICATION` or `RETRANSLATION` job fails only its track, and the captioning closes if it was the last open track;
 - a `REMOTE_CANCELLATION` job changes nothing, because its captioning has already ended; it raises `remote_cancel_undelivered` instead, after rounds that wait up to twelve hours;
 - any other job fails the whole captioning;
 - the reason is `<service>_unavailable` (`file_manager_unavailable`, `transcription_unavailable`, `translation_unavailable`) when the attempts failed because another service did not answer, and `<stage>_retries_exhausted` in the other cases;
@@ -152,7 +155,7 @@ The attempt that reaches `WORKER_MAX_ATTEMPTS` (10 by default) ends the job `FAI
 
 ## Cancellation
 
-`DELETE /v1/captionings/{uuid}`, the order `cancel_captioning` or the event `file_deleted` of the file manager cancels a captioning that is in progress (`waiting` to `publishing`, or `needs_review`). In one transaction it moves to `canceled`, its open tracks move to `canceled`, the parts of results it held are deleted and `captioning_canceled` is published. The work asked of the other services is canceled too, while the captioning is transcribing (the transcription) or translating (the translation, unless it has already ended):
+`DELETE /v1/captionings/{uuid}`, the order `cancel_captioning` or the event `file_deleted` of the file manager cancels a captioning that is in progress (`waiting` to `publishing`, or `needs_review`). In one transaction it moves to `canceled`, its open tracks move to `canceled` (each with `caption_canceled`), the parts of results it held are deleted and `captioning_canceled` is published. The work asked of the other services is canceled too, while the captioning is transcribing (the transcription) or translating (the translation, unless it has already ended):
 
 - with `SERVICES_TRANSPORT` `bus` or `both`, by the orders `cancel_transcription` and `cancel_translation`, written in the same transaction;
 - with `api`, by a `REMOTE_CANCELLATION` job queued in the same transaction, which calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A request the other service no longer knows (`404`) counts as canceled; any other error spends an attempt and is tried again.
@@ -188,6 +191,7 @@ An order `cancel_captioning` may arrive before the order `caption_file` it cance
 | Data | Kept until |
 |---|---|
 | The parts of a result | The result is joined, or the captioning ends |
-| The content of a track | It is stored in the file manager, kept, failed or canceled |
-| The captioning, its tracks (without content) and its history | `RETENTION_REQUEST_DAYS` after it ended (30 days) |
+| The content of a translation | It is stored in the file manager, kept, failed or canceled |
+| The content of the original | Every language ended without a failure; while one is failed it is kept, for a retry, until the captioning is removed |
+| The captioning, its languages and their history | `RETENTION_REQUEST_DAYS` after it ended (30 days) |
 | Jobs, calls to other services, audit, messages, metrics | Their own `RETENTION_*` variable; see [Operations](page:guides/operations) |

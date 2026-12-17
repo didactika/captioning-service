@@ -6,8 +6,60 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ## [Unreleased]
 
+### Changed (languages and endings: read before upgrading)
+
+- **Breaking.** A captioning no longer ends `completed_with_failures`. It ends `completed` once
+  every language ended and at least one was stored or kept (or the medium had no speech), with
+  the number that failed in the last step of its history (`1 of 3 languages failed`), and
+  `failed` when none was, with the strongest reason, as before. Each language keeps its own
+  outcome. The status filter of `GET /v1/captionings` no longer takes `completed_with_failures`
+  (`400`), and `captioning_completed` always says `status: completed`. A consumer that waited
+  for `completed_with_failures` as an end must take `completed` and read the outcome of each
+  language.
+- **Breaking.** `tracks` is renamed `languages` in the captioning of the API and in
+  `captioning_completed`. Each language gains `uuid` (a UUID version 5 of the captioning and the
+  language, the same on every retry and in every event about it), `history` (`{status, at,
+  reason?}`, written on every move), `attempts`, `translation.uuid` (the request of the
+  translation that produced it) and `content_kept`; an outcome in `captioning_completed` gains
+  `uuid` and may be `canceled`.
+- A review that rejects a captioning fails only its held languages, each with `review_rejected`,
+  and the captioning ends by the rules above: `completed` when a language had already been
+  stored, `failed` with `review_rejected` when none was. Before, it failed the whole captioning.
+- The text of the original language is kept, after it is stored, while any language of the
+  captioning is failed, so that a retry can translate from it; it is forgotten once every language
+  ended without a failure, or with the captioning by the retention. The text of a caption a person
+  wrote, when it is what the languages are translated from, is kept on the original the same way.
+  A translation forgets its text once stored or failed, as before.
+- `caption_published` names the language by its `uuid` (`track.uuid`), and comes `after_end` also
+  when the store answers after the captioning completed.
+
 ### Added
 
+- Every language of a captioning is a record of its own, and can be retried on its own.
+  `GET /v1/captionings/{uuid}/languages/{language}` (`captionings:read`) reads one;
+  `POST /v1/captionings/{uuid}/languages/{language}/retry` (`captionings:write`, the requester of
+  the captioning only) asks again for a failed one: a translation is translated again from the text
+  of the original by the new job `RETRANSLATION`, with a `request.uuid` of its own that counts the
+  attempts (a retry sent twice translates once); the original is stored again. A captioning that
+  had ended, or waits for a review, is reopened (`translation_requested` or `publishing`, with
+  the reason in its history) and ends again, with a new `captioning_completed` or
+  `captioning_failed`. It answers `202` with the captioning, `404` for an unknown language,
+  `409 language_not_failed`, `409 language_not_retryable` (a review rejected it, its text is no
+  longer kept, or the transcription failed and there is no text) or `409 captioning_in_progress`
+  (the file has another captioning in progress).
+- `GET /v1/captionings/{uuid}/languages/{language}/content` answers the WebVTT of a language while
+  its text is kept (`held`, `ready`, `storing`, or the original while a retry may need it), and
+  `404 content_not_kept` once it is not; a reviewer reads the held text before deciding. It takes
+  `captionings:read` (the own captionings, all with `captionings:read_all`) or
+  `captionings:review` (any requester). A route may now name several scopes, any of which opens it.
+- New events `caption_failed` (one language failed, with its failure and `cause`) and
+  `caption_canceled` (one language canceled with its captioning).
+- `GET /v1/captionings` filters by `language` (a target language), `language_status` (at least one
+  language in that status; with `language`, that language) and `reference_prefix` (the references
+  of a campaign, such as `campaign:2026-spring:`), combinable with the others. Each is served by an
+  index: a GIN index on the target languages, an index of the languages by status and code, and a
+  B-tree index with `varchar_pattern_ops` on the reference; on 10 000 captionings each list takes
+  well under a millisecond in `tools/bench-database.mjs`.
 - Reviews. `transcription_completed` and the result API of the transcription service may list in
   `transcript.review` stretches left out of the transcript (`repetition`), and
   `translation_completed` and its result API in `target.review` segments left without
@@ -300,6 +352,13 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Migrations
 
+- `20261217180000_language_records`: the columns `uuid`, `history`, `attempts` and
+  `translation_uuid` of `captioning.track`, filled for the existing rows (the uuid the service
+  computes, one step of history with the status of the row, and the translation of its captioning
+  for a translated language); the rows `COMPLETED_WITH_FAILURES` move to `COMPLETED`, with the
+  reason in their history, and the enum keeps the value; the job type `RETRANSLATION`; and the
+  indexes of the new filters. Nothing is dropped. The uuids are computed in SQL by two helper
+  functions (SHA-1 without the `pgcrypto` extension) that the migration removes once done.
 - `20261216100000_captioning_deadlines_and_publishing`: new enum values, columns `waiting_on`,
   `deadline_at`, `last_progress_at`, `resent_at`, `grants`, `track.store_attempts`, the table
   `captioning_tombstone`; the captionings in progress get a deadline three days away. Nothing is

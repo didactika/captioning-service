@@ -26,11 +26,14 @@ The HTTP API is version 1. Every path starts with `/v1`, except the health route
 |---|---|---|---|
 | `POST` | `/v1/captionings` | `captionings:write` | Ask for the captioning of a file |
 | `GET` | `/v1/captionings` | `captionings:read` | List captionings, newest first |
-| `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Read a captioning: status, tracks, the requests sent to the other services and its history |
+| `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Read a captioning: status, languages, the requests sent to the other services and its history |
 | `DELETE` | `/v1/captionings/{uuid}` | `captionings:write` | Cancel a captioning in progress |
+| `GET` | `/v1/captionings/{uuid}/languages/{language}` | `captionings:read` | Read one language of a captioning: its uuid, status, history, failure and attempts |
+| `GET` | `/v1/captionings/{uuid}/languages/{language}/content` | `captionings:read` or `captionings:review` | Read the text of a language, in WebVTT, while the service keeps it |
+| `POST` | `/v1/captionings/{uuid}/languages/{language}/retry` | `captionings:write` | Ask again for a failed language |
 | `POST` | `/v1/captionings/{uuid}/approve` | `captionings:review` | Approve a captioning in `needs_review`: its held tracks are stored |
 | `POST` | `/v1/captionings/{uuid}/retranscribe` | `captionings:review` | Send a captioning in `needs_review` back to the transcription |
-| `POST` | `/v1/captionings/{uuid}/reject` | `captionings:review` | Reject a captioning in `needs_review`: it fails and nothing is stored |
+| `POST` | `/v1/captionings/{uuid}/reject` | `captionings:review` | Reject a captioning in `needs_review`: its held languages fail and nothing more is stored |
 | `GET` | `/v1/openapi.json`, `/v1/openapi.yaml` | `captionings:read` | The contract of this HTTP API (OpenAPI 3.1) |
 | `GET` | `/v1/asyncapi.json`, `/v1/asyncapi.yaml` | `captionings:read` | The contract of the messages of the service (AsyncAPI 3.0) |
 | `GET` | `/v1/operations/queue` | `operations:read` | Work waiting and in progress, by job type |
@@ -86,9 +89,20 @@ List captionings, newest first.
 | `page` | The page, from 1, 1 by default; not with `cursor` |
 | `limit` | Size of the page, 1 to 200, 50 by default |
 | `cursor` | The `pagination.nextCursor` of the previous page; not with `page` |
-| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review`, `completed`, `completed_with_failures`, `failed` or `canceled`. A cancellation that arrived before its captioning is not listed |
+| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review`, `completed`, `failed` or `canceled`. A cancellation that arrived before its captioning is not listed |
 | `reference` | Exactly this reference, up to 200 characters |
+| `reference_prefix` | The references that start with this text, such as every reference of a campaign (`campaign:2026-spring:`); `%`, `_` and the backslash count as themselves |
 | `file_uuid` | Only the captionings of this file |
+| `language` | The captionings that asked for this target language |
+| `language_status` | The captionings with at least one language in this status (`pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed`, `canceled`); with `language`, the ones whose language in that code is in that status |
+
+Every filter combines with the others. For example, the captionings of a campaign with a language to retry:
+
+```http
+GET /v1/captionings?reference_prefix=campaign:2026-spring:&language_status=failed
+```
+
+Each filter is served by an index, so that it stays fast with tens of thousands of captionings: `reference_prefix` by an index of the reference that reads prefixes (`varchar_pattern_ops`), `language` by a GIN index of the target languages, `language_status` by an index of the languages by status and code.
 
 The answer is `200` in HAL, as @didactika/prisma-autoread writes it: `data`, the captionings; `pagination`, with `page`, `limit`, `total`, `totalPages`, `hasNext`, `hasPrev` and, by cursor, `nextCursor`; and `_links`, with `self`, `first`, `last`, `prev` and `next` by page, or `self` and `next` by cursor. An invalid cursor or parameter, or `page` with `cursor`, answers `400 invalid_request`.
 
@@ -98,7 +112,7 @@ Read one captioning. `200` with the captioning, or `404 not_found` when it does 
 
 ### `DELETE /v1/captionings/{uuid}`
 
-Cancel a captioning in progress, the same as the order `cancel_captioning`. Its open tracks are canceled, `captioning_canceled` is published, and the service working on it is told: by `cancel_transcription` or `cancel_translation` when orders go on the bus, or by a `REMOTE_CANCELLATION` job that calls its `DELETE` route with `SERVICES_TRANSPORT=api`. A captioning that has ended stays as it is.
+Cancel a captioning in progress, the same as the order `cancel_captioning`. Its open languages are canceled, each with `caption_canceled`, `captioning_canceled` is published, and the service working on it is told: by `cancel_transcription` or `cancel_translation` when orders go on the bus, or by a `REMOTE_CANCELLATION` job that calls its `DELETE` route with `SERVICES_TRANSPORT=api`. A captioning that has ended stays as it is.
 
 `202` with the captioning after the cancellation, or `404 not_found`.
 
@@ -108,11 +122,45 @@ Decide about a captioning that waits for a review (`needs_review`). They need `c
 
 | Route | Answer | What happens |
 |---|---|---|
-| `approve` | `202` with the captioning, `publishing` | Its held tracks are stored; it ends `completed` or `completed_with_failures` as any other |
-| `retranscribe` | `202` with the captioning, `waiting` | Its tracks and `review` are discarded; the same captioning starts again with a new read grant and new requests to the transcription and translation services |
-| `reject` | `200` with the captioning, `failed` | It fails with `review_rejected`; nothing more is stored |
+| `approve` | `202` with the captioning, `publishing` | Its held languages are stored; it ends as any other |
+| `retranscribe` | `202` with the captioning, `waiting` | Its languages and `review` are discarded; the same captioning starts again with a new read grant and new requests to the transcription and translation services, and its languages are written again, with the same uuids |
+| `reject` | `200` with the captioning | Each held language fails with `review_rejected` (`caption_failed`); nothing more is stored, and the captioning ends `completed` when a language had already been stored, `failed` with `review_rejected` when none was |
+
+Read the held text before deciding, with `GET /v1/captionings/{uuid}/languages/{language}/content`.
 
 A captioning that is not in `needs_review`, also one a second decision sent at the same time already moved, answers `409 not_in_review`; one that does not exist `404 not_found`.
+
+### `GET /v1/captionings/{uuid}/languages/{language}`
+
+Read one language of a captioning, the same as one item of its `languages`, with the same visibility as the captioning. `200` with the language; `404 not_found` when the captioning is not visible or has no such language (also a code that is not a language code). The code is read in lower case.
+
+### `GET /v1/captionings/{uuid}/languages/{language}/content`
+
+Read the text of a language, as WebVTT (`content-type: text/vtt; charset=utf-8`), while the service keeps it: while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again (`content_kept` in the language says whether it is). With `captionings:read` it reads the own captionings, every one with `captionings:read_all`; with `captionings:review` it reads the captioning of any requester, as the decisions of a review act on them.
+
+| Answer | When |
+|---|---|
+| `200` with the WebVTT | The text is kept |
+| `404 content_not_kept` | The language exists but its text is no longer kept: it was stored or failed, and no retry can need it |
+| `404 not_found` | The captioning is not visible, or it has no such language |
+
+### `POST /v1/captionings/{uuid}/languages/{language}/retry`
+
+Ask again for a failed language. Only the requester of the captioning may, as with a cancellation; no body.
+
+- A translated language is translated again from the text of the original, with a new `translation.uuid` that counts the attempts and that one language as its only target.
+- The original language is stored again, when its store failed.
+- The language moves back to `pending` (or `ready` for the original), with one more `attempts` and `retry_requested` in its history.
+- A captioning that had ended, or that waits for a review, moves back to `translation_requested` or `publishing`, with the reason in its history (`reopened: language fr retried`), and ends again once its languages end, with a new `captioning_completed` or `captioning_failed`. One still in progress goes on.
+- A retry sent twice at the same time translates once: the second answers `409 language_not_failed`.
+
+| Answer | When |
+|---|---|
+| `202` with the captioning | The language is asked for again |
+| `404 not_found` | The captioning does not exist or belongs to another requester, or it has no such language |
+| `409 language_not_failed` | The language is not `failed` |
+| `409 language_not_retryable` | It cannot be retried: a review rejected it or its original, the text of the speech is no longer kept, or the captioning failed before that text existed (its transcription failed). Ask for the captioning of the file again |
+| `409 captioning_in_progress` | The file has another captioning in progress, which reopening this one would contradict |
 
 ### The captioning
 
@@ -130,8 +178,8 @@ A captioning that is not in `needs_review`, also one a second decision sent at t
 | `target_languages` | list | The target languages asked for |
 | `transcription.uuid` | uuid or `null` | The `request.uuid` sent to the transcription service |
 | `transcription.finished_at` | date-time or `null` | When the whole transcript arrived, by the clock of the database |
-| `translation.uuid` | uuid or `null` | The `request.uuid` sent to the translation service |
-| `tracks` | list | The tracks, original first, then by language |
+| `translation.uuid` | uuid or `null` | The `request.uuid` of the translation of the captioning; a language asked for again names its own |
+| `languages` | list | The languages, original first, then by code; empty until the text of the speech is known. Called `tracks` until this version |
 | `review` | list | What the transcription and the translations reported for someone to check: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) or `translation` (`broken`, at the times of the segment it names); empty when nothing was |
 | `failure` | object or `null` | `reason_code`, `message`, `retryable`, when it failed |
 | `history` | list | `{status, at, reason?}` for every status it went through |
@@ -144,22 +192,27 @@ A captioning that is not in `needs_review`, also one a second decision sent at t
 | `waiting` | Until it may be sent to the transcription service |
 | `transcribing` | Until the original track is ready, and while it is stored when there is nothing to translate |
 | `translating` | Until every translated track has ended |
-| `completed` | At least one track stored or kept, or a medium without speech |
-| `failed` | It could not be completed |
+| `completed` | Every language ended and at least one was stored or kept, or a medium without speech. Each language keeps its own outcome |
+| `failed` | No language was stored or kept, or it could not go on |
 | `needs_review` | Every text is ready and something was reported to check; it waits for a decision |
 | `canceled` | It was canceled, by request or because its file was deleted |
 
-Each track:
+Each language:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `language` | text | Its language |
+| `uuid` | uuid | Derived from the captioning and the language: the same on every retry, and in every event about the language |
+| `language` | text | Its code |
 | `kind` | `original`, `translated` | The transcript, or a translation |
 | `status` | `pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed`, `canceled` | `kept`: a caption put there by a person was left as it was |
 | `key` | text or `null` | Its key in the file manager, once stored or kept |
 | `model` | text or `null` | The model or route that produced the text, as the other service named it |
-| `sha256` | text or `null` | Fingerprint of the segments the track was written from |
-| `failure` | object or `null` | Why it failed |
+| `sha256` | text or `null` | Fingerprint of the segments the language was written from |
+| `failure` | object or `null` | Why it failed, and whether by itself (`cause: track`) or with its captioning (`cause: captioning`) |
+| `attempts` | integer | 1, and one more for every retry |
+| `translation.uuid` | uuid or `null` | The `request.uuid` of the translation that produced it; `null` for the original |
+| `content_kept` | boolean | Whether its text can be read at `.../content` |
+| `history` | list | `{status, at, reason?}` for every move |
 | `stored_at` | time or `null` | When it was stored or kept |
 
 ## Contracts
@@ -180,7 +233,7 @@ The four routes ask for the scope `captionings:read`: whoever may read from the 
 
 ### `GET /v1/operations/queue`
 
-`200` with `types`: for each job type present, `type`, `pending`, `processing`, `retrying`, `failed` and `oldest_pending_seconds`. The job types are `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION` and `RETENTION_CLEANUP`. See [Operations](page:guides/operations).
+`200` with `types`: for each job type present, `type`, `pending`, `processing`, `retrying`, `failed` and `oldest_pending_seconds`. The job types are `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `RETRANSLATION`, `REMOTE_CANCELLATION` and `RETENTION_CLEANUP`. See [Operations](page:guides/operations).
 
 ### `GET /v1/operations/metrics`
 
