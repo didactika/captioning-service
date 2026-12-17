@@ -9,6 +9,11 @@ import { createHash } from "node:crypto";
  * service creates no new work: a retry never pays twice for one
  * transcription. A captioning whose grant is renewed, or that a review sends
  * back to the transcription, asks for new work, so both are part of the name.
+ *
+ * The `uuid` of a language of a captioning is derived the same way, from the
+ * captioning and the language, so that it is the same on every retry of a
+ * job; the migration 20261217180000 computed it for the languages that
+ * existed before, with the same name.
  */
 export default class RequestUuids {
     /** The namespace of the names, a uuid of this service. */
@@ -24,8 +29,43 @@ export default class RequestUuids {
      * @returns The uuid, the same for the same four.
      */
     public static of(captioningUuid: string, stage: "transcription" | "translation", renewal: number, retranscription = 0): string {
+        return RequestUuids.named(`${captioningUuid}:${stage}:${renewal}${retranscription > 0 ? `:retranscription:${retranscription}` : ""}`);
+    }
+
+    /**
+     * The `uuid` of a language of a captioning.
+     *
+     * @param captioningUuid - The captioning, as the database writes it.
+     * @param language - The language.
+     * @returns The uuid, the same for the same two.
+     */
+    public static language(captioningUuid: string, language: string): string {
+        return RequestUuids.named(`${captioningUuid}:language:${language}`);
+    }
+
+    /**
+     * The `request.uuid` of the translation of one language asked for again,
+     * named after the translation of the captioning and the attempt, so that
+     * a retry sent twice is one translation and every retry is a new one.
+     *
+     * @param captioningUuid - The captioning.
+     * @param language - The target language.
+     * @param attempt - The attempt of the language: 2 for the first retry.
+     * @param retranscription - How many times a review asked to transcribe it again.
+     * @returns The uuid.
+     */
+    public static retranslation(captioningUuid: string, language: string, attempt: number, retranscription = 0): string {
+        return RequestUuids.named(`${captioningUuid}:translation:0${retranscription > 0 ? `:retranscription:${retranscription}` : ""}:language:${language}:attempt:${attempt}`);
+    }
+
+    /**
+     * A UUID version 5 of a name in the namespace of the service.
+     *
+     * @param name - The name.
+     * @returns The uuid.
+     */
+    private static named(name: string): string {
         const namespace = Buffer.from(RequestUuids.NAMESPACE.replace(/-/g, ""), "hex");
-        const name = `${captioningUuid}:${stage}:${renewal}${retranscription > 0 ? `:retranscription:${retranscription}` : ""}`;
         const bytes = createHash("sha1").update(namespace).update(name).digest().subarray(0, 16);
 
         bytes[6] = (bytes[6]! & 0x0f) | 0x50;

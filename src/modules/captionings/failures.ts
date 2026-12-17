@@ -11,8 +11,10 @@ import type { FailureBody, TrackFailureBody } from "../../types/events/event.typ
  * It is true for the causes that pass (a service unavailable or busy, a
  * deadline, attempts spent, a cancellation nobody here asked for, a captioning
  * of the file in progress) and for the failures another service declares
- * retryable; false for the rest. A track cannot be asked for again on its own,
- * so the failure of a track is never retryable.
+ * retryable; false for the rest. The failure of a language always says
+ * `retryable: false`, since it speaks of asking again for the whole
+ * captioning: a failed language is asked for again on its own with
+ * `POST /v1/captionings/{uuid}/languages/{language}/retry`, whatever it says.
  */
 export default class Failures {
     /** The causes that a new request may not meet again. */
@@ -96,8 +98,8 @@ export default class Failures {
     }
 
     /**
-     * The failure a captioning ends with when none of its tracks could be
-     * stored: the failure of its original track when it failed by itself,
+     * The failure a captioning ends with when none of its languages could be
+     * stored: the failure of its original when it failed by itself,
      * otherwise the first failed translation, by language.
      *
      * @param tracks - The tracks, with their kind, language and failure.
@@ -110,12 +112,12 @@ export default class Failures {
             .sort((one, other) => Number(one.track.kind !== "original") - Number(other.track.kind !== "original") || one.track.language.localeCompare(other.track.language));
         const chosen = failed.find((one) => one.failure.cause !== "captioning") ?? failed[0];
 
-        if (!chosen) return Failures.of("captioning", "no_track_stored", "No caption track could be stored.", false);
+        if (!chosen) return Failures.of("captioning", "no_track_stored", "No language could be stored.", false);
 
         const stage = chosen.failure.stage ?? "captioning";
         const cause = chosen.failure.reason_code.startsWith(`${stage}_`) ? chosen.failure.reason_code.slice(stage.length + 1) : chosen.failure.reason_code;
 
-        return Failures.of(stage, cause, `No caption track could be stored. The ${chosen.track.kind} track (${chosen.track.language}) failed: ${chosen.failure.message}`);
+        return Failures.of(stage, cause, `No language could be stored. The ${chosen.track.kind} language (${chosen.track.language}) failed: ${chosen.failure.message}`);
     }
 
     /**

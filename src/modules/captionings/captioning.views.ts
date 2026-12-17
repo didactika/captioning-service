@@ -3,7 +3,7 @@ import { CaptioningLedger } from "./captioning-ledger";
 import type { HistoryEntry } from "../../types/captionings/captioning-ledger.types";
 import type { WaitingOn } from "../../types/captionings/waiting.types";
 import type { FailureBody, TrackFailureBody } from "../../types/events/event.types";
-import type { CaptioningView } from "../../types/captionings/captionings.types";
+import type { CaptioningView, LanguageView } from "../../types/captionings/captionings.types";
 import type { LibraryReference } from "../../types/clients/file-manager.types";
 
 /** Turns rows into what the API answers. */
@@ -15,7 +15,7 @@ export default class CaptioningViews {
      * translations reported for someone to check.
      *
      * @param captioning - The row.
-     * @param tracks - Its tracks.
+     * @param tracks - Its languages.
      * @returns The view.
      */
     public static captioning(captioning: Captioning, tracks: readonly Track[]): CaptioningView {
@@ -31,16 +31,7 @@ export default class CaptioningViews {
             target_languages: captioning.targets as unknown as string[],
             transcription: { uuid: captioning.transcriptionUuid, finished_at: captioning.transcribedAt?.toISOString() ?? null },
             translation: { uuid: captioning.translationUuid },
-            tracks: tracks.map((track) => ({
-                language: track.language,
-                kind: track.kind,
-                status: track.status.toLowerCase(),
-                key: track.key,
-                model: track.model,
-                sha256: track.sha256,
-                failure: (track.failure ?? null) as unknown as TrackFailureBody | null,
-                stored_at: track.storedAt?.toISOString() ?? null,
-            })),
+            languages: tracks.map((track) => CaptioningViews.language(track)),
             review: CaptioningLedger.reviewOf(captioning),
             failure: (captioning.failure ?? null) as unknown as FailureBody | null,
             waiting_on: captioning.waitingOn as WaitingOn,
@@ -50,6 +41,31 @@ export default class CaptioningViews {
             created_at: captioning.createdAt.toISOString(),
             started_at: captioning.startedAt?.toISOString() ?? null,
             finished_at: captioning.finishedAt?.toISOString() ?? null,
+        };
+    }
+
+    /**
+     * A language of a captioning as the API shows it: a record with its own
+     * uuid, status, history, failure and attempts.
+     *
+     * @param track - The row.
+     * @returns The view.
+     */
+    public static language(track: Track): LanguageView {
+        return {
+            uuid: track.uuid,
+            language: track.language,
+            kind: track.kind,
+            status: track.status.toLowerCase(),
+            key: track.key,
+            model: track.model,
+            sha256: track.sha256,
+            failure: (track.failure ?? null) as unknown as TrackFailureBody | null,
+            attempts: track.attempts,
+            translation: { uuid: track.translationUuid },
+            content_kept: track.content !== null,
+            history: (Array.isArray(track.history) ? track.history : []) as unknown as HistoryEntry[],
+            stored_at: track.storedAt?.toISOString() ?? null,
         };
     }
 

@@ -124,6 +124,12 @@ describe("the AsyncAPI contract", () => {
         await deliver("translation.translation_failed", { request: { uuid: translation }, target_language: "it", failure: { reason_code: "pair_unsupported", message: "No route", retryable: false } });
         await drainQueue(app);
 
+        const first = (await app.get(PrismaService).captioning.findFirstOrThrow({ where: { translationUuid: translation } })).uuid;
+
+        expect(await app.get(CaptioningLedger).languageRetried(first, "it")).toMatchObject({ result: "retried" });
+        await drainQueue(app);
+        await app.get(CaptioningLedger).cancel(first);
+
         const other = randomUUID();
 
         await deliver("captioning.caption_file", { request: { uuid: other }, file: { uuid: file } });

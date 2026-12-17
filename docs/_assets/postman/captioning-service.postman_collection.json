@@ -3,7 +3,7 @@
     "_postman_id": "591ed216-b98a-49c5-a9b6-0cc29b22e5af",
     "name": "Captioning service API",
     "version": "1.0.0",
-    "description": "Contract of the HTTP API of the captioning service. A captioning takes a file of the file\nmanager, has its audio transcribed and the text translated, and stores one WebVTT caption\ntrack per language as an attachment of the file. Everything that can be asked with an order\non the message bus can be asked here with the same body, and followed afterwards.\n\n**Access.** Every route asks for `Authorization: Bearer`, with scopes by action; the only\nexceptions are the health routes. A request that carries a body has its credential checked\nbefore the body is read: without a valid one it is answered `401` whatever the body. Requests\nare limited to `RATE_LIMIT_PER_MINUTE` per identity once its credential is checked, and failed\nauthentications to as many per address; an address past that is answered `429` before any\ncredential is checked. A requester sees only its own captionings unless it has\n`captionings:read_all`, which lets it read those of others, never take their `request.uuid`\nnor cancel them. `captionings:review` decides about the captionings of every requester that\nwait for a review.\n\n**Bodies.** A body is JSON (`Content-Type: application/json`) of at most `BODY_LIMIT_BYTES`\n(`413` beyond it); any other type is answered `415`. An empty body with\n`Content-Type: application/json`, as some clients send with `GET` or `DELETE`, is no body.\n\n**Captionings.** `request.uuid` is chosen by the requester, or by the service when left out,\nand is the `uuid` of the captioning. A repeated `request.uuid` creates no new work. A file\nnever has two captionings in progress. The target languages are those asked for, or\n`DEFAULT_TARGET_LANGUAGES`; the language of the speech gets the original track.\n\n**Progress.** Besides its `status`, a captioning says what it waits for (`waiting_on`) and\nuntil when (`deadline_at`): each stage may go without progress for a time of its own; past\nit, the order of the stage is sent again once, and past the next deadline the stage fails\nwith `<stage>_timeout`. Every failure is `<stage>_<cause>`, with its `stage` next to it.\n\n**Reviews.** The transcription service reports the stretches of the medium it left out of the\ntranscript (`transcript.review`, such as a `repetition` loop) and the translation service the\npieces it left without translation (`target.review`, `broken`). A captioning keeps them in\n`review`, the translations at the times of their segments, and holds the tracks concerned\ninstead of storing them: the original track and every translation when the transcription\nreported something, the one translation otherwise. Once every text is ready and every other\ntrack ended, it waits in `needs_review`, without a deadline and without read grants, until\nsomeone with `captionings:review` approves it (`POST .../approve`: the held tracks are\nstored), sends it back to the transcription (`POST .../retranscribe`: the same captioning\nstarts again with new requests) or rejects it (`POST .../reject`: it fails with\n`review_rejected`). A captioning with nothing reported goes on as before.\n\n**Tracks.** Each track is stored as an automatic caption of the file, named by\n`CAPTION_KEY_TEMPLATE` (`es-auto` by default) and labelled by `CAPTION_LABEL_TEMPLATE`\n(`Español (auto)` by default), only if it does not exist or was generated and has not\nchanged: a caption put there by a person is never replaced. Captions written by people\nare uploaded to the file manager, not through this service.\n\n**Automatic captions that already exist.** With `EXISTING_AUTO_CAPTIONS=replace` (the\ndefault) a new captioning replaces the automatic captions of the file. With `keep` a file\nwhose automatic captions this service already stored is captioned again only with\n`force: true`; without it the request is refused with `409 auto_captions_exist`.\n\n**Conventions.** Every identifier that is a uuid is called `uuid`; no internal database\nidentifier is ever returned. Lists are paged with a cursor. Errors use\n`application/problem+json`.\n\nEvery example uses invented data.\n\n\nWritten from docs/api/openapi.yaml by tools/build-postman.mjs. Set the variables `baseUrl` and `key` of the collection before sending a request.",
+    "description": "Contract of the HTTP API of the captioning service. A captioning takes a file of the file\nmanager, has its audio transcribed and the text translated, and stores one WebVTT caption\ntrack per language as an attachment of the file. Everything that can be asked with an order\non the message bus can be asked here with the same body, and followed afterwards.\n\n**Access.** Every route asks for `Authorization: Bearer`, with scopes by action; the only\nexceptions are the health routes. A request that carries a body has its credential checked\nbefore the body is read: without a valid one it is answered `401` whatever the body. Requests\nare limited to `RATE_LIMIT_PER_MINUTE` per identity once its credential is checked, and failed\nauthentications to as many per address; an address past that is answered `429` before any\ncredential is checked. A requester sees only its own captionings unless it has\n`captionings:read_all`, which lets it read those of others, never take their `request.uuid`\nnor cancel them. `captionings:review` decides about the captionings of every requester that\nwait for a review.\n\n**Bodies.** A body is JSON (`Content-Type: application/json`) of at most `BODY_LIMIT_BYTES`\n(`413` beyond it); any other type is answered `415`. An empty body with\n`Content-Type: application/json`, as some clients send with `GET` or `DELETE`, is no body.\n\n**Captionings.** `request.uuid` is chosen by the requester, or by the service when left out,\nand is the `uuid` of the captioning. A repeated `request.uuid` creates no new work. A file\nnever has two captionings in progress. The target languages are those asked for, or\n`DEFAULT_TARGET_LANGUAGES`; the language of the speech gets the original track.\n\n**Languages.** Every language of a captioning is a record with a life of its own\n(`languages`, and `GET .../languages/{language}`): a `uuid` derived from the captioning and\nthe language, a status, a history, its failure and its attempts. A failed language is asked\nfor again with `POST .../languages/{language}/retry`: a translation is translated again from\nthe text of the speech, the original is stored again, and a captioning that had ended is\nreopened and ends again. A captioning ends `completed` when at least one language was stored\nor kept, `failed` when none was; each language keeps its own outcome. The text of a language\nis readable at `GET .../languages/{language}/content` while it is kept.\n\n**Progress.** Besides its `status`, a captioning says what it waits for (`waiting_on`) and\nuntil when (`deadline_at`): each stage may go without progress for a time of its own; past\nit, the order of the stage is sent again once, and past the next deadline the stage fails\nwith `<stage>_timeout`. Every failure is `<stage>_<cause>`, with its `stage` next to it.\n\n**Reviews.** The transcription service reports the stretches of the medium it left out of the\ntranscript (`transcript.review`, such as a `repetition` loop) and the translation service the\npieces it left without translation (`target.review`, `broken`). A captioning keeps them in\n`review`, the translations at the times of their segments, and holds the tracks concerned\ninstead of storing them: the original track and every translation when the transcription\nreported something, the one translation otherwise. Once every text is ready and every other\ntrack ended, it waits in `needs_review`, without a deadline and without read grants, until\nsomeone with `captionings:review` approves it (`POST .../approve`: the held tracks are\nstored), sends it back to the transcription (`POST .../retranscribe`: the same captioning\nstarts again with new requests) or rejects it (`POST .../reject`: its held languages fail\nwith `review_rejected`, and it ends `completed` with what was already stored, or `failed`).\nA reviewer reads the held text first with `GET .../languages/{language}/content`. A\ncaptioning with nothing reported goes on as before.\n\n**Tracks.** Each track is stored as an automatic caption of the file, named by\n`CAPTION_KEY_TEMPLATE` (`es-auto` by default) and labelled by `CAPTION_LABEL_TEMPLATE`\n(`Español (auto)` by default), only if it does not exist or was generated and has not\nchanged: a caption put there by a person is never replaced. Captions written by people\nare uploaded to the file manager, not through this service.\n\n**Automatic captions that already exist.** With `EXISTING_AUTO_CAPTIONS=replace` (the\ndefault) a new captioning replaces the automatic captions of the file. With `keep` a file\nwhose automatic captions this service already stored is captioned again only with\n`force: true`; without it the request is refused with `409 auto_captions_exist`.\n\n**Conventions.** Every identifier that is a uuid is called `uuid`; no internal database\nidentifier is ever returned. Lists are paged with a cursor. Errors use\n`application/problem+json`.\n\nEvery example uses invented data.\n\n\nWritten from docs/api/openapi.yaml by tools/build-postman.mjs. Set the variables `baseUrl` and `key` of the collection before sending a request.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -105,7 +105,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"completed\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T09:02:31.400Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 01\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n    \"finished_at\": \"2026-12-11T09:02:17.500Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"tracks\": [\n    {\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"stored\",\n      \"key\": \"es-auto\",\n      \"model\": \"primary\",\n      \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n    },\n    {\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"stored\",\n      \"key\": \"en-auto\",\n      \"model\": \"from_romance\",\n      \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n    },\n    {\n      \"language\": \"pt\",\n      \"kind\": \"translated\",\n      \"status\": \"kept\",\n      \"key\": \"pt-auto\",\n      \"model\": \"to_romance\",\n      \"sha256\": \"9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T09:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:00:00.900Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T09:02:17.500Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T09:02:17.700Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T09:02:17.800Z\"\n    },\n    {\n      \"status\": \"publishing\",\n      \"at\": \"2026-12-11T09:02:30.900Z\"\n    },\n    {\n      \"status\": \"completed\",\n      \"at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": \"2026-12-11T09:00:00.900Z\",\n  \"finished_at\": \"2026-12-11T09:02:31.400Z\"\n}"
+              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"completed\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T09:02:31.400Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 01\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n    \"finished_at\": \"2026-12-11T09:02:17.500Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"languages\": [\n    {\n      \"uuid\": \"ccdbdd72-f0a8-5f11-a318-37b4458403ab\",\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"stored\",\n      \"key\": \"es-auto\",\n      \"model\": \"primary\",\n      \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"stored\",\n          \"at\": \"2026-12-11T09:02:18.300Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n    },\n    {\n      \"uuid\": \"9d9f5ab4-f18f-52f4-a742-78cd51f6261a\",\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"stored\",\n      \"key\": \"en-auto\",\n      \"model\": \"from_romance\",\n      \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:30.900Z\"\n        },\n        {\n          \"status\": \"stored\",\n          \"at\": \"2026-12-11T09:02:31.000Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n    },\n    {\n      \"uuid\": \"49d81100-f337-513f-9392-fa3e11151fb1\",\n      \"language\": \"pt\",\n      \"kind\": \"translated\",\n      \"status\": \"kept\",\n      \"key\": \"pt-auto\",\n      \"model\": \"to_romance\",\n      \"sha256\": \"9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:30.900Z\"\n        },\n        {\n          \"status\": \"kept\",\n          \"at\": \"2026-12-11T09:02:31.400Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T09:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:00:00.900Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T09:02:17.500Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T09:02:17.700Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T09:02:17.800Z\"\n    },\n    {\n      \"status\": \"publishing\",\n      \"at\": \"2026-12-11T09:02:30.900Z\"\n    },\n    {\n      \"status\": \"completed\",\n      \"at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": \"2026-12-11T09:00:00.900Z\",\n  \"finished_at\": \"2026-12-11T09:02:31.400Z\"\n}"
             },
             {
               "name": "201 waiting",
@@ -147,7 +147,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"waiting\",\n  \"waiting_on\": \"captioning.job\",\n  \"deadline_at\": \"2026-12-11T15:00:00.100Z\",\n  \"last_progress_at\": \"2026-12-11T09:00:00.100Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": null,\n    \"name\": null\n  },\n  \"source_language\": \"es\",\n  \"language\": null,\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": null,\n    \"finished_at\": null\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"tracks\": [],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": null,\n  \"finished_at\": null\n}"
+              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"waiting\",\n  \"waiting_on\": \"captioning.job\",\n  \"deadline_at\": \"2026-12-11T15:00:00.100Z\",\n  \"last_progress_at\": \"2026-12-11T09:00:00.100Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": null,\n    \"name\": null\n  },\n  \"source_language\": \"es\",\n  \"language\": null,\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": null,\n    \"finished_at\": null\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"languages\": [],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": null,\n  \"finished_at\": null\n}"
             },
             {
               "name": "400 invalid",
@@ -683,16 +683,118 @@
                   "disabled": true
                 },
                 {
+                  "key": "reference_prefix",
+                  "value": "campaign:2026-spring:",
+                  "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                  "disabled": true
+                },
+                {
                   "key": "file_uuid",
                   "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
                   "description": "Only the captionings of this file.",
                   "disabled": true
+                },
+                {
+                  "key": "language",
+                  "value": "pt",
+                  "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                  "disabled": true
+                },
+                {
+                  "key": "language_status",
+                  "value": "failed",
+                  "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                  "disabled": true
                 }
               ]
             },
-            "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both.\n\nScope: captionings:read."
+            "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
           },
           "response": [
+            {
+              "name": "200 failedLanguages",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "description": "The page, from 1, in decimal digits. Not together with `cursor`.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "limit",
+                      "value": "50",
+                      "description": "Size of the page, in decimal digits.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9",
+                      "description": "The `pagination.nextCursor` of the previous page, to read the list by cursor instead of by page, passed back untouched; one the service did not write is answered `400`. Not together with `page`.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "description": "",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reference",
+                      "value": "course-2026/unit-01",
+                      "description": "Only the captionings with exactly this `request.reference`.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reference_prefix",
+                      "value": "campaign:2026-spring:",
+                      "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                      "disabled": true
+                    },
+                    {
+                      "key": "file_uuid",
+                      "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
+                      "description": "Only the captionings of this file.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language_status",
+                      "value": "failed",
+                      "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n      \"reference\": \"campaign:2026-spring:unit-01\",\n      \"priority\": \"normal\",\n      \"source\": \"api\",\n      \"status\": \"completed\",\n      \"waiting_on\": \"none\",\n      \"deadline_at\": null,\n      \"last_progress_at\": \"2026-12-11T09:02:31.000Z\",\n      \"file\": {\n        \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n        \"library\": {\n          \"provider\": \"local\",\n          \"external_id\": \"media\"\n        },\n        \"name\": \"Lesson 01\"\n      },\n      \"source_language\": \"es\",\n      \"language\": \"es\",\n      \"target_languages\": [\n        \"en\",\n        \"pt\"\n      ],\n      \"transcription\": {\n        \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n        \"finished_at\": \"2026-12-11T09:02:17.500Z\"\n      },\n      \"translation\": {\n        \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n      },\n      \"languages\": [\n        {\n          \"uuid\": \"ccdbdd72-f0a8-5f11-a318-37b4458403ab\",\n          \"language\": \"es\",\n          \"kind\": \"original\",\n          \"status\": \"stored\",\n          \"key\": \"es-auto\",\n          \"model\": \"primary\",\n          \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n          \"failure\": null,\n          \"attempts\": 1,\n          \"translation\": {\n            \"uuid\": null\n          },\n          \"content_kept\": true,\n          \"history\": [\n            {\n              \"status\": \"ready\",\n              \"at\": \"2026-12-11T09:02:17.500Z\"\n            },\n            {\n              \"status\": \"stored\",\n              \"at\": \"2026-12-11T09:02:18.300Z\"\n            }\n          ],\n          \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n        },\n        {\n          \"uuid\": \"9d9f5ab4-f18f-52f4-a742-78cd51f6261a\",\n          \"language\": \"en\",\n          \"kind\": \"translated\",\n          \"status\": \"stored\",\n          \"key\": \"en-auto\",\n          \"model\": \"from_romance\",\n          \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n          \"failure\": null,\n          \"attempts\": 1,\n          \"translation\": {\n            \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n          },\n          \"content_kept\": false,\n          \"history\": [\n            {\n              \"status\": \"pending\",\n              \"at\": \"2026-12-11T09:02:17.500Z\"\n            },\n            {\n              \"status\": \"ready\",\n              \"at\": \"2026-12-11T09:02:30.900Z\"\n            },\n            {\n              \"status\": \"stored\",\n              \"at\": \"2026-12-11T09:02:31.000Z\"\n            }\n          ],\n          \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n        },\n        {\n          \"uuid\": \"49d81100-f337-513f-9392-fa3e11151fb1\",\n          \"language\": \"pt\",\n          \"kind\": \"translated\",\n          \"status\": \"failed\",\n          \"key\": null,\n          \"model\": null,\n          \"sha256\": null,\n          \"failure\": {\n            \"stage\": \"translation\",\n            \"reason_code\": \"translation_engine_unavailable\",\n            \"message\": \"The translation into this language failed.\",\n            \"retryable\": false,\n            \"cause\": \"track\"\n          },\n          \"attempts\": 1,\n          \"translation\": {\n            \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n          },\n          \"content_kept\": false,\n          \"history\": [\n            {\n              \"status\": \"pending\",\n              \"at\": \"2026-12-11T09:02:17.500Z\"\n            },\n            {\n              \"status\": \"failed\",\n              \"at\": \"2026-12-11T09:02:29.000Z\",\n              \"reason\": \"translation_engine_unavailable\"\n            }\n          ],\n          \"stored_at\": null\n        }\n      ],\n      \"review\": [],\n      \"failure\": null,\n      \"history\": [\n        {\n          \"status\": \"waiting\",\n          \"at\": \"2026-12-11T09:00:00.100Z\"\n        },\n        {\n          \"status\": \"transcription_requested\",\n          \"at\": \"2026-12-11T09:00:00.400Z\"\n        },\n        {\n          \"status\": \"transcribing\",\n          \"at\": \"2026-12-11T09:00:00.900Z\"\n        },\n        {\n          \"status\": \"transcribed\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"translation_requested\",\n          \"at\": \"2026-12-11T09:02:17.700Z\"\n        },\n        {\n          \"status\": \"translating\",\n          \"at\": \"2026-12-11T09:02:17.800Z\"\n        },\n        {\n          \"status\": \"publishing\",\n          \"at\": \"2026-12-11T09:02:29.000Z\"\n        },\n        {\n          \"status\": \"completed\",\n          \"at\": \"2026-12-11T09:02:31.000Z\",\n          \"reason\": \"1 of 3 languages failed\"\n        }\n      ],\n      \"created_at\": \"2026-12-11T09:00:00.100Z\",\n      \"started_at\": \"2026-12-11T09:00:00.900Z\",\n      \"finished_at\": \"2026-12-11T09:02:31.000Z\"\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1,\n    \"limit\": 50,\n    \"total\": 1,\n    \"totalPages\": 1,\n    \"hasNext\": false,\n    \"hasPrev\": false\n  },\n  \"_links\": {\n    \"self\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?reference_prefix=campaign%3A2026-spring%3A&language_status=failed&page=1&limit=50\"\n    },\n    \"first\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?reference_prefix=campaign%3A2026-spring%3A&language_status=failed&page=1&limit=50\"\n    },\n    \"last\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?reference_prefix=campaign%3A2026-spring%3A&language_status=failed&page=1&limit=50\"\n    }\n  }\n}"
+            },
             {
               "name": "200 needsReview",
               "originalRequest": {
@@ -739,14 +841,32 @@
                       "disabled": true
                     },
                     {
+                      "key": "reference_prefix",
+                      "value": "campaign:2026-spring:",
+                      "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                      "disabled": true
+                    },
+                    {
                       "key": "file_uuid",
                       "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
                       "description": "Only the captionings of this file.",
                       "disabled": true
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language_status",
+                      "value": "failed",
+                      "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                      "disabled": true
                     }
                   ]
                 },
-                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both.\n\nScope: captionings:read."
+                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
               },
               "status": "OK",
               "code": 200,
@@ -757,7 +877,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"data\": [\n    {\n      \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n      \"reference\": \"course-2026/unit-03\",\n      \"priority\": \"normal\",\n      \"source\": \"api\",\n      \"status\": \"needs_review\",\n      \"waiting_on\": \"captioning.review\",\n      \"deadline_at\": null,\n      \"last_progress_at\": \"2026-12-11T10:33:40.000Z\",\n      \"file\": {\n        \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n        \"library\": {\n          \"provider\": \"local\",\n          \"external_id\": \"media\"\n        },\n        \"name\": \"Lesson 03\"\n      },\n      \"source_language\": \"es\",\n      \"language\": \"es\",\n      \"target_languages\": [\n        \"en\"\n      ],\n      \"transcription\": {\n        \"uuid\": \"0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61\",\n        \"finished_at\": \"2026-12-11T10:31:10.000Z\"\n      },\n      \"translation\": {\n        \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n      },\n      \"tracks\": [\n        {\n          \"language\": \"es\",\n          \"kind\": \"original\",\n          \"status\": \"held\",\n          \"key\": null,\n          \"model\": \"primary\",\n          \"sha256\": \"2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7\",\n          \"failure\": null,\n          \"stored_at\": null\n        },\n        {\n          \"language\": \"en\",\n          \"kind\": \"translated\",\n          \"status\": \"held\",\n          \"key\": null,\n          \"model\": \"from_romance\",\n          \"sha256\": \"6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5\",\n          \"failure\": null,\n          \"stored_at\": null\n        }\n      ],\n      \"review\": [\n        {\n          \"stage\": \"transcription\",\n          \"language\": \"es\",\n          \"start_ms\": 1833400,\n          \"end_ms\": 1845100,\n          \"reason\": \"repetition\"\n        },\n        {\n          \"stage\": \"translation\",\n          \"language\": \"en\",\n          \"start_ms\": 1846000,\n          \"end_ms\": 1849200,\n          \"reason\": \"broken\"\n        }\n      ],\n      \"failure\": null,\n      \"history\": [\n        {\n          \"status\": \"waiting\",\n          \"at\": \"2026-12-11T10:00:00.100Z\"\n        },\n        {\n          \"status\": \"transcription_requested\",\n          \"at\": \"2026-12-11T10:00:00.400Z\"\n        },\n        {\n          \"status\": \"transcribing\",\n          \"at\": \"2026-12-11T10:00:01.000Z\"\n        },\n        {\n          \"status\": \"transcribed\",\n          \"at\": \"2026-12-11T10:31:10.000Z\"\n        },\n        {\n          \"status\": \"translation_requested\",\n          \"at\": \"2026-12-11T10:31:10.200Z\"\n        },\n        {\n          \"status\": \"translating\",\n          \"at\": \"2026-12-11T10:31:10.500Z\"\n        },\n        {\n          \"status\": \"needs_review\",\n          \"at\": \"2026-12-11T10:33:40.000Z\"\n        }\n      ],\n      \"created_at\": \"2026-12-11T10:00:00.100Z\",\n      \"started_at\": \"2026-12-11T10:00:01.000Z\",\n      \"finished_at\": null\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1,\n    \"limit\": 50,\n    \"total\": 1,\n    \"totalPages\": 1,\n    \"hasNext\": false,\n    \"hasPrev\": false\n  },\n  \"_links\": {\n    \"self\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=needs_review&page=1&limit=50\"\n    },\n    \"first\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=needs_review&page=1&limit=50\"\n    },\n    \"last\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=needs_review&page=1&limit=50\"\n    }\n  }\n}"
+              "body": "{\n  \"data\": [\n    {\n      \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n      \"reference\": \"course-2026/unit-03\",\n      \"priority\": \"normal\",\n      \"source\": \"api\",\n      \"status\": \"needs_review\",\n      \"waiting_on\": \"captioning.review\",\n      \"deadline_at\": null,\n      \"last_progress_at\": \"2026-12-11T10:33:40.000Z\",\n      \"file\": {\n        \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n        \"library\": {\n          \"provider\": \"local\",\n          \"external_id\": \"media\"\n        },\n        \"name\": \"Lesson 03\"\n      },\n      \"source_language\": \"es\",\n      \"language\": \"es\",\n      \"target_languages\": [\n        \"en\"\n      ],\n      \"transcription\": {\n        \"uuid\": \"0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61\",\n        \"finished_at\": \"2026-12-11T10:31:10.000Z\"\n      },\n      \"translation\": {\n        \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n      },\n      \"languages\": [\n        {\n          \"uuid\": \"201459a5-f882-5098-889e-fe9a555f4886\",\n          \"language\": \"es\",\n          \"kind\": \"original\",\n          \"status\": \"held\",\n          \"key\": null,\n          \"model\": \"primary\",\n          \"sha256\": \"2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7\",\n          \"failure\": null,\n          \"attempts\": 1,\n          \"translation\": {\n            \"uuid\": null\n          },\n          \"content_kept\": true,\n          \"history\": [\n            {\n              \"status\": \"held\",\n              \"at\": \"2026-12-11T10:31:10.000Z\"\n            }\n          ],\n          \"stored_at\": null\n        },\n        {\n          \"uuid\": \"5b4ac4fc-52b9-509c-b70c-a80ffc24fa8a\",\n          \"language\": \"en\",\n          \"kind\": \"translated\",\n          \"status\": \"held\",\n          \"key\": null,\n          \"model\": \"from_romance\",\n          \"sha256\": \"6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5\",\n          \"failure\": null,\n          \"attempts\": 1,\n          \"translation\": {\n            \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n          },\n          \"content_kept\": true,\n          \"history\": [\n            {\n              \"status\": \"pending\",\n              \"at\": \"2026-12-11T10:31:10.000Z\"\n            },\n            {\n              \"status\": \"held\",\n              \"at\": \"2026-12-11T10:33:40.000Z\"\n            }\n          ],\n          \"stored_at\": null\n        }\n      ],\n      \"review\": [\n        {\n          \"stage\": \"transcription\",\n          \"language\": \"es\",\n          \"start_ms\": 1833400,\n          \"end_ms\": 1845100,\n          \"reason\": \"repetition\"\n        },\n        {\n          \"stage\": \"translation\",\n          \"language\": \"en\",\n          \"start_ms\": 1846000,\n          \"end_ms\": 1849200,\n          \"reason\": \"broken\"\n        }\n      ],\n      \"failure\": null,\n      \"history\": [\n        {\n          \"status\": \"waiting\",\n          \"at\": \"2026-12-11T10:00:00.100Z\"\n        },\n        {\n          \"status\": \"transcription_requested\",\n          \"at\": \"2026-12-11T10:00:00.400Z\"\n        },\n        {\n          \"status\": \"transcribing\",\n          \"at\": \"2026-12-11T10:00:01.000Z\"\n        },\n        {\n          \"status\": \"transcribed\",\n          \"at\": \"2026-12-11T10:31:10.000Z\"\n        },\n        {\n          \"status\": \"translation_requested\",\n          \"at\": \"2026-12-11T10:31:10.200Z\"\n        },\n        {\n          \"status\": \"translating\",\n          \"at\": \"2026-12-11T10:31:10.500Z\"\n        },\n        {\n          \"status\": \"needs_review\",\n          \"at\": \"2026-12-11T10:33:40.000Z\"\n        }\n      ],\n      \"created_at\": \"2026-12-11T10:00:00.100Z\",\n      \"started_at\": \"2026-12-11T10:00:01.000Z\",\n      \"finished_at\": null\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1,\n    \"limit\": 50,\n    \"total\": 1,\n    \"totalPages\": 1,\n    \"hasNext\": false,\n    \"hasPrev\": false\n  },\n  \"_links\": {\n    \"self\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=needs_review&page=1&limit=50\"\n    },\n    \"first\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=needs_review&page=1&limit=50\"\n    },\n    \"last\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=needs_review&page=1&limit=50\"\n    }\n  }\n}"
             },
             {
               "name": "200 page",
@@ -805,14 +925,32 @@
                       "disabled": true
                     },
                     {
+                      "key": "reference_prefix",
+                      "value": "campaign:2026-spring:",
+                      "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                      "disabled": true
+                    },
+                    {
                       "key": "file_uuid",
                       "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
                       "description": "Only the captionings of this file.",
                       "disabled": true
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language_status",
+                      "value": "failed",
+                      "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                      "disabled": true
                     }
                   ]
                 },
-                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both.\n\nScope: captionings:read."
+                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
               },
               "status": "OK",
               "code": 200,
@@ -823,7 +961,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"data\": [\n    {\n      \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n      \"reference\": null,\n      \"priority\": \"normal\",\n      \"source\": \"event\",\n      \"status\": \"transcribing\",\n      \"waiting_on\": \"none\",\n      \"deadline_at\": \"2026-12-11T21:00:00.900Z\",\n      \"last_progress_at\": \"2026-12-11T09:00:00.900Z\",\n      \"file\": {\n        \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n        \"library\": {\n          \"provider\": \"local\",\n          \"external_id\": \"media\"\n        },\n        \"name\": \"Lesson 01\"\n      },\n      \"source_language\": null,\n      \"language\": null,\n      \"target_languages\": [\n        \"en\",\n        \"fr\"\n      ],\n      \"transcription\": {\n        \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n        \"finished_at\": null\n      },\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"tracks\": [],\n      \"review\": [],\n      \"failure\": null,\n      \"history\": [\n        {\n          \"status\": \"waiting\",\n          \"at\": \"2026-12-11T09:00:00.100Z\"\n        },\n        {\n          \"status\": \"transcription_requested\",\n          \"at\": \"2026-12-11T09:00:00.400Z\"\n        },\n        {\n          \"status\": \"transcribing\",\n          \"at\": \"2026-12-11T09:00:00.900Z\"\n        }\n      ],\n      \"created_at\": \"2026-12-11T09:00:00.100Z\",\n      \"started_at\": \"2026-12-11T09:00:00.900Z\",\n      \"finished_at\": null\n    }\n  ],\n  \"pagination\": {\n    \"page\": 2,\n    \"limit\": 1,\n    \"total\": 3,\n    \"totalPages\": 3,\n    \"hasNext\": true,\n    \"hasPrev\": true\n  },\n  \"_links\": {\n    \"self\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=2&limit=1\"\n    },\n    \"first\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=1\"\n    },\n    \"last\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=3&limit=1\"\n    },\n    \"prev\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=1\"\n    },\n    \"next\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=3&limit=1\"\n    }\n  }\n}"
+              "body": "{\n  \"data\": [\n    {\n      \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n      \"reference\": null,\n      \"priority\": \"normal\",\n      \"source\": \"event\",\n      \"status\": \"transcribing\",\n      \"waiting_on\": \"none\",\n      \"deadline_at\": \"2026-12-11T21:00:00.900Z\",\n      \"last_progress_at\": \"2026-12-11T09:00:00.900Z\",\n      \"file\": {\n        \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n        \"library\": {\n          \"provider\": \"local\",\n          \"external_id\": \"media\"\n        },\n        \"name\": \"Lesson 01\"\n      },\n      \"source_language\": null,\n      \"language\": null,\n      \"target_languages\": [\n        \"en\",\n        \"fr\"\n      ],\n      \"transcription\": {\n        \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n        \"finished_at\": null\n      },\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"languages\": [],\n      \"review\": [],\n      \"failure\": null,\n      \"history\": [\n        {\n          \"status\": \"waiting\",\n          \"at\": \"2026-12-11T09:00:00.100Z\"\n        },\n        {\n          \"status\": \"transcription_requested\",\n          \"at\": \"2026-12-11T09:00:00.400Z\"\n        },\n        {\n          \"status\": \"transcribing\",\n          \"at\": \"2026-12-11T09:00:00.900Z\"\n        }\n      ],\n      \"created_at\": \"2026-12-11T09:00:00.100Z\",\n      \"started_at\": \"2026-12-11T09:00:00.900Z\",\n      \"finished_at\": null\n    }\n  ],\n  \"pagination\": {\n    \"page\": 2,\n    \"limit\": 1,\n    \"total\": 3,\n    \"totalPages\": 3,\n    \"hasNext\": true,\n    \"hasPrev\": true\n  },\n  \"_links\": {\n    \"self\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=2&limit=1\"\n    },\n    \"first\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=1\"\n    },\n    \"last\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=3&limit=1\"\n    },\n    \"prev\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=1&limit=1\"\n    },\n    \"next\": {\n      \"href\": \"https://captioning.example.org/v1/captionings?status=transcribing&page=3&limit=1\"\n    }\n  }\n}"
             },
             {
               "name": "400 invalid",
@@ -871,14 +1009,32 @@
                       "disabled": true
                     },
                     {
+                      "key": "reference_prefix",
+                      "value": "campaign:2026-spring:",
+                      "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                      "disabled": true
+                    },
+                    {
                       "key": "file_uuid",
                       "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
                       "description": "Only the captionings of this file.",
                       "disabled": true
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language_status",
+                      "value": "failed",
+                      "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                      "disabled": true
                     }
                   ]
                 },
-                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both.\n\nScope: captionings:read."
+                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
               },
               "status": "Bad Request",
               "code": 400,
@@ -937,14 +1093,32 @@
                       "disabled": true
                     },
                     {
+                      "key": "reference_prefix",
+                      "value": "campaign:2026-spring:",
+                      "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                      "disabled": true
+                    },
+                    {
                       "key": "file_uuid",
                       "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
                       "description": "Only the captionings of this file.",
                       "disabled": true
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language_status",
+                      "value": "failed",
+                      "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                      "disabled": true
                     }
                   ]
                 },
-                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both.\n\nScope: captionings:read."
+                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
               },
               "status": "Unauthorized",
               "code": 401,
@@ -1003,14 +1177,32 @@
                       "disabled": true
                     },
                     {
+                      "key": "reference_prefix",
+                      "value": "campaign:2026-spring:",
+                      "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                      "disabled": true
+                    },
+                    {
                       "key": "file_uuid",
                       "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
                       "description": "Only the captionings of this file.",
                       "disabled": true
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language_status",
+                      "value": "failed",
+                      "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                      "disabled": true
                     }
                   ]
                 },
-                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both.\n\nScope: captionings:read."
+                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
               },
               "status": "Forbidden",
               "code": 403,
@@ -1069,14 +1261,32 @@
                       "disabled": true
                     },
                     {
+                      "key": "reference_prefix",
+                      "value": "campaign:2026-spring:",
+                      "description": "Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).",
+                      "disabled": true
+                    },
+                    {
                       "key": "file_uuid",
                       "value": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e",
                       "description": "Only the captionings of this file.",
                       "disabled": true
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.",
+                      "disabled": true
+                    },
+                    {
+                      "key": "language_status",
+                      "value": "failed",
+                      "description": "Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.",
+                      "disabled": true
                     }
                   ]
                 },
-                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both.\n\nScope: captionings:read."
+                "description": "One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and `_links`. Ask for a page by number with `page` and `limit`, or follow `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.\n\nScope: captionings:read."
               },
               "status": "Too Many Requests",
               "code": 429,
@@ -1092,7 +1302,7 @@
           ]
         },
         {
-          "name": "Read a captioning: status, tracks, the requests sent to the other services and its history",
+          "name": "Read a captioning: status, languages, the requests sent to the other services and its history",
           "request": {
             "method": "GET",
             "header": [],
@@ -1151,7 +1361,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"completed\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T09:02:31.400Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 01\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n    \"finished_at\": \"2026-12-11T09:02:17.500Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"tracks\": [\n    {\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"stored\",\n      \"key\": \"es-auto\",\n      \"model\": \"primary\",\n      \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n    },\n    {\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"stored\",\n      \"key\": \"en-auto\",\n      \"model\": \"from_romance\",\n      \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n    },\n    {\n      \"language\": \"pt\",\n      \"kind\": \"translated\",\n      \"status\": \"kept\",\n      \"key\": \"pt-auto\",\n      \"model\": \"to_romance\",\n      \"sha256\": \"9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6\",\n      \"failure\": null,\n      \"stored_at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T09:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:00:00.900Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T09:02:17.500Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T09:02:17.700Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T09:02:17.800Z\"\n    },\n    {\n      \"status\": \"publishing\",\n      \"at\": \"2026-12-11T09:02:30.900Z\"\n    },\n    {\n      \"status\": \"completed\",\n      \"at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": \"2026-12-11T09:00:00.900Z\",\n  \"finished_at\": \"2026-12-11T09:02:31.400Z\"\n}"
+              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"course-2026/unit-01\",\n  \"priority\": \"high\",\n  \"source\": \"api\",\n  \"status\": \"completed\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T09:02:31.400Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 01\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n    \"finished_at\": \"2026-12-11T09:02:17.500Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"languages\": [\n    {\n      \"uuid\": \"ccdbdd72-f0a8-5f11-a318-37b4458403ab\",\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"stored\",\n      \"key\": \"es-auto\",\n      \"model\": \"primary\",\n      \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"stored\",\n          \"at\": \"2026-12-11T09:02:18.300Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n    },\n    {\n      \"uuid\": \"9d9f5ab4-f18f-52f4-a742-78cd51f6261a\",\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"stored\",\n      \"key\": \"en-auto\",\n      \"model\": \"from_romance\",\n      \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:30.900Z\"\n        },\n        {\n          \"status\": \"stored\",\n          \"at\": \"2026-12-11T09:02:31.000Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n    },\n    {\n      \"uuid\": \"49d81100-f337-513f-9392-fa3e11151fb1\",\n      \"language\": \"pt\",\n      \"kind\": \"translated\",\n      \"status\": \"kept\",\n      \"key\": \"pt-auto\",\n      \"model\": \"to_romance\",\n      \"sha256\": \"9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:30.900Z\"\n        },\n        {\n          \"status\": \"kept\",\n          \"at\": \"2026-12-11T09:02:31.400Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T09:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:00:00.900Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T09:02:17.500Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T09:02:17.700Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T09:02:17.800Z\"\n    },\n    {\n      \"status\": \"publishing\",\n      \"at\": \"2026-12-11T09:02:30.900Z\"\n    },\n    {\n      \"status\": \"completed\",\n      \"at\": \"2026-12-11T09:02:31.400Z\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": \"2026-12-11T09:00:00.900Z\",\n  \"finished_at\": \"2026-12-11T09:02:31.400Z\"\n}"
             },
             {
               "name": "400 invalid",
@@ -1395,7 +1605,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"uuid\": \"ec786b8e-9100-44af-aea7-63057c93d17b\",\n  \"reference\": null,\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"canceled\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T09:03:10.000Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 02\"\n  },\n  \"source_language\": null,\n  \"language\": null,\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"1c6f4776-ed01-478a-a626-1cf7ecc1cb8c\",\n    \"finished_at\": null\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"tracks\": [],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:02:00.000Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T09:02:00.300Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:02:00.500Z\"\n    },\n    {\n      \"status\": \"canceled\",\n      \"at\": \"2026-12-11T09:03:10.000Z\",\n      \"reason\": \"canceled\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:02:00.000Z\",\n  \"started_at\": \"2026-12-11T09:02:00.500Z\",\n  \"finished_at\": \"2026-12-11T09:03:10.000Z\"\n}"
+              "body": "{\n  \"uuid\": \"ec786b8e-9100-44af-aea7-63057c93d17b\",\n  \"reference\": null,\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"canceled\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T09:03:10.000Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 02\"\n  },\n  \"source_language\": null,\n  \"language\": null,\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"1c6f4776-ed01-478a-a626-1cf7ecc1cb8c\",\n    \"finished_at\": null\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"languages\": [],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:02:00.000Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T09:02:00.300Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:02:00.500Z\"\n    },\n    {\n      \"status\": \"canceled\",\n      \"at\": \"2026-12-11T09:03:10.000Z\",\n      \"reason\": \"canceled\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:02:00.000Z\",\n  \"started_at\": \"2026-12-11T09:02:00.500Z\",\n  \"finished_at\": \"2026-12-11T09:03:10.000Z\"\n}"
             },
             {
               "name": "400 invalid",
@@ -1580,6 +1790,1075 @@
           ]
         },
         {
+          "name": "Read one language of a captioning: its uuid, status, history, failure and attempts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings",
+                ":uuid",
+                "languages",
+                ":language"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                  "description": "The `uuid` of the captioning."
+                },
+                {
+                  "key": "language",
+                  "value": "pt",
+                  "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                }
+              ]
+            },
+            "description": "The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.\n\nScope: captionings:read."
+          },
+          "response": [
+            {
+              "name": "200 failed",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.\n\nScope: captionings:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"uuid\": \"49d81100-f337-513f-9392-fa3e11151fb1\",\n  \"language\": \"pt\",\n  \"kind\": \"translated\",\n  \"status\": \"failed\",\n  \"key\": null,\n  \"model\": null,\n  \"sha256\": null,\n  \"failure\": {\n    \"stage\": \"translation\",\n    \"reason_code\": \"translation_engine_unavailable\",\n    \"message\": \"The translation into this language failed.\",\n    \"retryable\": false,\n    \"cause\": \"track\"\n  },\n  \"attempts\": 1,\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"content_kept\": false,\n  \"history\": [\n    {\n      \"status\": \"pending\",\n      \"at\": \"2026-12-11T09:02:17.500Z\"\n    },\n    {\n      \"status\": \"failed\",\n      \"at\": \"2026-12-11T09:02:29.000Z\",\n      \"reason\": \"translation_engine_unavailable\"\n    }\n  ],\n  \"stored_at\": null\n}"
+            },
+            {
+              "name": "400 invalid",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.\n\nScope: captionings:read."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"file.uuid: Invalid UUID\",\n  \"code\": \"invalid_request\"\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.\n\nScope: captionings:read."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.\n\nScope: captionings:read."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "404 notFound",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.\n\nScope: captionings:read."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/not-found\",\n  \"title\": \"Not found\",\n  \"status\": 404,\n  \"detail\": \"Language not found.\",\n  \"code\": \"not_found\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.\n\nScope: captionings:read."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Read the text of a language, in WebVTT, while the service keeps it",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings",
+                ":uuid",
+                "languages",
+                ":language",
+                "content"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                  "description": "The `uuid` of the captioning."
+                },
+                {
+                  "key": "language",
+                  "value": "pt",
+                  "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                }
+              ]
+            },
+            "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+          },
+          "response": [
+            {
+              "name": "200 held",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "content"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "text/vtt"
+                }
+              ],
+              "body": "WEBVTT\n\n00:00:01.200 --> 00:00:04.380\nBienvenidos a la primera sesión.\n\n00:00:04.600 --> 00:00:08.120\nHoy repasamos el tema dos.\n"
+            },
+            {
+              "name": "400 invalid",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "content"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"file.uuid: Invalid UUID\",\n  \"code\": \"invalid_request\"\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "content"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "content"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "404 notKept",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "content"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/content-not-kept\",\n  \"title\": \"Not found\",\n  \"status\": 404,\n  \"detail\": \"The text of this language is no longer kept: it was stored, failed or forgotten once nothing could need it.\",\n  \"code\": \"content_not_kept\"\n}"
+            },
+            {
+              "name": "404 notFound",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "content"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/not-found\",\n  \"title\": \"Not found\",\n  \"status\": 404,\n  \"detail\": \"Language not found.\",\n  \"code\": \"not_found\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/content",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "content"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.\n\nScope: captionings:read."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Ask again for a failed language of a captioning",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "captionings",
+                ":uuid",
+                "languages",
+                ":language",
+                "retry"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                  "description": "The `uuid` of the captioning."
+                },
+                {
+                  "key": "language",
+                  "value": "pt",
+                  "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                }
+              ]
+            },
+            "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+          },
+          "response": [
+            {
+              "name": "202 reopened",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"uuid\": \"5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11\",\n  \"reference\": \"campaign:2026-spring:unit-01\",\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"translation_requested\",\n  \"waiting_on\": \"translation.queue\",\n  \"deadline_at\": \"2026-12-11T16:00:00.000Z\",\n  \"last_progress_at\": \"2026-12-11T10:00:00.000Z\",\n  \"file\": {\n    \"uuid\": \"0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 01\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\",\n    \"pt\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"7e9da412-2210-4f4f-a9aa-9cb56ba79f0c\",\n    \"finished_at\": \"2026-12-11T09:02:17.500Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n  },\n  \"languages\": [\n    {\n      \"uuid\": \"ccdbdd72-f0a8-5f11-a318-37b4458403ab\",\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"stored\",\n      \"key\": \"es-auto\",\n      \"model\": \"primary\",\n      \"sha256\": \"812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"content_kept\": true,\n      \"history\": [\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"stored\",\n          \"at\": \"2026-12-11T09:02:18.300Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:18.300Z\"\n    },\n    {\n      \"uuid\": \"9d9f5ab4-f18f-52f4-a742-78cd51f6261a\",\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"stored\",\n      \"key\": \"en-auto\",\n      \"model\": \"from_romance\",\n      \"sha256\": \"91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": \"17938d41-e758-4182-820d-b869657cb73d\"\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T09:02:30.900Z\"\n        },\n        {\n          \"status\": \"stored\",\n          \"at\": \"2026-12-11T09:02:31.000Z\"\n        }\n      ],\n      \"stored_at\": \"2026-12-11T09:02:31.000Z\"\n    },\n    {\n      \"uuid\": \"49d81100-f337-513f-9392-fa3e11151fb1\",\n      \"language\": \"pt\",\n      \"kind\": \"translated\",\n      \"status\": \"pending\",\n      \"key\": null,\n      \"model\": null,\n      \"sha256\": null,\n      \"failure\": null,\n      \"attempts\": 2,\n      \"translation\": {\n        \"uuid\": \"444c286b-fec7-5552-9ec7-7ed715b1d10c\"\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T09:02:17.500Z\"\n        },\n        {\n          \"status\": \"failed\",\n          \"at\": \"2026-12-11T09:02:29.000Z\",\n          \"reason\": \"translation_engine_unavailable\"\n        },\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T10:00:00.000Z\",\n          \"reason\": \"retry_requested\"\n        }\n      ],\n      \"stored_at\": null\n    }\n  ],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T09:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T09:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T09:00:00.900Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T09:02:17.500Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T09:02:17.700Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T09:02:17.800Z\"\n    },\n    {\n      \"status\": \"publishing\",\n      \"at\": \"2026-12-11T09:02:29.000Z\"\n    },\n    {\n      \"status\": \"completed\",\n      \"at\": \"2026-12-11T09:02:31.000Z\",\n      \"reason\": \"1 of 3 languages failed\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T10:00:00.000Z\",\n      \"reason\": \"reopened: language pt retried\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T09:00:00.100Z\",\n  \"started_at\": \"2026-12-11T09:00:00.900Z\",\n  \"finished_at\": null\n}"
+            },
+            {
+              "name": "400 invalid",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"file.uuid: Invalid UUID\",\n  \"code\": \"invalid_request\"\n}"
+            },
+            {
+              "name": "401 unauthorized",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/unauthorized\",\n  \"title\": \"Unauthorized\",\n  \"status\": 401,\n  \"detail\": \"A valid service key or token is required.\",\n  \"code\": \"unauthorized\"\n}"
+            },
+            {
+              "name": "403 forbidden",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/insufficient-scope\",\n  \"title\": \"Forbidden\",\n  \"status\": 403,\n  \"detail\": \"This operation needs the scope captionings:write.\",\n  \"code\": \"insufficient_scope\"\n}"
+            },
+            {
+              "name": "404 notFound",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/not-found\",\n  \"title\": \"Not found\",\n  \"status\": 404,\n  \"detail\": \"Language not found.\",\n  \"code\": \"not_found\"\n}"
+            },
+            {
+              "name": "409 notFailed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/language-not-failed\",\n  \"title\": \"Conflict\",\n  \"status\": 409,\n  \"detail\": \"Only a failed language may be retried; this one is not failed.\",\n  \"code\": \"language_not_failed\"\n}"
+            },
+            {
+              "name": "409 notRetryable",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/language-not-retryable\",\n  \"title\": \"Conflict\",\n  \"status\": 409,\n  \"detail\": \"The captioning failed before the text of its speech existed: ask for the captioning of the file again.\",\n  \"code\": \"language_not_retryable\"\n}"
+            },
+            {
+              "name": "409 fileBusy",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/captioning-in-progress\",\n  \"title\": \"Conflict\",\n  \"status\": 409,\n  \"detail\": \"The file has another captioning in progress: this one cannot be reopened until it ends.\",\n  \"code\": \"captioning_in_progress\"\n}"
+            },
+            {
+              "name": "429 limited",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/captionings/:uuid/languages/:language/retry",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "captionings",
+                    ":uuid",
+                    "languages",
+                    ":language",
+                    "retry"
+                  ],
+                  "variable": [
+                    {
+                      "key": "uuid",
+                      "value": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11",
+                      "description": "The `uuid` of the captioning."
+                    },
+                    {
+                      "key": "language",
+                      "value": "pt",
+                      "description": "The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`."
+                    }
+                  ]
+                },
+                "description": "Only for a language in `failed`, and only by the requester of the captioning, as a cancellation. A translation is translated again from the text of the speech, with a new `translation.uuid` that counts the attempts; the original is stored again. The language moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its history. A captioning that had ended (or that waits for a review) moves back to `translation_requested` or `publishing`, with the reason in its history, and ends again, with a new `captioning_completed` or `captioning_failed`, once its languages end; one in progress goes on. A retry sent twice translates once: the second finds the language no longer failed. No body.\n\nScope: captionings:write."
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "body": "{\n  \"type\": \"https://captioning.example.org/problems/rate-limited\",\n  \"title\": \"Too many requests\",\n  \"status\": 429,\n  \"detail\": \"Too many requests; try again later.\",\n  \"code\": \"rate_limited\"\n}"
+            }
+          ]
+        },
+        {
           "name": "Approve a captioning that waits for a review: its held tracks are stored",
           "request": {
             "method": "POST",
@@ -1641,7 +2920,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n  \"reference\": \"course-2026/unit-03\",\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"publishing\",\n  \"waiting_on\": \"captioning.job\",\n  \"deadline_at\": \"2026-12-11T17:40:00.000Z\",\n  \"last_progress_at\": \"2026-12-11T11:40:00.000Z\",\n  \"file\": {\n    \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 03\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61\",\n    \"finished_at\": \"2026-12-11T10:31:10.000Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n  },\n  \"tracks\": [\n    {\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"ready\",\n      \"key\": null,\n      \"model\": \"primary\",\n      \"sha256\": \"2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7\",\n      \"failure\": null,\n      \"stored_at\": null\n    },\n    {\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"ready\",\n      \"key\": null,\n      \"model\": \"from_romance\",\n      \"sha256\": \"6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5\",\n      \"failure\": null,\n      \"stored_at\": null\n    }\n  ],\n  \"review\": [\n    {\n      \"stage\": \"transcription\",\n      \"language\": \"es\",\n      \"start_ms\": 1833400,\n      \"end_ms\": 1845100,\n      \"reason\": \"repetition\"\n    },\n    {\n      \"stage\": \"translation\",\n      \"language\": \"en\",\n      \"start_ms\": 1846000,\n      \"end_ms\": 1849200,\n      \"reason\": \"broken\"\n    }\n  ],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T10:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T10:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T10:00:01.000Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T10:31:10.000Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T10:31:10.200Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T10:31:10.500Z\"\n    },\n    {\n      \"status\": \"needs_review\",\n      \"at\": \"2026-12-11T10:33:40.000Z\"\n    },\n    {\n      \"status\": \"publishing\",\n      \"at\": \"2026-12-11T11:40:00.000Z\",\n      \"reason\": \"review_approved\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T10:00:00.100Z\",\n  \"started_at\": \"2026-12-11T10:00:01.000Z\",\n  \"finished_at\": null\n}"
+              "body": "{\n  \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n  \"reference\": \"course-2026/unit-03\",\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"publishing\",\n  \"waiting_on\": \"captioning.job\",\n  \"deadline_at\": \"2026-12-11T17:40:00.000Z\",\n  \"last_progress_at\": \"2026-12-11T11:40:00.000Z\",\n  \"file\": {\n    \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 03\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61\",\n    \"finished_at\": \"2026-12-11T10:31:10.000Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n  },\n  \"languages\": [\n    {\n      \"uuid\": \"201459a5-f882-5098-889e-fe9a555f4886\",\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"ready\",\n      \"key\": null,\n      \"model\": \"primary\",\n      \"sha256\": \"2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"content_kept\": true,\n      \"history\": [\n        {\n          \"status\": \"held\",\n          \"at\": \"2026-12-11T10:31:10.000Z\"\n        },\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T11:40:00.000Z\",\n          \"reason\": \"review_approved\"\n        }\n      ],\n      \"stored_at\": null\n    },\n    {\n      \"uuid\": \"5b4ac4fc-52b9-509c-b70c-a80ffc24fa8a\",\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"ready\",\n      \"key\": null,\n      \"model\": \"from_romance\",\n      \"sha256\": \"6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5\",\n      \"failure\": null,\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n      },\n      \"content_kept\": true,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T10:31:10.000Z\"\n        },\n        {\n          \"status\": \"held\",\n          \"at\": \"2026-12-11T10:33:40.000Z\"\n        },\n        {\n          \"status\": \"ready\",\n          \"at\": \"2026-12-11T11:40:00.000Z\",\n          \"reason\": \"review_approved\"\n        }\n      ],\n      \"stored_at\": null\n    }\n  ],\n  \"review\": [\n    {\n      \"stage\": \"transcription\",\n      \"language\": \"es\",\n      \"start_ms\": 1833400,\n      \"end_ms\": 1845100,\n      \"reason\": \"repetition\"\n    },\n    {\n      \"stage\": \"translation\",\n      \"language\": \"en\",\n      \"start_ms\": 1846000,\n      \"end_ms\": 1849200,\n      \"reason\": \"broken\"\n    }\n  ],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T10:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T10:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T10:00:01.000Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T10:31:10.000Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T10:31:10.200Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T10:31:10.500Z\"\n    },\n    {\n      \"status\": \"needs_review\",\n      \"at\": \"2026-12-11T10:33:40.000Z\"\n    },\n    {\n      \"status\": \"publishing\",\n      \"at\": \"2026-12-11T11:40:00.000Z\",\n      \"reason\": \"review_approved\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T10:00:00.100Z\",\n  \"started_at\": \"2026-12-11T10:00:01.000Z\",\n  \"finished_at\": null\n}"
             },
             {
               "name": "400 invalid",
@@ -1929,7 +3208,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n  \"reference\": \"course-2026/unit-03\",\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"waiting\",\n  \"waiting_on\": \"captioning.job\",\n  \"deadline_at\": \"2026-12-11T17:40:00.000Z\",\n  \"last_progress_at\": \"2026-12-11T11:40:00.000Z\",\n  \"file\": {\n    \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 03\"\n  },\n  \"source_language\": \"es\",\n  \"language\": null,\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": null,\n    \"finished_at\": null\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"tracks\": [],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T10:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T10:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T10:00:01.000Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T10:31:10.000Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T10:31:10.200Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T10:31:10.500Z\"\n    },\n    {\n      \"status\": \"needs_review\",\n      \"at\": \"2026-12-11T10:33:40.000Z\"\n    },\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T11:40:00.000Z\",\n      \"reason\": \"a review asked to transcribe it again; 2 tracks discarded\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T10:00:00.100Z\",\n  \"started_at\": \"2026-12-11T10:00:01.000Z\",\n  \"finished_at\": null\n}"
+              "body": "{\n  \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n  \"reference\": \"course-2026/unit-03\",\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"waiting\",\n  \"waiting_on\": \"captioning.job\",\n  \"deadline_at\": \"2026-12-11T17:40:00.000Z\",\n  \"last_progress_at\": \"2026-12-11T11:40:00.000Z\",\n  \"file\": {\n    \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 03\"\n  },\n  \"source_language\": \"es\",\n  \"language\": null,\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": null,\n    \"finished_at\": null\n  },\n  \"translation\": {\n    \"uuid\": null\n  },\n  \"languages\": [],\n  \"review\": [],\n  \"failure\": null,\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T10:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T10:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T10:00:01.000Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T10:31:10.000Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T10:31:10.200Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T10:31:10.500Z\"\n    },\n    {\n      \"status\": \"needs_review\",\n      \"at\": \"2026-12-11T10:33:40.000Z\"\n    },\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T11:40:00.000Z\",\n      \"reason\": \"a review asked to transcribe it again; 2 tracks discarded\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T10:00:00.100Z\",\n  \"started_at\": \"2026-12-11T10:00:01.000Z\",\n  \"finished_at\": null\n}"
             },
             {
               "name": "400 invalid",
@@ -2156,7 +3435,7 @@
           ]
         },
         {
-          "name": "Reject a captioning that waits for a review: it fails and nothing is stored",
+          "name": "Reject a captioning that waits for a review: its held languages fail and nothing more is stored",
           "request": {
             "method": "POST",
             "header": [],
@@ -2179,7 +3458,7 @@
                 }
               ]
             },
-            "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+            "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
           },
           "response": [
             {
@@ -2206,7 +3485,7 @@
                     }
                   ]
                 },
-                "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+                "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
               },
               "status": "OK",
               "code": 200,
@@ -2217,7 +3496,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n  \"reference\": \"course-2026/unit-03\",\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"failed\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T11:40:00.000Z\",\n  \"file\": {\n    \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 03\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61\",\n    \"finished_at\": \"2026-12-11T10:31:10.000Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n  },\n  \"tracks\": [\n    {\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"failed\",\n      \"key\": null,\n      \"model\": \"primary\",\n      \"sha256\": \"2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7\",\n      \"failure\": {\n        \"stage\": \"review\",\n        \"reason_code\": \"review_rejected\",\n        \"message\": \"A review rejected the texts of the captioning; its held tracks were not stored.\",\n        \"retryable\": false,\n        \"cause\": \"captioning\"\n      },\n      \"stored_at\": null\n    },\n    {\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"failed\",\n      \"key\": null,\n      \"model\": \"from_romance\",\n      \"sha256\": \"6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5\",\n      \"failure\": {\n        \"stage\": \"review\",\n        \"reason_code\": \"review_rejected\",\n        \"message\": \"A review rejected the texts of the captioning; its held tracks were not stored.\",\n        \"retryable\": false,\n        \"cause\": \"captioning\"\n      },\n      \"stored_at\": null\n    }\n  ],\n  \"review\": [\n    {\n      \"stage\": \"transcription\",\n      \"language\": \"es\",\n      \"start_ms\": 1833400,\n      \"end_ms\": 1845100,\n      \"reason\": \"repetition\"\n    },\n    {\n      \"stage\": \"translation\",\n      \"language\": \"en\",\n      \"start_ms\": 1846000,\n      \"end_ms\": 1849200,\n      \"reason\": \"broken\"\n    }\n  ],\n  \"failure\": {\n    \"stage\": \"review\",\n    \"reason_code\": \"review_rejected\",\n    \"message\": \"A review rejected the texts of the captioning; its held tracks were not stored.\",\n    \"retryable\": false\n  },\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T10:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T10:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T10:00:01.000Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T10:31:10.000Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T10:31:10.200Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T10:31:10.500Z\"\n    },\n    {\n      \"status\": \"needs_review\",\n      \"at\": \"2026-12-11T10:33:40.000Z\"\n    },\n    {\n      \"status\": \"failed\",\n      \"at\": \"2026-12-11T11:40:00.000Z\",\n      \"reason\": \"review_rejected\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T10:00:00.100Z\",\n  \"started_at\": \"2026-12-11T10:00:01.000Z\",\n  \"finished_at\": \"2026-12-11T11:40:00.000Z\"\n}"
+              "body": "{\n  \"uuid\": \"3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c\",\n  \"reference\": \"course-2026/unit-03\",\n  \"priority\": \"normal\",\n  \"source\": \"api\",\n  \"status\": \"failed\",\n  \"waiting_on\": \"none\",\n  \"deadline_at\": null,\n  \"last_progress_at\": \"2026-12-11T11:40:00.000Z\",\n  \"file\": {\n    \"uuid\": \"8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b\",\n    \"library\": {\n      \"provider\": \"local\",\n      \"external_id\": \"media\"\n    },\n    \"name\": \"Lesson 03\"\n  },\n  \"source_language\": \"es\",\n  \"language\": \"es\",\n  \"target_languages\": [\n    \"en\"\n  ],\n  \"transcription\": {\n    \"uuid\": \"0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61\",\n    \"finished_at\": \"2026-12-11T10:31:10.000Z\"\n  },\n  \"translation\": {\n    \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n  },\n  \"languages\": [\n    {\n      \"uuid\": \"201459a5-f882-5098-889e-fe9a555f4886\",\n      \"language\": \"es\",\n      \"kind\": \"original\",\n      \"status\": \"failed\",\n      \"key\": null,\n      \"model\": \"primary\",\n      \"sha256\": \"2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7\",\n      \"failure\": {\n        \"stage\": \"review\",\n        \"reason_code\": \"review_rejected\",\n        \"message\": \"A review rejected the text of this language; it was not stored.\",\n        \"retryable\": false,\n        \"cause\": \"track\"\n      },\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": null\n      },\n      \"content_kept\": true,\n      \"history\": [\n        {\n          \"status\": \"held\",\n          \"at\": \"2026-12-11T10:31:10.000Z\"\n        },\n        {\n          \"status\": \"failed\",\n          \"at\": \"2026-12-11T11:40:00.000Z\",\n          \"reason\": \"review_rejected\"\n        }\n      ],\n      \"stored_at\": null\n    },\n    {\n      \"uuid\": \"5b4ac4fc-52b9-509c-b70c-a80ffc24fa8a\",\n      \"language\": \"en\",\n      \"kind\": \"translated\",\n      \"status\": \"failed\",\n      \"key\": null,\n      \"model\": \"from_romance\",\n      \"sha256\": \"6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5\",\n      \"failure\": {\n        \"stage\": \"review\",\n        \"reason_code\": \"review_rejected\",\n        \"message\": \"A review rejected the text of this language; it was not stored.\",\n        \"retryable\": false,\n        \"cause\": \"track\"\n      },\n      \"attempts\": 1,\n      \"translation\": {\n        \"uuid\": \"5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b\"\n      },\n      \"content_kept\": false,\n      \"history\": [\n        {\n          \"status\": \"pending\",\n          \"at\": \"2026-12-11T10:31:10.000Z\"\n        },\n        {\n          \"status\": \"held\",\n          \"at\": \"2026-12-11T10:33:40.000Z\"\n        },\n        {\n          \"status\": \"failed\",\n          \"at\": \"2026-12-11T11:40:00.000Z\",\n          \"reason\": \"review_rejected\"\n        }\n      ],\n      \"stored_at\": null\n    }\n  ],\n  \"review\": [\n    {\n      \"stage\": \"transcription\",\n      \"language\": \"es\",\n      \"start_ms\": 1833400,\n      \"end_ms\": 1845100,\n      \"reason\": \"repetition\"\n    },\n    {\n      \"stage\": \"translation\",\n      \"language\": \"en\",\n      \"start_ms\": 1846000,\n      \"end_ms\": 1849200,\n      \"reason\": \"broken\"\n    }\n  ],\n  \"failure\": {\n    \"stage\": \"review\",\n    \"reason_code\": \"review_rejected\",\n    \"message\": \"No language could be stored. The original language (es) failed: A review rejected the text of this language; it was not stored.\",\n    \"retryable\": false\n  },\n  \"history\": [\n    {\n      \"status\": \"waiting\",\n      \"at\": \"2026-12-11T10:00:00.100Z\"\n    },\n    {\n      \"status\": \"transcription_requested\",\n      \"at\": \"2026-12-11T10:00:00.400Z\"\n    },\n    {\n      \"status\": \"transcribing\",\n      \"at\": \"2026-12-11T10:00:01.000Z\"\n    },\n    {\n      \"status\": \"transcribed\",\n      \"at\": \"2026-12-11T10:31:10.000Z\"\n    },\n    {\n      \"status\": \"translation_requested\",\n      \"at\": \"2026-12-11T10:31:10.200Z\"\n    },\n    {\n      \"status\": \"translating\",\n      \"at\": \"2026-12-11T10:31:10.500Z\"\n    },\n    {\n      \"status\": \"needs_review\",\n      \"at\": \"2026-12-11T10:33:40.000Z\"\n    },\n    {\n      \"status\": \"failed\",\n      \"at\": \"2026-12-11T11:40:00.000Z\",\n      \"reason\": \"review_rejected\"\n    }\n  ],\n  \"created_at\": \"2026-12-11T10:00:00.100Z\",\n  \"started_at\": \"2026-12-11T10:00:01.000Z\",\n  \"finished_at\": \"2026-12-11T11:40:00.000Z\"\n}"
             },
             {
               "name": "400 invalid",
@@ -2243,7 +3522,7 @@
                     }
                   ]
                 },
-                "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+                "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
               },
               "status": "Bad Request",
               "code": 400,
@@ -2280,7 +3559,7 @@
                     }
                   ]
                 },
-                "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+                "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
               },
               "status": "Unauthorized",
               "code": 401,
@@ -2317,7 +3596,7 @@
                     }
                   ]
                 },
-                "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+                "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
               },
               "status": "Forbidden",
               "code": 403,
@@ -2354,7 +3633,7 @@
                     }
                   ]
                 },
-                "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+                "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
               },
               "status": "Not Found",
               "code": 404,
@@ -2391,7 +3670,7 @@
                     }
                   ]
                 },
-                "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+                "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
               },
               "status": "Conflict",
               "code": 409,
@@ -2428,7 +3707,7 @@
                     }
                   ]
                 },
-                "description": "Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
+                "description": "Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.\n\nScope: captionings:review."
               },
               "status": "Too Many Requests",
               "code": 429,

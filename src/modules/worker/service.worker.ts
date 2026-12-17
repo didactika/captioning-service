@@ -12,6 +12,7 @@ import { MediaProvisionRunner } from "../work/media-provision.runner";
 import { StartRunner } from "../work/start.runner";
 import { TrackPublicationRunner } from "../work/track-publication.runner";
 import { RemoteCancellationRunner } from "../work/remote-cancellation.runner";
+import { RetranslationRunner } from "../work/retranslation.runner";
 import { TranscriptReadyRunner } from "../work/transcript-ready.runner";
 import { TranscriptionPollRunner } from "../work/transcription-poll.runner";
 import { TranslationPollRunner } from "../work/translation-poll.runner";
@@ -36,7 +37,7 @@ const RETENTION_TARGETS: readonly RetentionCleanupDetails["target"][] = [
 ];
 
 /** The jobs whose failure fails one track rather than the whole captioning. */
-const TRACK_JOBS: ReadonlySet<ProcessType> = new Set([ProcessType.TRANSLATION_READY, ProcessType.TRACK_PUBLICATION]);
+const TRACK_JOBS: ReadonlySet<ProcessType> = new Set([ProcessType.TRANSLATION_READY, ProcessType.TRACK_PUBLICATION, ProcessType.RETRANSLATION]);
 
 /** The stage a job works for, which names its failure when it runs out of attempts without saying why. */
 const STAGE_OF_JOB: Readonly<Partial<Record<ProcessType, FailureStage>>> = {
@@ -47,6 +48,7 @@ const STAGE_OF_JOB: Readonly<Partial<Record<ProcessType, FailureStage>>> = {
     [ProcessType.TRANSLATION_POLL]: "translation",
     [ProcessType.TRANSLATION_READY]: "translation",
     [ProcessType.TRACK_PUBLICATION]: "publication",
+    [ProcessType.RETRANSLATION]: "translation",
 };
 
 /**
@@ -94,6 +96,7 @@ export class ServiceWorker extends RoutedWorker {
         publication: TrackPublicationRunner,
         retention: RetentionRunner,
         cancellation: RemoteCancellationRunner,
+        retranslation: RetranslationRunner,
         private readonly sweeper: CaptioningSweeper,
     ) {
         super(queue);
@@ -113,6 +116,7 @@ export class ServiceWorker extends RoutedWorker {
             [ProcessType.TRACK_PUBLICATION]: { runner: publication, concurrency, feeds: [ProcessType.REMOTE_CANCELLATION] },
             [ProcessType.RETENTION_CLEANUP]: { runner: retention, concurrency: 1 },
             [ProcessType.REMOTE_CANCELLATION]: { runner: cancellation, concurrency },
+            [ProcessType.RETRANSLATION]: { runner: retranslation, concurrency, feeds: [ProcessType.TRANSLATION_POLL, ProcessType.REMOTE_CANCELLATION] },
         };
     }
 

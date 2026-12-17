@@ -152,7 +152,7 @@ describe("the life of a captioning on the bus", () => {
             expect(captioning.deadlineAt!.getTime() - Date.now()).toBeGreaterThan(259_000_000);
         });
 
-        it("times out a translation without failing what was stored: its translated tracks fail and the captioning completes with failures", async () => {
+        it("times out a translation without failing what was stored: its translated tracks fail and the captioning completes with what was stored", async () => {
             const uuid = await ordered(["en"]);
 
             await transcribed();
@@ -163,7 +163,7 @@ describe("the life of a captioning on the bus", () => {
 
             const captioning = await prisma.captioning.findUniqueOrThrow({ where: { uuid }, include: { tracks: { orderBy: { language: "asc" } } } });
 
-            expect(captioning.status).toBe("COMPLETED_WITH_FAILURES");
+            expect(captioning.status).toBe("COMPLETED");
             expect(captioning.tracks.map((track) => [track.language, track.status, (track.failure as Json | null)?.reason_code ?? null])).toEqual([["en", "FAILED", "translation_timeout"], ["es", "STORED", null]]);
             expect(await orders("translate_content")).toHaveLength(2);
         });
@@ -259,7 +259,7 @@ describe("the life of a captioning on the bus", () => {
 
             const captioning = await prisma.captioning.findUniqueOrThrow({ where: { uuid }, include: { tracks: { orderBy: { language: "asc" } } } });
 
-            expect(captioning.status).toBe("COMPLETED_WITH_FAILURES");
+            expect(captioning.status).toBe("COMPLETED");
             expect(captioning.tracks.map((track) => [track.language, track.status, (track.failure as Json | null)?.reason_code ?? null])).toEqual([["en", "FAILED", "translation_canceled"], ["es", "STORED", null]]);
         });
     });
@@ -294,7 +294,7 @@ describe("the life of a captioning on the bus", () => {
 
             const captioning = await prisma.captioning.findUniqueOrThrow({ where: { uuid }, include: { tracks: { orderBy: { language: "asc" } } } });
 
-            expect(captioning.status).toBe("COMPLETED_WITH_FAILURES");
+            expect(captioning.status).toBe("COMPLETED");
             expect(captioning.tracks.find((track) => track.language === "fr")!.failure).toMatchObject({ reason_code: "translation_not_reported", cause: "track" });
         });
 

@@ -44,6 +44,8 @@ export class RemoteCancellationRunner implements ProcessRunner {
             if (details.transcriptionUuid) await this.transcription.cancel(details.transcriptionUuid);
             if (details.translationUuid) await this.translation.cancel(details.translationUuid);
 
+            for (const translationUuid of details.translationUuids ?? []) await this.translation.cancel(translationUuid);
+
             for (const grant of details.grantUuids ?? []) await this.files.revokeGrant(grant);
         } catch (error) {
             const rounds = (details.rounds ?? 0) + 1;

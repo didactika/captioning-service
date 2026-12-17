@@ -35,8 +35,10 @@ export type TranslationCompleted = z.infer<typeof TranslationCompletedSchema>;
 /** What {@link CaptioningListQuerySchema} accepts, once validated. */
 export type CaptioningListQuery = z.infer<typeof CaptioningListQuerySchema>;
 
-/** A track of a captioning, as the API shows it. */
-export interface TrackView {
+/** A language of a captioning, as the API shows it: a record with a life of its own. */
+export interface LanguageView {
+    /** Derived from the captioning and the language: the same on every retry. */
+    uuid: string;
     language: string;
     kind: string;
     status: string;
@@ -45,6 +47,13 @@ export interface TrackView {
     sha256: string | null;
     /** Why it failed, and whether by itself (`cause: track`) or with its captioning (`cause: captioning`). */
     failure: TrackFailureBody | null;
+    /** How many times it was worked on: 1, and one more for every retry. */
+    attempts: number;
+    /** The `request.uuid` of the translation that produced it; null for the original. */
+    translation: { uuid: string | null };
+    /** Whether its text is kept and may be read at `/languages/{language}/content`. */
+    content_kept: boolean;
+    history: HistoryEntry[];
     stored_at: string | null;
 }
 
@@ -62,7 +71,8 @@ export interface CaptioningView {
     /** The `request.uuid` sent to the transcription service, and when its whole result arrived. */
     transcription: { uuid: string | null; finished_at: string | null };
     translation: { uuid: string | null };
-    tracks: TrackView[];
+    /** Every language of the captioning: the original first, then the translations, each by its code. */
+    languages: LanguageView[];
     /** What the transcription and the translations reported for someone to check; empty when nothing was. */
     review: ReviewEntry[];
     failure: FailureBody | null;

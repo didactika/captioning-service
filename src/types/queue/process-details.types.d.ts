@@ -55,6 +55,8 @@ export interface RemoteCancellationDetails extends CaptioningJobDetails {
     transcriptionUuid?: string;
     /** The `request.uuid` of its translation, when it was still running. */
     translationUuid?: string;
+    /** The `request.uuid` of the translations of languages asked for again, when they were still running. */
+    translationUuids?: string[];
     /** The uuids of the read grants of the captioning, revoked through the API of the file manager. */
     grantUuids?: string[];
     /** How many rounds failed so far; each waits longer than the one before. */
@@ -86,6 +88,7 @@ export interface ProcessDetailsByType {
     [ProcessType.TRACK_PUBLICATION]: TrackJobDetails;
     [ProcessType.RETENTION_CLEANUP]: RetentionCleanupDetails;
     [ProcessType.REMOTE_CANCELLATION]: RemoteCancellationDetails;
+    [ProcessType.RETRANSLATION]: TrackJobDetails;
 }
 
 /** The payload of any job. */

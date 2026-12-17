@@ -32,12 +32,20 @@ export interface TrackFailureBody extends FailureBody {
     cause: TrackFailureCause;
 }
 
-/** How one track of a captioning ended. */
-export interface TrackOutcomeBody {
+/** What a message says of one language of a captioning. */
+export interface LanguageReferenceBody {
+    /** The `uuid` of the language, derived from the captioning and the language. */
+    uuid: string;
     language: string;
     kind: "original" | "translated";
-    status: "stored" | "kept" | "failed";
+}
+
+/** How one language of a captioning ended. */
+export interface LanguageOutcomeBody extends LanguageReferenceBody {
+    status: "stored" | "kept" | "failed" | "canceled";
+    /** The key of the attachment, when it was stored or kept. */
     key?: string;
+    /** Why it failed or was canceled. */
     reason_code?: string;
 }
 
@@ -61,8 +69,10 @@ export interface NotificationBody {
 /** Every message the service writes to its outbox: its own events, and the orders it sends to other services. */
 export type ServiceEvent =
     | { name: "captioning_started"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; targets: string[] } }
-    | { name: "caption_published"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: { language: string; kind: "original" | "translated"; key: string; status: "stored" | "kept" }; after_end?: boolean } }
-    | { name: "captioning_completed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; status: "completed" | "completed_with_failures"; language: string | null; tracks: TrackOutcomeBody[] } }
+    | { name: "caption_published"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: LanguageReferenceBody & { key: string; status: "stored" | "kept" }; after_end?: boolean } }
+    | { name: "caption_failed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: LanguageReferenceBody & { status: "failed" }; failure: TrackFailureBody } }
+    | { name: "caption_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: LanguageReferenceBody & { status: "canceled" } } }
+    | { name: "captioning_completed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; status: "completed"; language: string | null; languages: LanguageOutcomeBody[] } }
     | { name: "captioning_failed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; failure: FailureBody } }
     | { name: "captioning_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody } }
     | { name: "captioning_review_required"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; language: string | null; review: ReviewEntry[] } }

@@ -5,6 +5,7 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { OpenApiContract } from "../support/contract";
 import type { RecordedAnswer } from "../support/types/contract.types";
 import { createTestApplication, resetDatabase, writeKeys } from "../support/test-application";
+import RequestUuids from "../../src/modules/captionings/request-uuids";
 import type { TestKey } from "../support/types/test-application.types";
 
 describe("the OpenAPI contract", () => {
@@ -79,7 +80,7 @@ describe("the OpenAPI contract", () => {
                     language: "es",
                     review: [{ stage: "transcription", language: "es", start_ms: 12_000, end_ms: 24_000, reason: "repetition" }],
                     history: [],
-                    tracks: { create: [{ language: "es", kind: "original", status: "HELD", content: "WEBVTT\n" }] },
+                    tracks: { create: [{ language: "es", uuid: RequestUuids.language(captioning, "es"), kind: "original", status: "HELD", content: "WEBVTT\n" }] },
                 },
             });
 
@@ -95,6 +96,43 @@ describe("the OpenAPI contract", () => {
             await call("POST", `/v1/captionings/${reviewed}/${decision}`, route, admin);
             await call("POST", "/v1/captionings/00000000-0000-4000-8000-000000000000/" + decision, route, admin);
         }
+
+        const languageRoute = "/v1/captionings/{uuid}/languages/{language}";
+        const failed = randomUUID();
+
+        await app.get(PrismaService).captioning.create({
+            data: {
+                uuid: failed,
+                reference: "campaign:2026-spring:unit-01",
+                source: "api",
+                owner: "admin",
+                fileUuid: randomUUID(),
+                targets: ["en", "pt"],
+                status: "COMPLETED",
+                language: "es",
+                translationUuid: randomUUID(),
+                history: [],
+                tracks: {
+                    create: [
+                        { language: "es", uuid: RequestUuids.language(failed, "es"), kind: "original", status: "STORED", key: "es-auto", content: "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHola.\n" },
+                        { language: "pt", uuid: RequestUuids.language(failed, "pt"), kind: "translated", status: "FAILED", failure: { stage: "translation", reason_code: "translation_engine_unavailable", message: "The translation into this language failed.", retryable: false, cause: "track" } },
+                        { language: "en", uuid: RequestUuids.language(failed, "en"), kind: "translated", status: "STORED", key: "en-auto" },
+                    ],
+                },
+            },
+        });
+
+        await call("GET", `${list}?reference_prefix=campaign%3A2026-spring%3A&language=pt&language_status=failed`, list, admin);
+        await call("GET", `/v1/captionings/${failed}/languages/pt`, languageRoute, admin);
+        await call("GET", `/v1/captionings/${failed}/languages/de`, languageRoute, admin);
+        await call("GET", `/v1/captionings/${failed}/languages/pt`, languageRoute, null);
+        await call("GET", `/v1/captionings/${failed}/languages/es/content`, `${languageRoute}/content`, admin);
+        await call("GET", `/v1/captionings/${failed}/languages/en/content`, `${languageRoute}/content`, admin);
+        await call("GET", `/v1/captionings/${failed}/languages/es/content`, `${languageRoute}/content`, stranger);
+        await call("POST", `/v1/captionings/${failed}/languages/en/retry`, `${languageRoute}/retry`, admin);
+        await call("POST", `/v1/captionings/${failed}/languages/de/retry`, `${languageRoute}/retry`, admin);
+        await call("POST", `/v1/captionings/${failed}/languages/pt/retry`, `${languageRoute}/retry`, reader);
+        await call("POST", `/v1/captionings/${failed}/languages/pt/retry`, `${languageRoute}/retry`, admin);
 
         for (const document of ["openapi.json", "openapi.yaml", "asyncapi.json", "asyncapi.yaml"]) {
             await call("GET", `/v1/${document}`, `/v1/${document}`, reader);

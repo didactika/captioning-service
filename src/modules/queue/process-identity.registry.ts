@@ -23,6 +23,7 @@ export class ProcessIdentityRegistry implements ProcessIdentityResolver {
         [ProcessType.TRANSLATION_POLL]: ({ captioningUuid }) => [captioningUuid],
         [ProcessType.TRANSLATION_READY]: ({ captioningUuid, language }) => [captioningUuid, language],
         [ProcessType.TRACK_PUBLICATION]: ({ captioningUuid, language }) => [captioningUuid, language],
+        [ProcessType.RETRANSLATION]: ({ captioningUuid, language }) => [captioningUuid, language],
         [ProcessType.RETENTION_CLEANUP]: ({ target }) => [target],
     };
 

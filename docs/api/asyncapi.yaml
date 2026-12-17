@@ -75,12 +75,25 @@ info:
     reported something, the one translation otherwise. Once every text is ready and every other
     track ended it waits in `needs_review`, with no deadline and its read grants revoked, and
     publishes `captioning_review_required`. Approved through the API, the held tracks are stored
-    (`caption_published`, then `captioning_completed`); rejected, it ends with
-    `captioning_failed` (`review_rejected`); sent back to the transcription, it starts again
-    with new requests (a new `transcribe_media`, then `translate_content`), and a message of the
-    former requests is ignored.
+    (`caption_published`, then `captioning_completed`); rejected, each held language fails
+    (`caption_failed` with `review_rejected`) and the captioning ends with `captioning_completed`
+    when a language had been stored, or `captioning_failed` (`review_rejected`) when none was;
+    sent back to the transcription, it starts again with new requests (a new `transcribe_media`,
+    then `translate_content`), and a message of the former requests is ignored.
 
-    **Size.** No order is larger than `EVENT_MAX_BYTES`. A `translate_content` that would be is
+    **Languages.** Every language of a captioning is a record with a `uuid` derived from the
+    captioning and the language, the same in every event about it: `caption_published` when it
+    is stored or kept, `caption_failed` when it fails, `caption_canceled` when it is canceled
+    with its captioning, and its outcome in `captioning_completed`. A captioning ends
+    `completed` when at least one language was stored or kept, `failed` when none was. A failed
+    language asked for again through the API is translated again with a `translate_content` of
+    its own, with a new `request.uuid` and that one language as target (or stored again with a
+    new `store_attachment`); a captioning that had ended is reopened, and ends again with a new
+    `captioning_completed` or `captioning_failed`. A consumer takes the last of them as the
+    outcome.
+
+    **Size.** No order is larger than `EVENT_MAX_BYTES`, and no event is near it: an event about a
+    language names it by its uuid and code, never with its text. A `translate_content` that would be is
     not sent, and the translated tracks fail with `translation_content_too_large`; a
     `store_attachment` that would be is not sent, and its track fails with
     `publication_caption_too_large`. Neither is tried again: the same text gives the same size.
@@ -197,6 +210,12 @@ channels:
   captionPublished:
     address: captioning.caption_published
     messages: { CaptionPublished: {$ref: '#/components/messages/CaptionPublished'} }
+  captionFailed:
+    address: captioning.caption_failed
+    messages: { CaptionFailed: {$ref: '#/components/messages/CaptionFailed'} }
+  captionCanceled:
+    address: captioning.caption_canceled
+    messages: { CaptionCanceled: {$ref: '#/components/messages/CaptionCanceled'} }
   captioningCompleted:
     address: captioning.captioning_completed
     messages: { CaptioningCompleted: {$ref: '#/components/messages/CaptioningCompleted'} }
@@ -391,12 +410,22 @@ operations:
   sendCaptionPublished:
     action: send
     channel: { $ref: '#/channels/captionPublished' }
-    summary: 'A track was stored in the file manager, or a caption put there by a person was kept; after_end when the store answered after the captioning was canceled or failed.'
+    summary: 'A language was stored in the file manager, or a caption put there by a person was kept; after_end when the store answered after the captioning ended.'
     messages: [{$ref: '#/channels/captionPublished/messages/CaptionPublished'}]
+  sendCaptionFailed:
+    action: send
+    channel: { $ref: '#/channels/captionFailed' }
+    summary: 'One language of a captioning failed, by itself or with its captioning; it may be asked for again through the API.'
+    messages: [{$ref: '#/channels/captionFailed/messages/CaptionFailed'}]
+  sendCaptionCanceled:
+    action: send
+    channel: { $ref: '#/channels/captionCanceled' }
+    summary: One language of a captioning was canceled with its captioning before it ended.
+    messages: [{$ref: '#/channels/captionCanceled/messages/CaptionCanceled'}]
   sendCaptioningCompleted:
     action: send
     channel: { $ref: '#/channels/captioningCompleted' }
-    summary: 'Every track has ended, at least one stored or kept (status completed when all were, completed_with_failures otherwise), or the medium had no speech.'
+    summary: 'Every language has ended and at least one was stored or kept, or the medium had no speech; each language with its own outcome. Published again when a retry reopened the captioning and it ends again.'
     messages: [{$ref: '#/channels/captioningCompleted/messages/CaptioningCompleted'}]
   sendCaptioningFailed:
     action: send
@@ -1154,19 +1183,66 @@ components:
               captioning: { $ref: '#/components/schemas/CaptioningReference' }
               file: { $ref: '#/components/schemas/FileReference' }
               track:
-                type: object
-                required: [language, kind, key, status]
-                properties:
-                  language: { type: string }
-                  kind: { type: string, enum: [original, translated] }
-                  key: { type: string, description: The key of the caption in the file manager. }
-                  status: { type: string, enum: [stored, kept], description: '`kept`: a caption put there by a person was left as it was.' }
-              after_end: { type: boolean, description: 'Present and true when the store answered after the captioning was canceled or failed: the attachment exists all the same.' }
+                allOf:
+                  - { $ref: '#/components/schemas/LanguageReference' }
+                  - type: object
+                    required: [key, status]
+                    properties:
+                      key: { type: string, description: The key of the caption in the file manager. }
+                      status: { type: string, enum: [stored, kept], description: '`kept`: a caption put there by a person was left as it was.' }
+              after_end: { type: boolean, description: 'Present and true when the store answered after the captioning had ended: the attachment exists all the same.' }
       examples:
         - name: stored
-          payload: { uuid: 4274bb94-f10d-4e8c-92ee-a19237b9f696, fired_at: '2026-12-11T09:02:18.300Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {language: es, kind: original, key: es-auto, status: stored} }
+          payload: { uuid: 4274bb94-f10d-4e8c-92ee-a19237b9f696, fired_at: '2026-12-11T09:02:18.300Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, key: es-auto, status: stored} }
         - name: storedAfterEnd
-          payload: { uuid: 5385cca5-021f-4f9d-a3ff-b2a348c0a7a7, fired_at: '2026-12-11T09:03:12.000Z', captioning: {uuid: ec786b8e-9100-44af-aea7-63057c93d17b}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {language: en, kind: translated, key: en-auto, status: stored}, after_end: true }
+          payload: { uuid: 5385cca5-021f-4f9d-a3ff-b2a348c0a7a7, fired_at: '2026-12-11T09:03:12.000Z', captioning: {uuid: ec786b8e-9100-44af-aea7-63057c93d17b}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {uuid: 3f6ce40c-4d0b-5e67-b8b5-b1f7b539908e, language: en, kind: translated, key: en-auto, status: stored}, after_end: true }
+    CaptionFailed:
+      name: caption_failed
+      title: Caption failed
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file, track, failure]
+            properties:
+              captioning: { $ref: '#/components/schemas/CaptioningReference' }
+              file: { $ref: '#/components/schemas/FileReference' }
+              track:
+                allOf:
+                  - { $ref: '#/components/schemas/LanguageReference' }
+                  - type: object
+                    required: [status]
+                    properties: { status: {type: string, enum: [failed]} }
+              failure: { $ref: '#/components/schemas/LanguageFailure' }
+      examples:
+        - name: translationFailed
+          payload: { uuid: 0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b, fired_at: '2026-12-11T09:02:29.000Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: 'campaign:2026-spring:unit-01'}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {uuid: 49d81100-f337-513f-9392-fa3e11151fb1, language: pt, kind: translated, status: failed}, failure: {stage: translation, reason_code: translation_engine_unavailable, message: The translation into this language failed., retryable: false, cause: track} }
+        - name: reviewRejected
+          payload: { uuid: 1f2a3b4c-5d6e-4f7a-8b9c-0d1e2f3a4b5c, fired_at: '2026-12-11T11:40:00.000Z', captioning: {uuid: 3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c, reference: course-2026/unit-03}, file: {uuid: 8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b}, track: {uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: failed}, failure: {stage: review, reason_code: review_rejected, message: 'A review rejected the text of this language; it was not stored.', retryable: false, cause: track} }
+    CaptionCanceled:
+      name: caption_canceled
+      title: Caption canceled
+      tags: [{$ref: '#/components/tags/event'}]
+      traits: [{$ref: '#/components/messageTraits/Signed'}]
+      payload:
+        allOf:
+          - { $ref: '#/components/schemas/Envelope' }
+          - type: object
+            required: [captioning, file, track]
+            properties:
+              captioning: { $ref: '#/components/schemas/CaptioningReference' }
+              file: { $ref: '#/components/schemas/FileReference' }
+              track:
+                allOf:
+                  - { $ref: '#/components/schemas/LanguageReference' }
+                  - type: object
+                    required: [status]
+                    properties: { status: {type: string, enum: [canceled]} }
+      examples:
+        - name: canceled
+          payload: { uuid: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d, fired_at: '2026-12-11T09:02:20.000Z', captioning: {uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: 'campaign:2026-spring:unit-01'}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, track: {uuid: 9d9f5ab4-f18f-52f4-a742-78cd51f6261a, language: en, kind: translated, status: canceled} }
     CaptioningCompleted:
       name: captioning_completed
       title: Captioning completed
@@ -1176,23 +1252,24 @@ components:
         allOf:
           - { $ref: '#/components/schemas/Envelope' }
           - type: object
-            required: [captioning, file, status, language, tracks]
+            required: [captioning, file, status, language, languages]
             properties:
               captioning: { $ref: '#/components/schemas/CaptioningReference' }
               file: { $ref: '#/components/schemas/FileReference' }
-              status: { type: string, enum: [completed, completed_with_failures], description: '`completed` when every track was stored or kept (or the medium had no speech), `completed_with_failures` when at least one failed.' }
+              status: { type: string, enum: [completed], description: '`completed`: at least one language was stored or kept, or the medium had no speech. `completed_with_failures` is no longer published: each language tells its own outcome.' }
               language: { type: [string, 'null'], description: 'The language of the speech; null when the medium has none.' }
-              tracks:
+              languages:
                 type: array
+                description: 'Every language of the captioning with its outcome; empty when the medium had no speech. Called `tracks` before this field was renamed (see the CHANGELOG).'
                 items:
-                  type: object
-                  required: [language, kind, status]
-                  properties:
-                    language: { type: string }
-                    kind: { type: string, enum: [original, translated] }
-                    status: { type: string, enum: [stored, kept, failed] }
-                    key: { type: string }
-                    reason_code: { type: string }
+                  allOf:
+                    - { $ref: '#/components/schemas/LanguageReference' }
+                    - type: object
+                      required: [status]
+                      properties:
+                        status: { type: string, enum: [stored, kept, failed, canceled] }
+                        key: { type: string, description: 'The key of the caption, when it was stored or kept.' }
+                        reason_code: { type: string, description: 'Why it failed or was canceled.' }
       examples:
         - name: completed
           payload:
@@ -1200,9 +1277,11 @@ components:
             fired_at: '2026-12-11T09:02:31.400Z'
             captioning: { uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, reference: course-2026/unit-01 }
             file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e }
-            status: completed_with_failures
+            status: completed
             language: es
-            tracks: [{language: es, kind: original, status: stored, key: es-auto}, {language: en, kind: translated, status: stored, key: en-auto}, {language: it, kind: translated, status: failed, reason_code: translation_pair_unsupported}]
+            languages: [{uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto}, {uuid: 9d9f5ab4-f18f-52f4-a742-78cd51f6261a, language: en, kind: translated, status: stored, key: en-auto}, {uuid: a4a06b82-046f-554e-b22f-1e7ffb7585c9, language: it, kind: translated, status: failed, reason_code: translation_pair_unsupported}]
+        - name: noSpeech
+          payload: { uuid: 1d2e3f40-5a6b-4c7d-8e9f-0a1b2c3d4e5f, fired_at: '2026-12-11T09:01:40.000Z', captioning: {uuid: 7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f}, file: {uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e}, status: completed, language: null, languages: [] }
     CaptioningFailed:
       name: captioning_failed
       title: Captioning failed
@@ -1307,6 +1386,14 @@ components:
       type: object
       required: [uuid]
       properties: { uuid: {type: string, format: uuid} }
+    LanguageReference:
+      type: object
+      required: [uuid, language, kind]
+      description: 'One language of a captioning: its uuid, derived from the captioning and the language (the same on every retry), its code and its kind.'
+      properties:
+        uuid: { type: string, format: uuid }
+        language: { type: string }
+        kind: { type: string, enum: [original, translated] }
     LanguageCode:
       type: string
       description: 'Language code (ISO 639-1 where it exists), with an optional region, read without surrounding spaces and in lower case.'
@@ -1355,3 +1442,11 @@ components:
         reason_code: { type: string, pattern: '^(request|file_manager|transcription|translation|publication|review|captioning)_[a-z0-9_]+$' }
         message: { type: string }
         retryable: { type: boolean, description: 'Whether asking again for the captioning of the file, with a new request.uuid, may succeed.' }
+    LanguageFailure:
+      allOf:
+        - { $ref: '#/components/schemas/CaptioningFailure' }
+        - type: object
+          required: [cause]
+          description: 'Why a language failed: `retryable` is always false, since a failed language is asked for again on its own through the API.'
+          properties:
+            cause: { type: string, enum: [track, captioning], description: '`track` when the language failed by itself, `captioning` when the captioning failed with the language open.' }

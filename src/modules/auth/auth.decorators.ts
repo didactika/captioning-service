@@ -8,12 +8,13 @@ export const REQUIRED_SCOPE = "auth:required-scope";
 export const PUBLIC_ROUTE = "auth:public-route";
 
 /**
- * The scope a route needs.
+ * The scope a route needs, or the scopes of which it needs any one.
  *
  * @param scope - The scope.
+ * @param alternatives - Other scopes that open the route as well.
  * @returns The decorator.
  */
-export const RequireScope = (scope: Scope): MethodDecorator & ClassDecorator => SetMetadata(REQUIRED_SCOPE, scope);
+export const RequireScope = (scope: Scope, ...alternatives: Scope[]): MethodDecorator & ClassDecorator => SetMetadata(REQUIRED_SCOPE, [scope, ...alternatives]);
 
 /**
  * Marks a route anyone may call, such as the health checks, which need no credential.

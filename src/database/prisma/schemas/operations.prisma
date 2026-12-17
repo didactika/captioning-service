@@ -24,6 +24,8 @@ enum ProcessType {
   TRACK_PUBLICATION
   RETENTION_CLEANUP
   REMOTE_CANCELLATION
+  /// One failed language, translated again from the text of the speech.
+  RETRANSLATION
 
   @@schema("operations")
 }

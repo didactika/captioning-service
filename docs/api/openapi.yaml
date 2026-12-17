@@ -28,6 +28,15 @@ info:
     never has two captionings in progress. The target languages are those asked for, or
     `DEFAULT_TARGET_LANGUAGES`; the language of the speech gets the original track.
 
+    **Languages.** Every language of a captioning is a record with a life of its own
+    (`languages`, and `GET .../languages/{language}`): a `uuid` derived from the captioning and
+    the language, a status, a history, its failure and its attempts. A failed language is asked
+    for again with `POST .../languages/{language}/retry`: a translation is translated again from
+    the text of the speech, the original is stored again, and a captioning that had ended is
+    reopened and ends again. A captioning ends `completed` when at least one language was stored
+    or kept, `failed` when none was; each language keeps its own outcome. The text of a language
+    is readable at `GET .../languages/{language}/content` while it is kept.
+
     **Progress.** Besides its `status`, a captioning says what it waits for (`waiting_on`) and
     until when (`deadline_at`): each stage may go without progress for a time of its own; past
     it, the order of the stage is sent again once, and past the next deadline the stage fails
@@ -42,8 +51,10 @@ info:
     track ended, it waits in `needs_review`, without a deadline and without read grants, until
     someone with `captionings:review` approves it (`POST .../approve`: the held tracks are
     stored), sends it back to the transcription (`POST .../retranscribe`: the same captioning
-    starts again with new requests) or rejects it (`POST .../reject`: it fails with
-    `review_rejected`). A captioning with nothing reported goes on as before.
+    starts again with new requests) or rejects it (`POST .../reject`: its held languages fail
+    with `review_rejected`, and it ends `completed` with what was already stored, or `failed`).
+    A reviewer reads the held text first with `GET .../languages/{language}/content`. A
+    captioning with nothing reported goes on as before.
 
     **Tracks.** Each track is stored as an automatic caption of the file, named by
     `CAPTION_KEY_TEMPLATE` (`es-auto` by default) and labelled by `CAPTION_LABEL_TEMPLATE`
@@ -147,7 +158,7 @@ paths:
       description: >-
         One page in HAL, as @didactika/prisma-autoread writes it: `data`, `pagination` and
         `_links`. Ask for a page by number with `page` and `limit`, or follow
-        `pagination.nextCursor` with `cursor`; not both.
+        `pagination.nextCursor` with `cursor`; not both. Every filter combines with the others.
       security: [{bearer: ['captionings:read']}]
       parameters:
         - { $ref: '#/components/parameters/Page' }
@@ -162,11 +173,26 @@ paths:
           description: Only the captionings with exactly this `request.reference`.
           schema: { type: string, maxLength: 200 }
           example: course-2026/unit-01
+        - name: reference_prefix
+          in: query
+          description: 'Only the captionings whose `request.reference` starts with this text, such as the references of one campaign (`campaign:2026-spring:`). `%`, `_` and the backslash are read as themselves. Served by an index on the reference (`varchar_pattern_ops`).'
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          example: 'campaign:2026-spring:'
         - name: file_uuid
           in: query
           description: Only the captionings of this file.
           schema: { type: string, format: uuid }
           example: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e
+        - name: language
+          in: query
+          description: 'Only the captionings that asked for this target language (served by a GIN index on the target languages). With `language_status`, only those whose language in this code is in that status.'
+          schema: { $ref: '#/components/schemas/LanguageCode' }
+          example: pt
+        - name: language_status
+          in: query
+          description: 'Only the captionings with at least one language in this status, such as `failed` (languages to retry) or `held` (languages to review); with `language`, that language. Served by an index of the languages by status and code.'
+          schema: { $ref: '#/components/schemas/LanguageStatus' }
+          example: failed
       responses:
         '200':
           description: One page.
@@ -174,6 +200,47 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CaptioningPage' }
               examples:
+                failedLanguages:
+                  summary: 'The captionings of a campaign with a language to retry: `?reference_prefix=campaign:2026-spring:&language_status=failed`'
+                  value:
+                    data:
+                      - uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
+                        reference: 'campaign:2026-spring:unit-01'
+                        priority: normal
+                        source: api
+                        status: completed
+                        waiting_on: none
+                        deadline_at: null
+                        last_progress_at: '2026-12-11T09:02:31.000Z'
+                        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 01 }
+                        source_language: es
+                        language: es
+                        target_languages: [en, pt]
+                        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
+                        translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
+                        languages:
+                          - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
+                          - { uuid: 9d9f5ab4-f18f-52f4-a742-78cd51f6261a, language: en, kind: translated, status: stored, key: en-auto, model: from_romance, sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e, failure: null, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: ready, at: '2026-12-11T09:02:30.900Z' }, { status: stored, at: '2026-12-11T09:02:31.000Z' }], stored_at: '2026-12-11T09:02:31.000Z' }
+                          - { uuid: 49d81100-f337-513f-9392-fa3e11151fb1, language: pt, kind: translated, status: failed, key: null, model: null, sha256: null, failure: { stage: translation, reason_code: translation_engine_unavailable, message: 'The translation into this language failed.', retryable: false, cause: track }, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: failed, at: '2026-12-11T09:02:29.000Z', reason: translation_engine_unavailable }], stored_at: null }
+                        review: []
+                        failure: null
+                        history:
+                          - { status: waiting, at: '2026-12-11T09:00:00.100Z' }
+                          - { status: transcription_requested, at: '2026-12-11T09:00:00.400Z' }
+                          - { status: transcribing, at: '2026-12-11T09:00:00.900Z' }
+                          - { status: transcribed, at: '2026-12-11T09:02:17.500Z' }
+                          - { status: translation_requested, at: '2026-12-11T09:02:17.700Z' }
+                          - { status: translating, at: '2026-12-11T09:02:17.800Z' }
+                          - { status: publishing, at: '2026-12-11T09:02:29.000Z' }
+                          - { status: completed, at: '2026-12-11T09:02:31.000Z', reason: '1 of 3 languages failed' }
+                        created_at: '2026-12-11T09:00:00.100Z'
+                        started_at: '2026-12-11T09:00:00.900Z'
+                        finished_at: '2026-12-11T09:02:31.000Z'
+                    pagination: { page: 1, limit: 50, total: 1, totalPages: 1, hasNext: false, hasPrev: false }
+                    _links:
+                      self: { href: 'https://captioning.example.org/v1/captionings?reference_prefix=campaign%3A2026-spring%3A&language_status=failed&page=1&limit=50' }
+                      first: { href: 'https://captioning.example.org/v1/captionings?reference_prefix=campaign%3A2026-spring%3A&language_status=failed&page=1&limit=50' }
+                      last: { href: 'https://captioning.example.org/v1/captionings?reference_prefix=campaign%3A2026-spring%3A&language_status=failed&page=1&limit=50' }
                 needsReview:
                   value:
                     data:
@@ -191,9 +258,9 @@ paths:
                         target_languages: [en]
                         transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
                         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
-                        tracks:
-                          - { language: es, kind: original, status: held, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, stored_at: null }
-                          - { language: en, kind: translated, status: held, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: null, stored_at: null }
+                        languages:
+                          - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: held, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }], stored_at: null }
+                          - { uuid: 5b4ac4fc-52b9-509c-b70c-a80ffc24fa8a, language: en, kind: translated, status: held, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: null, attempts: 1, translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }, content_kept: true, history: [{ status: pending, at: '2026-12-11T10:31:10.000Z' }, { status: held, at: '2026-12-11T10:33:40.000Z' }], stored_at: null }
                         review:
                           - { stage: transcription, language: es, start_ms: 1833400, end_ms: 1845100, reason: repetition }
                           - { stage: translation, language: en, start_ms: 1846000, end_ms: 1849200, reason: broken }
@@ -231,7 +298,7 @@ paths:
                         target_languages: [en, fr]
                         transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: null }
                         translation: { uuid: null }
-                        tracks: []
+                        languages: []
                         review: []
                         failure: null
                         history: [{status: waiting, at: '2026-12-11T09:00:00.100Z'}, {status: transcription_requested, at: '2026-12-11T09:00:00.400Z'}, {status: transcribing, at: '2026-12-11T09:00:00.900Z'}]
@@ -255,7 +322,7 @@ paths:
     get:
       tags: [captionings]
       operationId: getCaptioning
-      summary: 'Read a captioning: status, tracks, the requests sent to the other services and its history'
+      summary: 'Read a captioning: status, languages, the requests sent to the other services and its history'
       security: [{bearer: ['captionings:read']}]
       responses:
         '200':
@@ -288,6 +355,107 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/captionings/{uuid}/languages/{language}:
+    parameters:
+      - { $ref: '#/components/parameters/CaptioningUuid' }
+      - { $ref: '#/components/parameters/LanguagePath' }
+    get:
+      tags: [captionings]
+      operationId: getCaptioningLanguage
+      summary: 'Read one language of a captioning: its uuid, status, history, failure and attempts'
+      description: 'The same as one item of `languages` of the captioning, with the same visibility: the own captionings, or every one with `captionings:read_all`. A language the captioning has no record of (its text was never known, or it was not asked for) answers `404`.'
+      security: [{bearer: ['captionings:read']}]
+      responses:
+        '200':
+          description: The language.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Language' }
+              examples:
+                failed:
+                  value: { uuid: 49d81100-f337-513f-9392-fa3e11151fb1, language: pt, kind: translated, status: failed, key: null, model: null, sha256: null, failure: { stage: translation, reason_code: translation_engine_unavailable, message: 'The translation into this language failed.', retryable: false, cause: track }, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: failed, at: '2026-12-11T09:02:29.000Z', reason: translation_engine_unavailable }], stored_at: null }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/LanguageNotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/captionings/{uuid}/languages/{language}/content:
+    parameters:
+      - { $ref: '#/components/parameters/CaptioningUuid' }
+      - { $ref: '#/components/parameters/LanguagePath' }
+    get:
+      tags: [captionings]
+      operationId: getCaptioningLanguageContent
+      summary: 'Read the text of a language, in WebVTT, while the service keeps it'
+      description: 'For a reviewer to read a held text before deciding, or anyone to read a text before it is stored. The text is kept while the language is `held`, `ready` or `storing`, and, for the original, while a failed language of the captioning may need it to be translated or stored again; once it is not kept the answer is `404 content_not_kept` (`content_kept` in the language says which). `captionings:read` reads the own captionings (every one with `captionings:read_all`); `captionings:review` reads the captioning of any requester, as the decisions of a review act on them.'
+      security: [{bearer: ['captionings:read']}, {bearer: ['captionings:review']}]
+      responses:
+        '200':
+          description: The WebVTT of the language.
+          content:
+            text/vtt:
+              schema: { type: string }
+              examples:
+                held:
+                  value: "WEBVTT\n\n00:00:01.200 --> 00:00:04.380\nBienvenidos a la primera sesión.\n\n00:00:04.600 --> 00:00:08.120\nHoy repasamos el tema dos.\n"
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: 'The captioning does not exist or is not visible, it has no such language, or the text of the language is no longer kept (`content_not_kept`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                notKept:
+                  value: { type: 'https://captioning.example.org/problems/content-not-kept', title: Not found, status: 404, detail: 'The text of this language is no longer kept: it was stored, failed or forgotten once nothing could need it.', code: content_not_kept }
+                notFound:
+                  value: { type: 'https://captioning.example.org/problems/not-found', title: Not found, status: 404, detail: Language not found., code: not_found }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/captionings/{uuid}/languages/{language}/retry:
+    parameters:
+      - { $ref: '#/components/parameters/CaptioningUuid' }
+      - { $ref: '#/components/parameters/LanguagePath' }
+    post:
+      tags: [captionings]
+      operationId: retryCaptioningLanguage
+      summary: Ask again for a failed language of a captioning
+      description: >-
+        Only for a language in `failed`, and only by the requester of the captioning, as a
+        cancellation. A translation is translated again from the text of the speech, with a new
+        `translation.uuid` that counts the attempts; the original is stored again. The language
+        moves back to `pending` or `ready`, with one more attempt and `retry_requested` in its
+        history. A captioning that had ended (or that waits for a review) moves back to
+        `translation_requested` or `publishing`, with the reason in its history, and ends again,
+        with a new `captioning_completed` or `captioning_failed`, once its languages end; one in
+        progress goes on. A retry sent twice translates once: the second finds the language no
+        longer failed. No body.
+      security: [{bearer: ['captionings:write']}]
+      responses:
+        '202':
+          description: The captioning after the retry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Captioning' }
+              examples:
+                reopened: { $ref: '#/components/examples/RetriedCaptioning' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/LanguageNotFound' }
+        '409':
+          description: 'The language is not failed (`language_not_failed`), it cannot be retried (`language_not_retryable`: a review rejected it or its original, the text of the speech is no longer kept, or the captioning failed before that text existed), or its file has another captioning in progress, which reopening this one would contradict (`captioning_in_progress`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                notFailed:
+                  value: { type: 'https://captioning.example.org/problems/language-not-failed', title: Conflict, status: 409, detail: 'Only a failed language may be retried; this one is not failed.', code: language_not_failed }
+                notRetryable:
+                  value: { type: 'https://captioning.example.org/problems/language-not-retryable', title: Conflict, status: 409, detail: 'The captioning failed before the text of its speech existed: ask for the captioning of the file again.', code: language_not_retryable }
+                fileBusy:
+                  value: { type: 'https://captioning.example.org/problems/captioning-in-progress', title: Conflict, status: 409, detail: 'The file has another captioning in progress: this one cannot be reopened until it ends.', code: captioning_in_progress }
         '429': { $ref: '#/components/responses/RateLimited' }
   /v1/captionings/{uuid}/approve:
     parameters:
@@ -341,8 +509,8 @@ paths:
     post:
       tags: [captionings]
       operationId: rejectCaptioning
-      summary: 'Reject a captioning that waits for a review: it fails and nothing is stored'
-      description: 'Only from `needs_review`, else `409 not_in_review`. It fails with `review_rejected` (`captioning_failed`), its held tracks with it. It acts on the captioning of any requester. No body.'
+      summary: 'Reject a captioning that waits for a review: its held languages fail and nothing more is stored'
+      description: 'Only from `needs_review`, else `409 not_in_review`. Each held language fails with `review_rejected` (`caption_failed`); the captioning then ends as any other: `completed` when a language had already been stored or kept, `failed` with `review_rejected` (`captioning_failed`) when none was. It acts on the captioning of any requester. No body.'
       security: [{bearer: ['captionings:review']}]
       responses:
         '200':
@@ -559,10 +727,10 @@ components:
       description: |
         `Authorization: Bearer` with a service key (random, stored only as an Argon2id fingerprint, with an optional expiry date) or a JWT of the configured issuer. Both give an identity with scopes; each operation lists the scopes it asks for.
 
-        - `captionings:read`: read the own captionings.
-        - `captionings:write`: ask for and cancel captionings.
+        - `captionings:read`: read the own captionings, their languages and the text of a language while it is kept.
+        - `captionings:write`: ask for and cancel captionings, and retry their failed languages.
         - `captionings:read_all`: read the captionings of every requester, also those started by orders or by new files; not cancel them nor take their `request.uuid`.
-        - `captionings:review`: approve, transcribe again or reject the captionings of every requester that wait for a review.
+        - `captionings:review`: approve, transcribe again or reject the captionings of every requester that wait for a review, and read the text of their languages.
         - `operations:read`: read the queue and the metrics.
   parameters:
     Limit:
@@ -583,6 +751,13 @@ components:
       description: 'The `pagination.nextCursor` of the previous page, to read the list by cursor instead of by page, passed back untouched; one the service did not write is answered `400`. Not together with `page`.'
       schema: { type: string, maxLength: 512 }
       example: eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMVQwOTowMDowMC4wMDBaIiwidXVpZCI6IjViMGM5YTUyLTdmMWUtNGM1OC05ZDBhLTJmNmYzZjFmOGExMSJ9
+    LanguagePath:
+      name: language
+      in: path
+      required: true
+      description: 'The code of the language, as `languages[].language` writes it; read in lower case. A code the captioning has no language of answers `404`.'
+      schema: { type: string, maxLength: 16 }
+      example: pt
     CaptioningUuid:
       name: uuid
       in: path
@@ -591,6 +766,77 @@ components:
       schema: { type: string, format: uuid }
       example: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
   examples:
+    CompletedWithFailedLanguage:
+      summary: 'Completed: Spanish and English stored, Portuguese failed and kept for a retry'
+      value:
+        uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
+        reference: 'campaign:2026-spring:unit-01'
+        priority: normal
+        source: api
+        status: completed
+        waiting_on: none
+        deadline_at: null
+        last_progress_at: '2026-12-11T09:02:31.000Z'
+        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 01 }
+        source_language: es
+        language: es
+        target_languages: [en, pt]
+        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
+        translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
+        languages:
+          - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
+          - { uuid: 9d9f5ab4-f18f-52f4-a742-78cd51f6261a, language: en, kind: translated, status: stored, key: en-auto, model: from_romance, sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e, failure: null, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: ready, at: '2026-12-11T09:02:30.900Z' }, { status: stored, at: '2026-12-11T09:02:31.000Z' }], stored_at: '2026-12-11T09:02:31.000Z' }
+          - { uuid: 49d81100-f337-513f-9392-fa3e11151fb1, language: pt, kind: translated, status: failed, key: null, model: null, sha256: null, failure: { stage: translation, reason_code: translation_engine_unavailable, message: 'The translation into this language failed.', retryable: false, cause: track }, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: failed, at: '2026-12-11T09:02:29.000Z', reason: translation_engine_unavailable }], stored_at: null }
+        review: []
+        failure: null
+        history:
+          - { status: waiting, at: '2026-12-11T09:00:00.100Z' }
+          - { status: transcription_requested, at: '2026-12-11T09:00:00.400Z' }
+          - { status: transcribing, at: '2026-12-11T09:00:00.900Z' }
+          - { status: transcribed, at: '2026-12-11T09:02:17.500Z' }
+          - { status: translation_requested, at: '2026-12-11T09:02:17.700Z' }
+          - { status: translating, at: '2026-12-11T09:02:17.800Z' }
+          - { status: publishing, at: '2026-12-11T09:02:29.000Z' }
+          - { status: completed, at: '2026-12-11T09:02:31.000Z', reason: '1 of 3 languages failed' }
+        created_at: '2026-12-11T09:00:00.100Z'
+        started_at: '2026-12-11T09:00:00.900Z'
+        finished_at: '2026-12-11T09:02:31.000Z'
+    RetriedCaptioning:
+      summary: 'Reopened by a retry of Portuguese: translated again with a new request'
+      value:
+        uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
+        reference: 'campaign:2026-spring:unit-01'
+        priority: normal
+        source: api
+        status: translation_requested
+        waiting_on: translation.queue
+        deadline_at: '2026-12-11T16:00:00.000Z'
+        last_progress_at: '2026-12-11T10:00:00.000Z'
+        file: { uuid: 0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e, library: { provider: local, external_id: media }, name: Lesson 01 }
+        source_language: es
+        language: es
+        target_languages: [en, pt]
+        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
+        translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
+        languages:
+          - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
+          - { uuid: 9d9f5ab4-f18f-52f4-a742-78cd51f6261a, language: en, kind: translated, status: stored, key: en-auto, model: from_romance, sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e, failure: null, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: ready, at: '2026-12-11T09:02:30.900Z' }, { status: stored, at: '2026-12-11T09:02:31.000Z' }], stored_at: '2026-12-11T09:02:31.000Z' }
+          - { uuid: 49d81100-f337-513f-9392-fa3e11151fb1, language: pt, kind: translated, status: pending, key: null, model: null, sha256: null, failure: null, attempts: 2, translation: { uuid: 444c286b-fec7-5552-9ec7-7ed715b1d10c }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: failed, at: '2026-12-11T09:02:29.000Z', reason: translation_engine_unavailable }, { status: pending, at: '2026-12-11T10:00:00.000Z', reason: retry_requested }], stored_at: null }
+        review: []
+        failure: null
+        history:
+          - { status: waiting, at: '2026-12-11T09:00:00.100Z' }
+          - { status: transcription_requested, at: '2026-12-11T09:00:00.400Z' }
+          - { status: transcribing, at: '2026-12-11T09:00:00.900Z' }
+          - { status: transcribed, at: '2026-12-11T09:02:17.500Z' }
+          - { status: translation_requested, at: '2026-12-11T09:02:17.700Z' }
+          - { status: translating, at: '2026-12-11T09:02:17.800Z' }
+          - { status: publishing, at: '2026-12-11T09:02:29.000Z' }
+          - { status: completed, at: '2026-12-11T09:02:31.000Z', reason: '1 of 3 languages failed' }
+          - { status: translation_requested, at: '2026-12-11T10:00:00.000Z', reason: 'reopened: language pt retried' }
+        created_at: '2026-12-11T09:00:00.100Z'
+        started_at: '2026-12-11T09:00:00.900Z'
+        finished_at: null
     WaitingCaptioning:
       value:
         uuid: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
@@ -607,7 +853,7 @@ components:
         target_languages: [en, pt]
         transcription: { uuid: null, finished_at: null }
         translation: { uuid: null }
-        tracks: []
+        languages: []
         review: []
         failure: null
         history: [{status: waiting, at: '2026-12-11T09:00:00.100Z'}]
@@ -630,10 +876,10 @@ components:
         target_languages: [en, pt]
         transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
         translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
-        tracks:
-          - { language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, stored_at: '2026-12-11T09:02:18.300Z' }
-          - { language: en, kind: translated, status: stored, key: en-auto, model: from_romance, sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e, failure: null, stored_at: '2026-12-11T09:02:31.000Z' }
-          - { language: pt, kind: translated, status: kept, key: pt-auto, model: to_romance, sha256: 9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6, failure: null, stored_at: '2026-12-11T09:02:31.400Z' }
+        languages:
+          - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: false, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
+          - { uuid: 9d9f5ab4-f18f-52f4-a742-78cd51f6261a, language: en, kind: translated, status: stored, key: en-auto, model: from_romance, sha256: 91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e, failure: null, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: ready, at: '2026-12-11T09:02:30.900Z' }, { status: stored, at: '2026-12-11T09:02:31.000Z' }], stored_at: '2026-12-11T09:02:31.000Z' }
+          - { uuid: 49d81100-f337-513f-9392-fa3e11151fb1, language: pt, kind: translated, status: kept, key: pt-auto, model: to_romance, sha256: 9c4f1e2a7b3d5c6e8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6, failure: null, attempts: 1, translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }, content_kept: false, history: [{ status: pending, at: '2026-12-11T09:02:17.500Z' }, { status: ready, at: '2026-12-11T09:02:30.900Z' }, { status: kept, at: '2026-12-11T09:02:31.400Z' }], stored_at: '2026-12-11T09:02:31.400Z' }
         review: []
         failure: null
         history:
@@ -664,7 +910,7 @@ components:
         target_languages: [en]
         transcription: { uuid: 1c6f4776-ed01-478a-a626-1cf7ecc1cb8c, finished_at: null }
         translation: { uuid: null }
-        tracks: []
+        languages: []
         review: []
         failure: null
         history: [{status: waiting, at: '2026-12-11T09:02:00.000Z'}, {status: transcription_requested, at: '2026-12-11T09:02:00.300Z'}, {status: transcribing, at: '2026-12-11T09:02:00.500Z'}, {status: canceled, at: '2026-12-11T09:03:10.000Z', reason: canceled}]
@@ -687,9 +933,9 @@ components:
         target_languages: [en]
         transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
-        tracks:
-          - { language: es, kind: original, status: held, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, stored_at: null }
-          - { language: en, kind: translated, status: held, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: null, stored_at: null }
+        languages:
+          - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: held, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }], stored_at: null }
+          - { uuid: 5b4ac4fc-52b9-509c-b70c-a80ffc24fa8a, language: en, kind: translated, status: held, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: null, attempts: 1, translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }, content_kept: true, history: [{ status: pending, at: '2026-12-11T10:31:10.000Z' }, { status: held, at: '2026-12-11T10:33:40.000Z' }], stored_at: null }
         review:
           - { stage: transcription, language: es, start_ms: 1833400, end_ms: 1845100, reason: repetition }
           - { stage: translation, language: en, start_ms: 1846000, end_ms: 1849200, reason: broken }
@@ -721,9 +967,9 @@ components:
         target_languages: [en]
         transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
-        tracks:
-          - { language: es, kind: original, status: ready, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, stored_at: null }
-          - { language: en, kind: translated, status: ready, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: null, stored_at: null }
+        languages:
+          - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: ready, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }, { status: ready, at: '2026-12-11T11:40:00.000Z', reason: review_approved }], stored_at: null }
+          - { uuid: 5b4ac4fc-52b9-509c-b70c-a80ffc24fa8a, language: en, kind: translated, status: ready, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: null, attempts: 1, translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }, content_kept: true, history: [{ status: pending, at: '2026-12-11T10:31:10.000Z' }, { status: held, at: '2026-12-11T10:33:40.000Z' }, { status: ready, at: '2026-12-11T11:40:00.000Z', reason: review_approved }], stored_at: null }
         review:
           - { stage: transcription, language: es, start_ms: 1833400, end_ms: 1845100, reason: repetition }
           - { stage: translation, language: en, start_ms: 1846000, end_ms: 1849200, reason: broken }
@@ -756,7 +1002,7 @@ components:
         target_languages: [en]
         transcription: { uuid: null, finished_at: null }
         translation: { uuid: null }
-        tracks: []
+        languages: []
         review: []
         failure: null
         history:
@@ -787,13 +1033,13 @@ components:
         target_languages: [en]
         transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
-        tracks:
-          - { language: es, kind: original, status: failed, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: { stage: review, reason_code: review_rejected, message: 'A review rejected the texts of the captioning; its held tracks were not stored.', retryable: false, cause: captioning }, stored_at: null }
-          - { language: en, kind: translated, status: failed, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: { stage: review, reason_code: review_rejected, message: 'A review rejected the texts of the captioning; its held tracks were not stored.', retryable: false, cause: captioning }, stored_at: null }
+        languages:
+          - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: failed, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: { stage: review, reason_code: review_rejected, message: 'A review rejected the text of this language; it was not stored.', retryable: false, cause: track }, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }, { status: failed, at: '2026-12-11T11:40:00.000Z', reason: review_rejected }], stored_at: null }
+          - { uuid: 5b4ac4fc-52b9-509c-b70c-a80ffc24fa8a, language: en, kind: translated, status: failed, key: null, model: from_romance, sha256: 6d1c8e2f4a5b7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5, failure: { stage: review, reason_code: review_rejected, message: 'A review rejected the text of this language; it was not stored.', retryable: false, cause: track }, attempts: 1, translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }, content_kept: false, history: [{ status: pending, at: '2026-12-11T10:31:10.000Z' }, { status: held, at: '2026-12-11T10:33:40.000Z' }, { status: failed, at: '2026-12-11T11:40:00.000Z', reason: review_rejected }], stored_at: null }
         review:
           - { stage: transcription, language: es, start_ms: 1833400, end_ms: 1845100, reason: repetition }
           - { stage: translation, language: en, start_ms: 1846000, end_ms: 1849200, reason: broken }
-        failure: { stage: review, reason_code: review_rejected, message: 'A review rejected the texts of the captioning; its held tracks were not stored.', retryable: false }
+        failure: { stage: review, reason_code: review_rejected, message: 'No language could be stored. The original language (es) failed: A review rejected the text of this language; it was not stored.', retryable: false }
         history:
           - { status: waiting, at: '2026-12-11T10:00:00.100Z' }
           - { status: transcription_requested, at: '2026-12-11T10:00:00.400Z' }
@@ -859,6 +1105,19 @@ components:
                 status: 403
                 detail: This operation needs the scope captionings:write.
                 code: insufficient_scope
+    LanguageNotFound:
+      description: 'The captioning does not exist or is not visible to the caller, or it has no such language.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            notFound:
+              value:
+                type: 'https://captioning.example.org/problems/not-found'
+                title: Not found
+                status: 404
+                detail: Language not found.
+                code: not_found
     NotFound:
       description: The captioning does not exist, or belongs to another requester.
       content:
@@ -966,7 +1225,7 @@ components:
             type: object
             required: [type, pending, processing, retrying, failed, oldest_pending_seconds]
             properties:
-              type: { type: string, enum: [CAPTIONING_START, MEDIA_PROVISION, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, RETENTION_CLEANUP, REMOTE_CANCELLATION] }
+              type: { type: string, enum: [CAPTIONING_START, MEDIA_PROVISION, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, RETENTION_CLEANUP, REMOTE_CANCELLATION, RETRANSLATION] }
               pending: { type: integer }
               processing: { type: integer }
               retrying: { type: integer }
@@ -1009,7 +1268,7 @@ components:
       pattern: '^\s*[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?\s*$'
     Status:
       type: string
-      enum: [waiting, transcription_requested, transcribing, transcribed, translation_requested, translating, publishing, needs_review, completed, completed_with_failures, failed, canceled]
+      enum: [waiting, transcription_requested, transcribing, transcribed, translation_requested, translating, publishing, needs_review, completed, failed, canceled]
       description: >-
         `waiting` until the transcription is asked for (`waiting_on` says for what: a read grant,
         the caption a person wrote, or a job of this service); `transcription_requested` once it
@@ -1021,9 +1280,13 @@ components:
         awaited; `needs_review` once every text is ready and the transcription or a translation
         reported something to check (see `review`): its tracks are held, nothing is stored, and it
         has no deadline until a review approves it (back to `publishing`), sends it back to the
-        transcription (back to `waiting`) or rejects it (`failed`). It ends `completed` (every track stored or kept), `completed_with_failures` (at
-        least one stored or kept, at least one failed), `failed` (none stored, or the captioning
-        could not go on) or `canceled`. The non-final statuses are `waiting`,
+        transcription (back to `waiting`) or rejects its held languages. It ends `completed` once
+        every language ended and at least one was stored or kept (each language keeps its own
+        outcome in `languages`, and the number that failed is in the last step of `history`), or
+        when the medium had no speech; `failed` when none was stored or kept, or the captioning
+        could not go on; or `canceled`. A retry of a failed language reopens a captioning that had
+        ended: it moves back to `translation_requested` or `publishing` and ends again. The
+        non-final statuses are `waiting`,
         `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`,
         `translating`, `publishing` and `needs_review`. `history` keeps every status with its time.
     WaitingOn:
@@ -1066,32 +1329,56 @@ components:
         stage: { type: string, enum: [request, file_manager, transcription, translation, publication, review, captioning], description: The stage it failed in. }
         reason_code: { type: string, pattern: '^(request|file_manager|transcription|translation|publication|review|captioning)_[a-z0-9_]+$', description: 'Stable code, always `<stage>_<cause>`, such as request_captioning_in_progress, file_manager_no_audio, file_manager_file_failed, file_manager_file_expired, transcription_timeout, translation_not_reported, publication_file_not_found, review_rejected or captioning_retries_exhausted. See the errors reference.' }
         message: { type: string }
-        retryable: { type: boolean, description: 'Whether asking again for the captioning of the file, with a new request.uuid, may succeed. Nothing is retried because of it; a track is never retryable on its own.' }
+        retryable: { type: boolean, description: 'Whether asking again for the captioning of the file, with a new request.uuid, may succeed. Nothing is retried because of it. The failure of a language always says false: a failed language is asked for again on its own with POST /v1/captionings/{uuid}/languages/{language}/retry.' }
     TrackFailure:
       allOf:
         - { $ref: '#/components/schemas/Failure' }
         - type: object
           required: [cause]
           properties:
-            cause: { type: string, enum: [track, captioning], description: '`track` when the track failed by itself, `captioning` when the captioning failed or was canceled with the track open.' }
-    Track:
+            cause: { type: string, enum: [track, captioning], description: '`track` when the language failed by itself, `captioning` when the captioning failed or was canceled with the language open.' }
+    LanguageStatus:
+      type: string
+      enum: [pending, ready, storing, held, stored, kept, failed, canceled]
+      description: '`pending` until its text is ready; `ready` until it is sent to the file manager; `held` while a review decides, when the stage that wrote it reported something to check; `storing` while the file manager is asked by the bus; `stored`; `kept` when a caption put there by a person was left as it was; `failed` (see `failure.cause`), which a retry moves back to `pending` (a translation) or `ready` (the original); `canceled` with its captioning.'
+    HistoryStep:
       type: object
-      required: [language, kind, status, key, model, sha256, failure, stored_at]
+      required: [status, at]
       properties:
+        status: { type: string }
+        at: { type: string, format: date-time }
+        reason: { type: string }
+    Language:
+      type: object
+      required: [uuid, language, kind, status, key, model, sha256, failure, attempts, translation, content_kept, history, stored_at]
+      description: 'One language of a captioning: a record with a life of its own. The original, in the language of the speech, shares the one transcription of the captioning; each translation is translated from it.'
+      properties:
+        uuid: { type: string, format: uuid, description: 'Derived from the captioning and the language (a UUID version 5): the same on every retry, and in every event about the language.' }
         language: { type: string }
         kind: { type: string, enum: [original, translated] }
-        status: { type: string, enum: [pending, ready, storing, held, stored, kept, failed, canceled], description: '`pending` until its text is ready; `ready` until it is sent to the file manager; `held` while a review decides, when the stage that wrote it reported something to check; `storing` while the file manager is asked by the bus; `stored`; `kept` when a caption put there by a person was left as it was; `failed` (see `failure.cause`); `canceled` with its captioning.' }
+        status: { $ref: '#/components/schemas/LanguageStatus' }
         key: { type: [string, 'null'], description: The key of the caption in the file manager. }
         model: { type: [string, 'null'], description: The model or route that produced the text. }
-        sha256: { type: [string, 'null'], description: Fingerprint of the segments the track was written from. }
+        sha256: { type: [string, 'null'], description: Fingerprint of the segments the language was written from. }
         failure:
           oneOf:
             - { $ref: '#/components/schemas/TrackFailure' }
             - { type: 'null' }
+        attempts: { type: integer, minimum: 1, description: 'How many times it was worked on: 1, and one more for every retry.' }
+        translation:
+          type: object
+          required: [uuid]
+          description: 'The `request.uuid` of the translation that produced it, to follow it in the translation service; a retry sends a new one. Null for the original.'
+          properties: { uuid: {type: [string, 'null'], format: uuid} }
+        content_kept: { type: boolean, description: 'Whether its text is kept and may be read at `GET .../languages/{language}/content`: while it is held, ready or being stored, and, for the original, while a failed language may need it for a retry.' }
+        history:
+          type: array
+          description: 'Every move of the language, with its time and, when it matters, why.'
+          items: { $ref: '#/components/schemas/HistoryStep' }
         stored_at: { type: [string, 'null'], format: date-time }
     Captioning:
       type: object
-      required: [uuid, reference, priority, source, status, waiting_on, deadline_at, last_progress_at, file, source_language, language, target_languages, transcription, translation, tracks, review, failure, history, created_at, started_at, finished_at]
+      required: [uuid, reference, priority, source, status, waiting_on, deadline_at, last_progress_at, file, source_language, language, target_languages, transcription, translation, languages, review, failure, history, created_at, started_at, finished_at]
       properties:
         uuid: { type: string, format: uuid }
         reference: { type: [string, 'null'] }
@@ -1125,9 +1412,12 @@ components:
         translation:
           type: object
           required: [uuid]
-          description: The `request.uuid` sent to the translation service, to follow it there.
+          description: The `request.uuid` of the translation of the captioning, to follow it there; a language asked for again names its own in `languages[].translation`.
           properties: { uuid: {type: [string, 'null'], format: uuid} }
-        tracks: { type: array, items: {$ref: '#/components/schemas/Track'} }
+        languages:
+          type: array
+          description: 'Every language of the captioning, the original first, then the translations by their code; empty until the text of the speech is known. Called `tracks` before this field was renamed (see the CHANGELOG).'
+          items: { $ref: '#/components/schemas/Language' }
         review:
           type: array
           description: 'What the transcription and the translations reported for someone to check, the transcription first, then each language, each by its start; empty when nothing was. A captioning with any waits in `needs_review` once every text is ready. Emptied when a review sends it back to the transcription.'
