@@ -16,7 +16,7 @@ state "cancelCaptioning" as cancelCaptioning {
   Asked --> Canceled : cancel_captioning before its caption_file:\nSystem stores a canceled placeholder
   Asked --> Found : System locks the captioning
   Found --> Unchanged : the captioning has ended: System answers it as it is
-  Found --> Canceled : System cancels it with its open and held tracks,\npublishes captioning_canceled, revokes the grants
+  Found --> Canceled : System cancels it with its open and held languages\n(caption_canceled each), publishes captioning_canceled,\nrevokes the grants
   Canceled --> Told : System tells the other services by the bus,\nor REMOTE_CANCELLATION through their API
   Told --> [*] : 404 counts as canceled; out of attempts,\nnotification_generated
   Canceled --> [*]

@@ -21,6 +21,7 @@ rectangle "captioning-service" {
     usecase "Follow captionings" as UC_followCaptioning
     usecase "Cancel a captioning" as UC_cancelCaptioning
     usecase "Review a captioning" as UC_reviewCaptioning
+    usecase "Retry a language" as UC_retryLanguage
   }
   package "Messaging" {
     usecase "Order a captioning on the bus" as UC_orderCaptioning
@@ -45,6 +46,7 @@ A_File_manager --> UC_cancelCaptioning
 A_Operator --> UC_operateService
 A_Operator --> UC_createKeys
 A_Reviewer --> UC_reviewCaptioning
+A_Requester --> UC_retryLanguage
 UC_captionNewMedium ..> UC_captionFile : <<include>>
 UC_requestCaptioning ..> UC_captionFile : <<include>>
 UC_orderCaptioning ..> UC_captionFile : <<include>>

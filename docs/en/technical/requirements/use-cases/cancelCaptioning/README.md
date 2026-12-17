@@ -51,7 +51,7 @@ A requester cancels through the API, an ordering service by `cancel_captioning`,
 
 ## Postconditions
 
-- Success: The captioning is `canceled` with its open and held tracks, `captioning_canceled` is published, the other services are told and the read grants are revoked.
+- Success: The captioning is `canceled` with its open and held languages, each with `caption_canceled` and a step in its history; `captioning_canceled` is published, the other services are told and the read grants are revoked.
 - Failure: A captioning that has ended stays as it is.
 - Minimal guarantee: Nothing is stored for a canceled captioning. A caption that a store already in flight wrote is recorded and said, never hidden.
 
@@ -60,8 +60,8 @@ A requester cancels through the API, an ordering service by `cancel_captioning`,
 | Step | Actor | System |
 | --- | --- | --- |
 | 1 | Sends `DELETE /v1/captionings/{uuid}`. | Checks the credential, the scope `captionings:write` and that the captioning is the requester's own. |
-| 2 |  | Locks the captioning and, when it has not ended (`waiting` to `publishing`, or `needs_review`), moves it to `canceled` with its open and held tracks. |
-| 3 |  | By the bus, writes `cancel_transcription` or `cancel_translation` and `revoke_read_grant` with `captioning_canceled`, in the same transaction. With the API transport, it queues `REMOTE_CANCELLATION` instead. |
+| 2 |  | Locks the captioning and, when it has not ended (`waiting` to `publishing`, or `needs_review`), moves it to `canceled` with its open and held languages, each with a step in its history and `caption_canceled`. Languages that had failed before stay failed, and may still be retried ([Retry a language](../retryLanguage/README.md)). |
+| 3 |  | By the bus, writes `cancel_transcription` or `cancel_translation` (also for each translation of a retried language still running) and `revoke_read_grant` with `captioning_canceled`, in the same transaction. With the API transport, it queues `REMOTE_CANCELLATION` instead. |
 | 4 |  | Records the cancellation in the audit log. |
 | 5 | Receives `202` with the captioning. | Jobs still queued find the captioning canceled and are skipped. |
 | 6 |  | `REMOTE_CANCELLATION` deletes the requests through the APIs; a `404` from the other service counts as canceled. |

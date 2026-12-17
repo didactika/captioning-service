@@ -68,7 +68,7 @@ loop each track
     PR -> FM : PUT with a condition, or store_attachment (track STORING)
     PR -> L : trackPublished(stored), on the answer
   end
-  L -> D : lock the captioning; track STORED or KEPT, caption_published;\nonce every track ended: COMPLETED, COMPLETED_WITH_FAILURES or FAILED,\ncaptioning_completed or captioning_failed
+  L -> D : lock the captioning; track STORED or KEPT, caption_published;\nonce every language ended: COMPLETED (one stored or kept) or FAILED,\ncaptioning_completed (every language) or captioning_failed
 end
 opt some tracks HELD, every other one ended
   L -> D : NEEDS_REVIEW, no deadline, grants revoked,\ncaptioning_review_required (see reviewCaptioning)

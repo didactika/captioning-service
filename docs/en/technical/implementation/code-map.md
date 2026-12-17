@@ -15,7 +15,9 @@ sourceOfTruth: code
 | Intake and reading of captionings | class | `src/modules/captionings/captionings.service.ts` | yes |
 | Status changes of a captioning | class | `src/modules/captionings/captioning-ledger.ts` | yes |
 | Status sets (timed, active, final; open, unended, final tracks) | constants | `src/modules/captionings/captioning-statuses.ts` | yes |
-| Review of a captioning: what is reported, held tracks, decisions | types, class | `src/types/captionings/review.types.d.ts`, `src/modules/captionings/captioning-ledger.ts` (`trackReady`, `reviewRequired`, `approved`, `retranscribed`, `rejected`) | yes |
+| Review of a captioning: what is reported, held tracks, decisions, transcription options | types, class | `src/types/captionings/review.types.d.ts`, `src/modules/captionings/captioning-ledger.ts` (`trackReady`, `reviewRequired`, `approved`, `retranscribed`, `rejected`) | yes |
+| Language records: uuid, history, events, retry, text kept | class, types | `src/modules/captionings/captioning-ledger.ts` (`languageRetried`, `moveTracks`, `stepped`, `failTracks`, `closeTracks`, `close`, `releaseText`), `src/modules/captionings/request-uuids.ts`, `src/types/captionings/captioning-ledger.types.d.ts` | yes |
+| Retranslation of a retried language | runner | `src/modules/work/retranslation.runner.ts` | yes |
 | Names of the requests to the other services | class | `src/modules/captionings/request-uuids.ts` | yes |
 | Deadlines of a captioning | class | `src/modules/worker/captioning-sweeper.ts` | yes |
 | What the other services tell | class | `src/modules/captionings/inbound.service.ts` | yes |

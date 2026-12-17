@@ -19,14 +19,14 @@ Requirements: [README](../../../requirements/use-cases/reviewCaptioning/README.m
 
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
-| Captionings API | boundary | Receives the three decisions and the reads of the reviewer. |
+| Captionings API | boundary | Receives the three decisions, the options of a retranscription and the reads of the reviewer, the held text included. |
 | Order consumer | boundary | Takes `transcript.review` and `target.review` from the events of the other services. |
 | Ready runners | control | Turn what was reported into review entries with times and language, and hold the tracks concerned. |
-| Captioning reader | control | Shows the captioning in review, with its `review`, to whoever may see it. |
-| Captioning ledger | control | Moves the captioning to `needs_review` and takes each decision on the locked row: approve, retranscribe, reject. |
-| Event outbox | control | Saves `captioning_review_required`, `captioning_failed` and the revocation of the grants with their change. |
+| Captioning reader | control | Shows the captioning in review, with its `review`, and the held text of each language, to whoever may see it. |
+| Captioning ledger | control | Moves the captioning to `needs_review` and takes each decision on the locked row: approve, retranscribe (with the options asked for), reject (each held language fails, then the captioning ends by RN-012). |
+| Event outbox | control | Saves `captioning_review_required`, `caption_failed`, the end of the captioning and the revocation of the grants with their change. |
 | Captioning sweeper | control | Leaves a captioning in `needs_review` alone: it has no deadline. |
-| Captioning, Track, Review entry, Job | entity | What the review keeps and changes. |
+| Captioning, Language, Review entry, Job | entity | What the review keeps and changes. |
 
 ## Collaboration
 

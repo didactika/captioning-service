@@ -28,7 +28,7 @@ state "captionFile" as captionFile {
   Translating --> Publishing : Translation service sends each language;\nSystem writes its track, held when it reports pieces,\nor fails only that track
   Publishing --> Publishing : File manager stores each track,\nor System keeps a caption of a person
   Publishing --> Review : System holds tracks and every other one ended;\nneeds_review, captioning_review_required
-  Publishing --> Closed : System closes with the last track:\ncompleted or completed_with_failures
+  Publishing --> Closed : System closes with the last language:\ncompleted (at least one stored or kept)
   Review --> [*] : extended by reviewCaptioning
   Waiting --> Failed : file failed, expired, deleted or without audio
   Requested --> Failed : service refused, address never readable,\ndeadline passed twice, order undelivered
