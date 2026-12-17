@@ -99,7 +99,7 @@ describe("what transcription and translation tell by their events, in the words 
 
         expect(row.transcribedAt).not.toBeNull();
         expect(Math.abs(row.transcribedAt!.getTime() - clock!.now.getTime())).toBeLessThan(5_000);
-        expect(view.transcription).toEqual({ uuid: row.transcriptionUuid, finished_at: row.transcribedAt!.toISOString() });
+        expect(view.transcription).toEqual({ uuid: row.transcriptionUuid, finished_at: row.transcribedAt!.toISOString(), mode: null, region_max_seconds: null });
     });
 
     it("notes a caption of a person that arrives too late, and stamps the end of a captioning with the instant of its last step", async () => {
