@@ -11,6 +11,7 @@ rectangle "captioning-service" {
     usecase "Ask for a captioning" as UC_requestCaptioning
     usecase "Follow captionings" as UC_followCaptioning
     usecase "Cancel a captioning" as UC_cancelCaptioning
+    usecase "Retry a language" as UC_retryLanguage
   }
   package "Captioning" {
     usecase "Caption a file" as UC_captionFile
@@ -20,6 +21,7 @@ rectangle "captioning-service" {
 A_Requester --> UC_requestCaptioning
 A_Requester --> UC_followCaptioning
 A_Requester --> UC_cancelCaptioning
+A_Requester --> UC_retryLanguage
 UC_requestCaptioning ..> UC_captionFile : <<include>>
 
 @enduml

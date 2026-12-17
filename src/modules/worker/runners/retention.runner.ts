@@ -80,7 +80,7 @@ export class RetentionRunner implements ProcessRunner {
                 return Prisma.sql`
                     WITH "removed" AS (
                         DELETE FROM "captioning"."captioning"
-                        WHERE "uuid" IN (SELECT "uuid" FROM "captioning"."captioning" WHERE "status" IN ('COMPLETED', 'COMPLETED_WITH_FAILURES', 'FAILED', 'CANCELED') AND "finished_at" < ${days("RETENTION_REQUEST_DAYS")} LIMIT ${BATCH})
+                        WHERE "uuid" IN (SELECT "uuid" FROM "captioning"."captioning" WHERE "status" IN ('COMPLETED', 'FAILED', 'CANCELED') AND "finished_at" < ${days("RETENTION_REQUEST_DAYS")} LIMIT ${BATCH})
                         RETURNING "uuid", "finished_at"
                     )
                     INSERT INTO "captioning"."captioning_tombstone" ("uuid", "finished_at")

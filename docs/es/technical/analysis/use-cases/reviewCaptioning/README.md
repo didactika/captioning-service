@@ -19,14 +19,14 @@ Requisitos: [README](../../../requirements/use-cases/reviewCaptioning/README.md)
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Captionings API | boundary | Recibe las tres decisiones y las lecturas del revisor. |
+| Captionings API | boundary | Recibe las tres decisiones, las opciones de una retranscripción y las lecturas del revisor, incluido el texto retenido. |
 | Order consumer | boundary | Toma `transcript.review` y `target.review` de los eventos de los demás servicios. |
 | Ready runners | control | Convierten lo informado en entradas de revisión con tiempos e idioma, y retienen las pistas afectadas. |
-| Captioning reader | control | Muestra el subtitulado en revisión, con su `review`, a quien puede verlo. |
-| Captioning ledger | control | Pasa el subtitulado a `needs_review` y toma cada decisión sobre la fila bloqueada: aprobar, volver a transcribir, rechazar. |
-| Event outbox | control | Guarda `captioning_review_required`, `captioning_failed` y la revocación de los permisos junto con su cambio. |
+| Captioning reader | control | Muestra el subtitulado en revisión, con su `review`, y el texto retenido de cada idioma, a quien puede verlo. |
+| Captioning ledger | control | Pasa el subtitulado a `needs_review` y toma cada decisión sobre la fila bloqueada: aprobar, volver a transcribir (con las opciones pedidas), rechazar (cada idioma retenido falla y después el subtitulado termina según RN-012). |
+| Event outbox | control | Guarda `captioning_review_required`, `caption_failed`, el final del subtitulado y la revocación de los permisos junto con su cambio. |
 | Captioning sweeper | control | Deja en paz un subtitulado en `needs_review`: no tiene plazo. |
-| Captioning, Track, Review entry, Job | entity | Lo que la revisión guarda y cambia. |
+| Captioning, Language, Review entry, Job | entity | Lo que la revisión guarda y cambia. |
 
 ## Colaboración
 

@@ -38,6 +38,8 @@ package "captioning" {
     grants : jsonb
     review : jsonb
     retranscriptions : int
+    transcript_mode : varchar(16)
+    region_max_seconds : double precision
     created_at : timestamptz
     updated_at : timestamptz
   }
@@ -45,8 +47,12 @@ package "captioning" {
     * captioning_uuid : uuid
     * language : varchar
     --
+    uuid : uuid <<unique>>
     kind : original | translated
     status : TrackStatus
+    history : jsonb
+    attempts : int
+    translation_uuid : uuid
     content : text
     sha256 : char(64)
     model : varchar
@@ -72,12 +78,22 @@ package "captioning" {
   note bottom of captioning
     CaptioningStatus: WAITING, TRANSCRIPTION_REQUESTED, TRANSCRIBING,
     TRANSCRIBED, TRANSLATION_REQUESTED, TRANSLATING, PUBLISHING,
-    NEEDS_REVIEW, COMPLETED, COMPLETED_WITH_FAILURES, FAILED, CANCELED.
+    NEEDS_REVIEW, COMPLETED, FAILED, CANCELED (COMPLETED_WITH_FAILURES
+    kept in the type, no longer written: migrated to COMPLETED).
+    Indexes: GIN on targets (filter language); varchar_pattern_ops
+    on reference (filter reference_prefix).
     Unique: file_uuid while the status has not ended (NEEDS_REVIEW included).
     review: [{stage, language, start_ms, end_ms, reason}].
   end note
   note bottom of track
     TrackStatus: PENDING, READY, STORING, HELD, STORED, KEPT, FAILED, CANCELED.
+    One record per language: uuid = UUID v5 of captioning and language.
+    history: [{status, at, reason?}]; attempts: 1 + retries;
+    translation_uuid: the request that produces it (a retry names its own).
+    content: the text of a translation until stored or failed; of the
+    original while a language is failed.
+    Indexes: (status, language, captioning_uuid) for language_status;
+    translation_uuid for the messages of a translation.
   end note
 }
 package "mirror_file_manager" {

@@ -84,7 +84,7 @@ Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripci
 | La orden no llegó al servicio de transcripción | No conoce el `uuid` | Compruebe el `publisher`, el exchange, `TRANSCRIPTION_EVENT_NAMESPACE` y que confía en la clave de este servicio si comprueba firmas |
 | Sus eventos no llegan a este servicio | Muestra la transcripción completada o fallida | Compruebe que el `subscriber` está en marcha y que los espacios de nombres coinciden; puede que el `subscriber` los haya rechazado (véase Mensajes). Con `SERVICES_TRANSPORT=bus`, nada recupera una respuesta perdida: cancele y pida de nuevo, o use `both` |
 | No puede leer la dirección | Falló con un rechazo del host o del acceso | Añada los hosts del gestor de archivos y de su proveedor de almacenamiento a su lista de hosts de medios permitidos; véase [Conectar los tres servicios](page:guides/connect-the-three-services) |
-| La pista original espera a guardarse | `tracks` contiene la pista original `ready` y ningún idioma que traducir | Véase Pistas |
+| La pista original espera a guardarse | `languages` contiene el original `ready` y ningún idioma que traducir | Véase Pistas |
 
 ## Atascado en `translating`
 
@@ -126,9 +126,9 @@ Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripci
 | `request_too_many_languages` | Una orden con más idiomas de destino que `MAX_TARGETS` | Pida menos idiomas |
 | `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo siguió fallando por otro motivo, como un mensaje mayor que `EVENT_MAX_BYTES` o un error de la base de datos | Busque los errores de ese trabajo en el registro del `worker` |
 
-Cuando fallaron todas las pistas, el subtitulado falla con el motivo de su pista más fuerte, de la lista siguiente.
+Cuando no se guardó ni se conservó ningún idioma, el subtitulado falla con el motivo de su idioma más fuerte, de la lista siguiente. Cuando al menos uno sí, termina en `completed` y cada idioma fallido mantiene su propio motivo.
 
-Una pista que falla por sí sola:
+Un idioma que falla por sí solo (publica `caption_failed` y se puede reintentar):
 
 | `reason_code` | Causa |
 |---|---|
@@ -144,6 +144,12 @@ Una pista que falla por sí sola:
 
 | Síntoma | Causa | Qué hacer |
 |---|---|---|
+| Un subtitulado está `completed` pero un idioma está `failed` | Ese idioma falló por sí solo; los demás se guardaron | Lea su `failure`, corrija la causa y reinténtelo con `POST /v1/captionings/{uuid}/languages/{language}/retry`; lístelos todos con `?language_status=failed` |
+| Un reintento responde `409 language_not_retryable` | Una revisión rechazó el texto, el texto de la voz ya no se conserva, o la transcripción falló y no hay texto | Pida de nuevo el subtitulado del archivo con un `request.uuid` nuevo |
+| Un reintento responde `409 captioning_in_progress` | El archivo tiene otro subtitulado en curso, al que contradiría reabrir este | Espere a que termine, o cancélelo |
+| Un idioma reintentado volvió a fallar | La causa sigue ahí; `attempts` cuenta los reintentos y `history` cada fallo | Lea `failure` y la documentación del servicio de su etapa |
+| `.../content` responde `404 content_not_kept` | El texto ya no se conserva: el idioma se guardó, o no falló nada | Lea el subtítulo en el gestor de archivos |
+| Un consumidor sigue esperando `completed_with_failures` | Ese estado ya no se produce, y las filas antiguas pasaron a `completed` | Trate `completed` como el final, y lea el resultado de cada idioma en `languages` o en `captioning_completed` |
 | Una pista está `kept` | Un subtítulo con el origen `manual` ocupa su clave en el gestor de archivos | Nada: el subtítulo de una persona nunca se sustituye. Retírelo antes en el gestor de archivos si debe estar el automático |
 | Las pistas tienen nombres distintos de los esperados | Cambió `CAPTION_KEY_TEMPLATE` o `CAPTION_LABEL_TEMPLATE`; las pistas escritas antes conservan sus nombres anteriores | Retire las anteriores en el gestor de archivos si ya no se quieren |
 | Una pista tiene la etiqueta `und (auto)` | El idioma de la voz era desconocido (`und`) | Indique `source_language`, o compruebe por qué la transcripción no encontró ningún idioma |

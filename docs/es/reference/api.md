@@ -26,11 +26,14 @@ La API HTTP es la versión 1. Todas las rutas empiezan por `/v1`, salvo las ruta
 |---|---|---|---|
 | `POST` | `/v1/captionings` | `captionings:write` | Pide el subtitulado de un archivo |
 | `GET` | `/v1/captionings` | `captionings:read` | Lista los subtitulados, primero los más recientes |
-| `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Lee un subtitulado: estado, pistas, las solicitudes enviadas a los otros servicios y su historial |
+| `GET` | `/v1/captionings/{uuid}` | `captionings:read` | Lee un subtitulado: estado, idiomas, las solicitudes enviadas a los otros servicios y su historial |
 | `DELETE` | `/v1/captionings/{uuid}` | `captionings:write` | Cancela un subtitulado en curso |
+| `GET` | `/v1/captionings/{uuid}/languages/{language}` | `captionings:read` | Lee un idioma de un subtitulado: su uuid, su estado, su historial, su fallo y sus intentos |
+| `GET` | `/v1/captionings/{uuid}/languages/{language}/content` | `captionings:read` o `captionings:review` | Lee el texto de un idioma, en WebVTT, mientras el servicio lo conserva |
+| `POST` | `/v1/captionings/{uuid}/languages/{language}/retry` | `captionings:write` | Vuelve a pedir un idioma fallido |
 | `POST` | `/v1/captionings/{uuid}/approve` | `captionings:review` | Aprueba un subtitulado en `needs_review`: se guardan sus pistas retenidas |
 | `POST` | `/v1/captionings/{uuid}/retranscribe` | `captionings:review` | Devuelve un subtitulado en `needs_review` a la transcripción |
-| `POST` | `/v1/captionings/{uuid}/reject` | `captionings:review` | Rechaza un subtitulado en `needs_review`: falla y no se guarda nada |
+| `POST` | `/v1/captionings/{uuid}/reject` | `captionings:review` | Rechaza un subtitulado en `needs_review`: sus idiomas retenidos fallan y no se guarda nada más |
 | `GET` | `/v1/openapi.json`, `/v1/openapi.yaml` | `captionings:read` | El contrato de esta API HTTP (OpenAPI 3.1) |
 | `GET` | `/v1/asyncapi.json`, `/v1/asyncapi.yaml` | `captionings:read` | El contrato de los mensajes del servicio (AsyncAPI 3.0) |
 | `GET` | `/v1/operations/queue` | `operations:read` | Trabajo en espera y en curso, por tipo de trabajo |
@@ -86,9 +89,20 @@ Lista los subtitulados, primero los más recientes.
 | `page` | La página, desde 1, 1 por defecto; no junto con `cursor` |
 | `limit` | Tamaño de la página, de 1 a 200, 50 por defecto |
 | `cursor` | El `pagination.nextCursor` de la página anterior; no junto con `page` |
-| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review`, `completed`, `completed_with_failures`, `failed` o `canceled`. Una cancelación que llegó antes que su subtitulado no se lista |
+| `status` | `waiting`, `transcription_requested`, `transcribing`, `transcribed`, `translation_requested`, `translating`, `publishing`, `needs_review`, `completed`, `failed` o `canceled`. Una cancelación que llegó antes que su subtitulado no se lista |
 | `reference` | Exactamente esta referencia, de hasta 200 caracteres |
+| `reference_prefix` | Las referencias que empiezan por este texto, como todas las referencias de una campaña (`campaign:2026-spring:`); `%`, `_` y la barra invertida cuentan como ellos mismos |
 | `file_uuid` | Solo los subtitulados de este archivo |
+| `language` | Los subtitulados que pidieron este idioma de destino |
+| `language_status` | Los subtitulados con al menos un idioma en este estado (`pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed`, `canceled`); junto con `language`, aquellos cuyo idioma con ese código está en ese estado |
+
+Cada filtro se combina con los demás. Por ejemplo, los subtitulados de una campaña con un idioma que reintentar:
+
+```http
+GET /v1/captionings?reference_prefix=campaign:2026-spring:&language_status=failed
+```
+
+Cada filtro lo sirve un índice, para que siga siendo rápido con decenas de miles de subtitulados: `reference_prefix`, un índice de la referencia que lee prefijos (`varchar_pattern_ops`); `language`, un índice GIN de los idiomas de destino; `language_status`, un índice de los idiomas por estado y código.
 
 La respuesta es `200` en HAL, como la escribe @didactika/prisma-autoread: `data`, los subtitulados; `pagination`, con `page`, `limit`, `total`, `totalPages`, `hasNext`, `hasPrev` y, por cursor, `nextCursor`; y `_links`, con `self`, `first`, `last`, `prev` y `next` por página, o `self` y `next` por cursor. Un cursor o un parámetro no válido, o `page` junto con `cursor`, responde `400 invalid_request`.
 
@@ -98,7 +112,7 @@ Lee un subtitulado. `200` con el subtitulado, o `404 not_found` cuando no existe
 
 ### `DELETE /v1/captionings/{uuid}`
 
-Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se cancelan sus pistas abiertas, se publica `captioning_canceled` y se avisa al servicio que trabaja en él: mediante `cancel_transcription` o `cancel_translation` cuando las órdenes van por el bus, o mediante un trabajo `REMOTE_CANCELLATION` que llama a su ruta `DELETE` con `SERVICES_TRANSPORT=api`. Un subtitulado que ha terminado se queda como está.
+Cancela un subtitulado en curso, igual que la orden `cancel_captioning`. Se cancelan sus idiomas abiertos, cada uno con `caption_canceled`, se publica `captioning_canceled` y se avisa al servicio que trabaja en él: mediante `cancel_transcription` o `cancel_translation` cuando las órdenes van por el bus, o mediante un trabajo `REMOTE_CANCELLATION` que llama a su ruta `DELETE` con `SERVICES_TRANSPORT=api`. Un subtitulado que ha terminado se queda como está.
 
 `202` con el subtitulado después de la cancelación, o `404 not_found`.
 
@@ -108,11 +122,45 @@ Deciden sobre un subtitulado que espera una revisión (`needs_review`). Necesita
 
 | Ruta | Respuesta | Qué ocurre |
 |---|---|---|
-| `approve` | `202` con el subtitulado, `publishing` | Se guardan sus pistas retenidas; termina `completed` o `completed_with_failures` como cualquier otro |
-| `retranscribe` | `202` con el subtitulado, `waiting` | Se descartan sus pistas y su `review`; el mismo subtitulado empieza de nuevo con un permiso de lectura nuevo y peticiones nuevas a los servicios de transcripción y de traducción |
-| `reject` | `200` con el subtitulado, `failed` | Falla con `review_rejected`; no se guarda nada más |
+| `approve` | `202` con el subtitulado, `publishing` | Se guardan sus idiomas retenidos; termina como cualquier otro |
+| `retranscribe` | `202` con el subtitulado, `waiting` | Un cuerpo opcional `{"transcript_mode": "verbatim" \| "clean", "region_max_seconds": 0 < n ≤ 600}` fija las opciones de cada transcripción posterior del subtitulado (`transcription.mode`, `transcription.region_max_seconds`); sin cuerpo se mantienen. Se descartan sus idiomas y su `review`; el mismo subtitulado empieza de nuevo con un permiso de lectura nuevo y peticiones nuevas a los servicios de transcripción y de traducción, y sus idiomas se escriben de nuevo, con los mismos uuid |
+| `reject` | `200` con el subtitulado | Cada idioma retenido falla con `review_rejected` (`caption_failed`); no se guarda nada más, y el subtitulado termina `completed` cuando ya se había guardado algún idioma, y `failed` con `review_rejected` cuando no se había guardado ninguno |
+
+Lea el texto retenido antes de decidir, con `GET /v1/captionings/{uuid}/languages/{language}/content`.
 
 Un subtitulado que no está en `needs_review`, también uno que ya movió una segunda decisión enviada a la vez, responde `409 not_in_review`; uno que no existe, `404 not_found`.
+
+### `GET /v1/captionings/{uuid}/languages/{language}`
+
+Lee un idioma de un subtitulado, igual que un elemento de su `languages`, con la misma visibilidad que el subtitulado. `200` con el idioma; `404 not_found` cuando el subtitulado no es visible o no tiene ese idioma (también con un código que no es un código de idioma). El código se lee en minúsculas.
+
+### `GET /v1/captionings/{uuid}/languages/{language}/content`
+
+Lee el texto de un idioma, como WebVTT (`content-type: text/vtt; charset=utf-8`), mientras el servicio lo conserva: mientras el idioma está `held`, `ready` o `storing` y, para el original, mientras un idioma fallido del subtitulado pueda necesitarlo para traducirse o guardarse de nuevo (`content_kept` en el idioma indica si es así). Con `captionings:read` lee los subtitulados propios, y todos con `captionings:read_all`; con `captionings:review` lee el subtitulado de cualquier solicitante, igual que actúan sobre ellos las decisiones de una revisión.
+
+| Respuesta | Cuándo |
+|---|---|
+| `200` con el WebVTT | El texto se conserva |
+| `404 content_not_kept` | El idioma existe pero su texto ya no se conserva: se guardó o falló, y ningún reintento puede necesitarlo |
+| `404 not_found` | El subtitulado no es visible, o no tiene ese idioma |
+
+### `POST /v1/captionings/{uuid}/languages/{language}/retry`
+
+Vuelve a pedir un idioma fallido. Solo puede hacerlo el solicitante del subtitulado, como con una cancelación; sin cuerpo.
+
+- Un idioma traducido se traduce de nuevo a partir del texto del original, con un `translation.uuid` nuevo que cuenta los intentos y con ese único idioma como destino.
+- El idioma original se guarda de nuevo, cuando falló su guardado.
+- El idioma vuelve a `pending` (o a `ready` para el original), con un `attempts` más y `retry_requested` en su historial.
+- Un subtitulado que había terminado, o que espera una revisión, vuelve a `translation_requested` o a `publishing`, con el motivo en su historial (`reopened: language fr retried`), y termina de nuevo cuando terminan sus idiomas, con un `captioning_completed` o un `captioning_failed` nuevo. Uno que sigue en curso continúa.
+- Un reintento enviado dos veces a la vez traduce una sola vez: el segundo responde `409 language_not_failed`.
+
+| Respuesta | Cuándo |
+|---|---|
+| `202` con el subtitulado | El idioma se pide de nuevo |
+| `404 not_found` | El subtitulado no existe o pertenece a otro solicitante, o no tiene ese idioma |
+| `409 language_not_failed` | El idioma no está `failed` |
+| `409 language_not_retryable` | No se puede reintentar: una revisión lo rechazó a él o a su original, el texto de la voz ya no se conserva, o el subtitulado falló antes de que existiera ese texto (falló su transcripción). Pida de nuevo el subtitulado del archivo |
+| `409 captioning_in_progress` | El archivo tiene otro subtitulado en curso, al que contradiría reabrir este |
 
 ### El subtitulado
 
@@ -130,8 +178,9 @@ Un subtitulado que no está en `needs_review`, también uno que ya movió una se
 | `target_languages` | lista | Los idiomas de destino pedidos |
 | `transcription.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de transcripción |
 | `transcription.finished_at` | date-time o `null` | Cuándo llegó la transcripción entera, según el reloj de la base de datos |
-| `translation.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de traducción |
-| `tracks` | lista | Las pistas, primero la original y después por idioma |
+| `transcription.mode`, `transcription.region_max_seconds` | `verbatim`, `clean` o `null`; número o `null` | Las opciones de transcripción que pidió una revisión, enviadas en cada transcripción posterior; `null` mantiene lo predeterminado del servicio de transcripción |
+| `translation.uuid` | uuid o `null` | El `request.uuid` de la traducción del subtitulado; un idioma pedido de nuevo nombra el suyo |
+| `languages` | lista | Los idiomas, primero el original y después por código; vacía hasta que se conoce el texto de la voz. Se llamaba `tracks` hasta esta versión |
 | `review` | lista | Lo que la transcripción y las traducciones indicaron para revisar: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) o `translation` (`broken`, en los tiempos del segmento que nombra); vacía cuando no hubo nada |
 | `failure` | objeto o `null` | `reason_code`, `message`, `retryable`, cuando falló |
 | `history` | lista | `{status, at, reason?}` por cada estado por el que pasó |
@@ -144,22 +193,27 @@ Un subtitulado que no está en `needs_review`, también uno que ya movió una se
 | `waiting` | Hasta que puede enviarse al servicio de transcripción |
 | `transcribing` | Hasta que la pista original está lista, y mientras se guarda cuando no hay nada que traducir |
 | `translating` | Hasta que han terminado todas las pistas traducidas |
-| `completed` | Al menos una pista guardada o conservada, o un medio sin voz |
-| `failed` | No se pudo completar |
+| `completed` | Todos los idiomas terminaron y al menos uno se guardó o se conservó, o un medio sin voz. Cada idioma mantiene su propio resultado |
+| `failed` | No se guardó ni se conservó ningún idioma, o no pudo continuar |
 | `needs_review` | Todos los textos están listos y se indicó algo que revisar; espera una decisión |
 | `canceled` | Se canceló, a petición o porque se borró su archivo |
 
-Cada pista:
+Cada idioma:
 
 | Campo | Tipo | Significado |
 |---|---|---|
-| `language` | texto | Su idioma |
+| `uuid` | uuid | Derivado del subtitulado y del idioma: el mismo en cada reintento y en cada evento sobre el idioma |
+| `language` | texto | Su código |
 | `kind` | `original`, `translated` | La transcripción, o una traducción |
 | `status` | `pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed`, `canceled` | `kept`: un subtítulo puesto por una persona se dejó tal como estaba |
 | `key` | texto o `null` | Su clave en el gestor de archivos, una vez guardada o conservada |
 | `model` | texto o `null` | El modelo o la ruta que produjo el texto, tal como lo indicó el otro servicio |
-| `sha256` | texto o `null` | Huella de los segmentos a partir de los que se escribió la pista |
-| `failure` | objeto o `null` | Por qué falló |
+| `sha256` | texto o `null` | Huella de los segmentos a partir de los que se escribió el idioma |
+| `failure` | objeto o `null` | Por qué falló, y si fue por sí mismo (`cause: track`) o con su subtitulado (`cause: captioning`) |
+| `attempts` | entero | 1, y uno más por cada reintento |
+| `translation.uuid` | uuid o `null` | El `request.uuid` de la traducción que lo produjo; `null` para el original |
+| `content_kept` | booleano | Si su texto se puede leer en `.../content` |
+| `history` | lista | `{status, at, reason?}` por cada cambio |
 | `stored_at` | tiempo o `null` | Cuándo se guardó o se conservó |
 
 ## Contratos
@@ -180,7 +234,7 @@ Las cuatro rutas piden el permiso `captionings:read`: quien puede leer del servi
 
 ### `GET /v1/operations/queue`
 
-`200` con `types`: para cada tipo de trabajo presente, `type`, `pending`, `processing`, `retrying`, `failed` y `oldest_pending_seconds`. Los tipos de trabajo son `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `REMOTE_CANCELLATION` y `RETENTION_CLEANUP`. Véase [Operación](page:guides/operations).
+`200` con `types`: para cada tipo de trabajo presente, `type`, `pending`, `processing`, `retrying`, `failed` y `oldest_pending_seconds`. Los tipos de trabajo son `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `RETRANSLATION`, `REMOTE_CANCELLATION` y `RETENTION_CLEANUP`. Véase [Operación](page:guides/operations).
 
 ### `GET /v1/operations/metrics`
 

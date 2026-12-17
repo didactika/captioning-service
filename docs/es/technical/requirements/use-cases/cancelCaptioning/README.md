@@ -51,7 +51,7 @@ Un solicitante cancela por la API, un servicio con `cancel_captioning` y el gest
 
 ## Postcondiciones
 
-- Éxito: El subtitulado queda `canceled` con sus pistas abiertas y retenidas, se publica `captioning_canceled`, se avisa a los demás servicios y se revocan los permisos de lectura.
+- Éxito: El subtitulado queda `canceled` con sus idiomas abiertos y retenidos, cada uno con `caption_canceled` y un paso en su historial; se publica `captioning_canceled`, se avisa a los demás servicios y se revocan los permisos de lectura.
 - Fallo: Un subtitulado que ya terminó se queda como está.
 - Garantía mínima: No se guarda nada de un subtitulado cancelado. Un subtítulo que escribió un guardado ya en marcha se anota y se dice, nunca se oculta.
 
@@ -60,8 +60,8 @@ Un solicitante cancela por la API, un servicio con `cancel_captioning` y el gest
 | Paso | Actor | Sistema |
 | --- | --- | --- |
 | 1 | Envía `DELETE /v1/captionings/{uuid}`. | Comprueba la credencial, el permiso `captionings:write` y que el subtitulado es del solicitante. |
-| 2 |  | Bloquea el subtitulado y, si no ha terminado (de `waiting` a `publishing`, o `needs_review`), lo pasa a `canceled` con sus pistas abiertas y retenidas. |
-| 3 |  | Por el bus, escribe `cancel_transcription` o `cancel_translation` y `revoke_read_grant` con `captioning_canceled`, en la misma transacción. Con el transporte por API, encola `REMOTE_CANCELLATION` en su lugar. |
+| 2 |  | Bloquea el subtitulado y, si no ha terminado (de `waiting` a `publishing`, o `needs_review`), lo pasa a `canceled` con sus idiomas abiertos y retenidos, cada uno con un paso en su historial y `caption_canceled`. Los idiomas que habían fallado antes siguen fallidos, y aún se pueden reintentar ([Reintentar un idioma](../retryLanguage/README.md)). |
+| 3 |  | Por el bus, escribe `cancel_transcription` o `cancel_translation` (también para cada traducción de un idioma reintentado que siga en marcha) y `revoke_read_grant` con `captioning_canceled`, en la misma transacción. Con el transporte por API, encola `REMOTE_CANCELLATION` en su lugar. |
 | 4 |  | Anota la cancelación en el registro de auditoría. |
 | 5 | Recibe `202` con el subtitulado. | Los trabajos que siguen en la cola encuentran el subtitulado cancelado y se omiten. |
 | 6 |  | `REMOTE_CANCELLATION` borra las peticiones por las API; un `404` del otro servicio cuenta como cancelado. |

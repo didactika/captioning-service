@@ -24,10 +24,11 @@ ready --> ledger : 4: settle
 ledger --> captioning : 5: NEEDS_REVIEW, no deadline, grants revoked
 ledger --> outbox : 6: captioning_review_required
 sweeper ..> captioning : never moves NEEDS_REVIEW
-user --> api : 7: list, read, approve / retranscribe / reject
-api --> reader : 8: captioning with its review
+user --> api : 7: list, read, read the held text,\napprove / retranscribe (options) / reject
+api --> reader : 8: captioning with its review; WebVTT of a held language
 api --> ledger : 9: decision on the locked row
 ledger --> track : 10a: approve: HELD to READY
 ledger --> job : 10b: TRACK_PUBLICATION per held track, or CAPTIONING_START
-ledger --> outbox : 10c: reject: captioning_failed
+ledger --> captioning : 10c: retranscribe: transcript mode and\nlongest region kept for every later start
+ledger --> outbox : 10d: reject: caption_failed per held language,\nthen captioning_completed or captioning_failed
 @enduml

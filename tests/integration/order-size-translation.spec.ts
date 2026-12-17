@@ -57,7 +57,7 @@ describe("orders larger than EVENT_MAX_BYTES", () => {
 
         expect(outcomes.map((outcome) => outcome.result)).not.toContain("retry");
         expect(await bus.orders("translate_content")).toHaveLength(0);
-        expect(captioning.status).toBe("COMPLETED_WITH_FAILURES");
+        expect(captioning.status).toBe("COMPLETED");
         expect(captioning.tracks.map((track) => [track.language, track.status, (track.failure as Json | null)?.reason_code ?? null])).toEqual([["en", "FAILED", "translation_content_too_large"], ["es", "STORED", null]]);
     });
 });

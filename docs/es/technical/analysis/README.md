@@ -45,3 +45,4 @@ Estereotipos: `<<boundary>>` interfaz, `<<control>>` coordinación, `<<entity>>`
 | UC-007 | [Operar el servicio](./use-cases/operateService/README.md) | [colaboración](./use-cases/operateService/collaboration.svg) |
 | UC-008 | [Crear claves](./use-cases/createKeys/README.md) | [colaboración](./use-cases/createKeys/collaboration.svg) |
 | UC-009 | [Revisar un subtitulado](./use-cases/reviewCaptioning/README.md) | [colaboración](./use-cases/reviewCaptioning/collaboration.svg) |
+| UC-010 | [Reintentar un idioma](./use-cases/retryLanguage/README.md) | [colaboración](./use-cases/retryLanguage/collaboration.svg) |

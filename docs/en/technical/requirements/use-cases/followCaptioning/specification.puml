@@ -10,12 +10,12 @@ state "followCaptioning" as followCaptioning {
   state " " as Listed
   state " " as Refused
 
-  [*] --> Asked : Requester or Reviewer: GET /v1/captionings/{uuid} or GET /v1/captionings
+  [*] --> Asked : Requester or Reviewer: GET /v1/captionings/{uuid},\n.../languages/{language}, .../content, or GET /v1/captionings
   Asked --> Refused : System answers 401, 403 or 429
   Asked --> Allowed : System accepts the credential and the scope
-  Allowed --> Refused : System answers 404 for a captioning the caller may not see,\nor 400 for a bad cursor, page or limit
-  Allowed --> Shown : System shows status, deadline, history, tracks,\nrequests sent, failure and review
-  Allowed --> Listed : System answers a page in HAL, newest first,\nfiltered by status (needs_review too), reference or file
+  Allowed --> Refused : System answers 404 for a captioning the caller may not see\nor a language it does not have, 404 content_not_kept,\nor 400 for a bad cursor, page, limit or filter
+  Allowed --> Shown : System shows status, deadline, history, languages\n(each with uuid, history, attempts), requests sent, failure\nand review; one language; or its WebVTT
+  Allowed --> Listed : System answers a page in HAL, newest first,\nfiltered by status (needs_review too), reference, its prefix,\nfile, target language or status of a language
   Shown --> [*]
   Listed --> [*]
   Refused --> [*]

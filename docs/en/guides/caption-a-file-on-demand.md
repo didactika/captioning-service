@@ -81,7 +81,7 @@ The body of `201` and `200` is the captioning:
   "target_languages": ["en", "pt"],
   "transcription": { "uuid": null },
   "translation": { "uuid": null },
-  "tracks": [],
+  "languages": [],
   "failure": null,
   "history": [{ "status": "waiting", "at": "2026-12-11T09:00:00.100Z" }],
   "created_at": "2026-12-11T09:00:00.100Z",
@@ -97,7 +97,7 @@ The captioning is stored and its start queued in one transaction, and `captionin
 1. The worker asks for the transcription at once: `transcription_requested`; the transcription service gives it a turn and asks for the medium (`media_requested`), which gets a read grant of one hour; then `transcribing`.
 2. The transcript becomes the original track; the other languages are asked of the translation service: `translating`.
 3. Each track is stored in the file manager as it becomes ready.
-4. The captioning ends `completed` when every track was stored or kept, and `completed_with_failures` when some were and some failed. When the transcription or a translation reported stretches to check, it waits in `needs_review` until a person decides: see [Review a captioning](page:guides/review-a-captioning).
+4. The captioning ends `completed` when every language ended and at least one was stored or kept, `failed` when none was; each language keeps its own outcome, and a failed one may be retried on its own (see [Follow and cancel](page:guides/follow-and-cancel)). When the transcription or a translation reported stretches to check, it waits in `needs_review` until a person decides: see [Review a captioning](page:guides/review-a-captioning).
 
 [Follow and cancel](page:guides/follow-and-cancel) shows how to follow it; [The flow of a captioning](page:concepts/the-flow-of-a-captioning) explains each step.
 

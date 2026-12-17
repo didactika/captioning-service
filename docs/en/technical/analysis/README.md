@@ -45,3 +45,4 @@ Stereotypes: `<<boundary>>` interface, `<<control>>` coordination, `<<entity>>` 
 | UC-007 | [Operate the service](./use-cases/operateService/README.md) | [collaboration](./use-cases/operateService/collaboration.svg) |
 | UC-008 | [Create keys](./use-cases/createKeys/README.md) | [collaboration](./use-cases/createKeys/collaboration.svg) |
 | UC-009 | [Review a captioning](./use-cases/reviewCaptioning/README.md) | [collaboration](./use-cases/reviewCaptioning/collaboration.svg) |
+| UC-010 | [Retry a language](./use-cases/retryLanguage/README.md) | [collaboration](./use-cases/retryLanguage/collaboration.svg) |

@@ -1,4 +1,4 @@
-import type { CaptioningStatus } from "@prisma/client";
+import type { Captioning, CaptioningStatus, TrackKind, TrackStatus } from "@prisma/client";
 import type { ReviewEntry } from "./review.types";
 
 /** One step of the history of a captioning. */
@@ -30,8 +30,8 @@ export interface TranscribedOutcome {
     readonly from: CaptioningStatus;
     /** The language of the speech. */
     readonly language: string;
-    /** The original track: its text, or `null` when the caption a person wrote is kept instead. */
-    readonly original: ReadyText | null;
+    /** The text of the original language: the transcript, or the caption a person wrote when it is kept instead; kept as long as a retry may need it. */
+    readonly original: ReadyText;
     /** The key of the caption a person wrote that the text comes from, when it does. */
     readonly captionKey: string | null;
     /** The target languages other than the language of the speech. */
@@ -48,3 +48,33 @@ export interface EndedTarget {
     readonly status: "done" | "failed";
     readonly reason_code?: string;
 }
+
+/** Which languages of a captioning a change of the ledger is about. */
+export interface LanguageSelection {
+    /** The statuses they may be in. */
+    readonly statuses: readonly TrackStatus[];
+    /** Only the original, or only the translations. */
+    readonly kind?: TrackKind;
+    /** Only this language. */
+    readonly language?: string;
+    /** Every language but these. */
+    readonly notIn?: readonly string[];
+    /** Only the languages produced by this translation request. */
+    readonly translationUuid?: string;
+}
+
+/**
+ * What a retry of one language of a captioning came to: `retried`, with the
+ * captioning after it; `unknown_language` when the captioning has no such
+ * language; `not_failed` when the language is not failed; `not_retryable`
+ * when it is failed but cannot be retried (its text no longer exists, a
+ * review rejected it, or the transcription failed before it had any);
+ * `file_busy` when reopening the captioning would give its file two
+ * captionings in progress.
+ */
+export type RetryOutcome =
+    | { readonly result: "retried"; readonly captioning: Captioning }
+    | { readonly result: "unknown_language" }
+    | { readonly result: "not_failed" }
+    | { readonly result: "not_retryable"; readonly message: string }
+    | { readonly result: "file_busy" };

@@ -15,7 +15,7 @@ R -> CC : DELETE /v1/captionings/{uuid}
 CC -> CS : cancel(requester, uuid)
 CS -> L : cancel(uuid)
 alt not ended (waiting to publishing, or needs_review)
-  L -> D : CANCELED, open and held tracks CANCELED, grants revoked, captioning_canceled,\ncancel_transcription or cancel_translation (bus),\nor REMOTE_CANCELLATION (API)
+  L -> D : CANCELED, open and held languages CANCELED with their history,\ncaption_canceled each, grants revoked, captioning_canceled,\ncancel_transcription or cancel_translation (bus, also for retried languages),\nor REMOTE_CANCELLATION (API)
 else ended
   L --> CS : as it is
 end

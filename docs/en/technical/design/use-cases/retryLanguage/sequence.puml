@@ -1,0 +1,51 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+autonumber
+
+actor "Requester" as R
+participant "CaptioningsController" as CC
+participant "CaptioningsService" as CS
+participant "CaptioningLedger" as L
+database "PostgreSQL" as D
+participant "RetranslationRunner" as RT
+participant "Dispatcher" as DI
+participant "EventOutbox" as O
+
+R -> CC : POST /v1/captionings/{uuid}/languages/{language}/retry
+CC -> CS : retry(requester, uuid, language)
+CS -> D : the captioning, own requester only
+alt not found or another requester
+  CC --> R : 404 not_found
+else found
+  CS -> L : languageRetried(uuid, language)
+  L -> D : SELECT ... FOR UPDATE; its languages
+  alt no such language
+    L --> CS : unknown_language
+    CC --> R : 404 not_found
+  else not failed (or retried at the same time)
+    L --> CS : not_failed
+    CC --> R : 409 language_not_failed
+  else rejected, no text, or transcription failed
+    L --> CS : not_retryable
+    CC --> R : 409 language_not_retryable
+  else ended and the file has another captioning in progress
+    L --> CS : file_busy
+    CC --> R : 409 captioning_in_progress
+  else a translation
+    L -> D : captioning to TRANSLATION_REQUESTED (reopened: history,\nfinished_at and failure emptied, deadline)
+    L -> D : language PENDING, attempts + 1, new translation_uuid,\nhistory retry_requested; RETRANSLATION queued
+    CC --> R : 202 the captioning
+    RT -> D : the language PENDING and the text of the original
+    RT -> DI : callApi(translate_content) with SERVICES_TRANSPORT=api
+    RT -> L : retranslationSent(uuid, language)
+    L -> O : translate_content (bus), TRANSLATION_POLL (api, both)
+  else the original
+    L -> D : captioning to PUBLISHING, language READY,\nattempts + 1, history; TRACK_PUBLICATION queued
+    CC --> R : 202 the captioning
+  end
+end
+== As in Caption a file (UC-004), for this language ==
+L -> O : caption_published or caption_failed (track.uuid)
+L -> O : captioning_completed or captioning_failed again
+@enduml

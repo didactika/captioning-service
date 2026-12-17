@@ -221,9 +221,30 @@ export const TranslationRequestCompletedSchema = EnvelopeSchema.extend({
 /** The position a cursor of `GET /v1/captionings` holds: the last captioning of the page before. */
 export const CaptioningCursorSchema = z.object({ created_at: z.iso.datetime({ offset: true }), uuid: z.uuid() });
 
-/** The filters of `GET /v1/captionings`. */
+/** The statuses of a language, as the API names them. */
+export const LanguageStatusSchema = z.enum(["pending", "ready", "storing", "held", "stored", "kept", "failed", "canceled"]);
+
+/**
+ * The filters of `GET /v1/captionings`, every one combinable with the
+ * others: `language` alone finds the captionings that asked for that
+ * target language; `language_status` the ones with at least one language in
+ * that status; both together the ones whose language in that code is in that
+ * status.
+ */
 export const CaptioningListQuerySchema = PageQuerySchema.extend({
-    status: z.enum(["waiting", "transcription_requested", "transcribing", "transcribed", "translation_requested", "translating", "publishing", "needs_review", "completed", "completed_with_failures", "failed", "canceled"]).optional(),
+    status: z.enum(["waiting", "transcription_requested", "transcribing", "transcribed", "translation_requested", "translating", "publishing", "needs_review", "completed", "failed", "canceled"]).optional(),
     reference: ReferenceSchema.optional(),
+    reference_prefix: ReferenceSchema.optional(),
     file_uuid: z.uuid().optional(),
+    language: LanguageCodeSchema.optional(),
+    language_status: LanguageStatusSchema.optional(),
 }).strict();
+
+/** The optional body of `POST /v1/captionings/{uuid}/retranscribe`. */
+export const RetranscribeBodySchema = z.object({
+    transcript_mode: z.enum(["verbatim", "clean"]).optional(),
+    region_max_seconds: z.number().gt(0).lte(600).optional(),
+}).strict();
+
+/** The language named in the path of `/v1/captionings/{uuid}/languages/{language}`. */
+export const LanguagePathSchema = LanguageCodeSchema;

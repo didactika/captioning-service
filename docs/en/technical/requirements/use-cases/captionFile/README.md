@@ -53,7 +53,7 @@ Once a captioning is stored, the `worker` coordinates the other three services. 
 
 ## Postconditions
 
-- Success: Every track is `stored`, `kept` or `failed`. The captioning is `completed` when every track is stored or kept, or the medium had no speech. It is `completed_with_failures` when some are and some failed. `captioning_completed` is published and the read grants are revoked.
+- Success: Every language is `stored`, `kept` or `failed`, each with its own history and events. The captioning is `completed` when at least one language is stored or kept, or the medium had no speech, with the number that failed in its history; each language keeps its own outcome and a failed one may be retried ([Retry a language](../retryLanguage/README.md)). `captioning_completed` lists every language and the read grants are revoked.
 - Success with review: Some tracks are `held` and the captioning waits in `needs_review` with `captioning_review_required` ([Review a captioning](../reviewCaptioning/README.md)).
 - Failure: The captioning is `failed` with a `failure` whose `reason_code` says the stage and cause, and `captioning_failed` is published. When no track was stored or kept, the reason is that of its strongest track.
 - Minimal guarantee: A caption of a person is never replaced, a held track is never stored without approval, and every read grant is revoked when the captioning ends or waits for a review.
@@ -71,7 +71,7 @@ Once a captioning is stored, the `worker` coordinates the other three services. 
 | 7 |  | Asks for the translation of every other target language at once (`translate_content`, or the API), with one `pending` track per language. The captioning moves to `translation_requested`. |
 | 8 | Translation service: sends `translation_started`, then the parts of `translation_completed` per language. | Moves to `translating`, keeps each part once, and for each language that is complete queues `TRANSLATION_READY`. That job writes the track and queues its `TRACK_PUBLICATION`. |
 | 9 | File manager: takes each caption, through its API with a condition or by the order `store_attachment`. | Writes a track only where no caption is, or where the caption there was generated and has not changed. It marks the track `stored` or `kept` and publishes `caption_published`. The captioning is `publishing` meanwhile. |
-| 10 |  | With its last track, locks the captioning and closes it as `completed` or `completed_with_failures`. It publishes `captioning_completed` with every track and revokes its read grants. |
+| 10 |  | With its last language, locks the captioning and closes it as `completed` (at least one stored or kept) or `failed` (none). It publishes `captioning_completed` with every language, its uuid and outcome, and revokes its read grants. |
 
 ## Alternative flows
 
@@ -117,7 +117,11 @@ Once a captioning is stored, the `worker` coordinates the other three services. 
 | RN-009 | The language of the speech gets the original track; every other target language a translated track; a medium without speech completes with no tracks. |
 | RN-010 | Each track is stored by its own job, named by `CAPTION_KEY_TEMPLATE` and `CAPTION_LABEL_TEMPLATE`, as WebVTT; a language that cannot be translated fails only its own track. |
 | RN-011 | A track is written only if no caption has its key, or if the caption there was generated and has not changed; a caption of a person is never replaced. |
-| RN-012 | A captioning ends `completed`, `completed_with_failures` or `failed` by its tracks, never while one is held. Two tracks that end at once close it once. |
+| RN-012 | A captioning ends `completed` with at least one language stored or kept, `failed` with none, never while one is held. Two languages that end at once close it once. |
+| RN-026 | Every language has a uuid derived from the captioning and the language. |
+| RN-027 | Every move of a language is in its history and told by `caption_published`, `caption_failed` or `caption_canceled`. |
+| RN-029 | The text of the original is kept while a language is failed. |
+| RN-031 | The transcription options a review asked for are sent with every later transcription. |
 | RN-015 | Every message is applied once, and any order of arrival reaches the same state. |
 | RN-019 | Another service that is busy makes a job wait without spending an attempt; a missing resource fails with `<service>_not_found`, another refusal with `<service>_rejected`. |
 | RN-020 | What the transcription or a translation reports is kept, and the tracks it concerns are held. |

@@ -7,6 +7,7 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
 import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
+import RequestUuids from "../../src/modules/captionings/request-uuids";
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
 import { drainQueue } from "../support/queue-drain";
 import { createTestApplication, outboxEvents, resetDatabase } from "../support/test-application";
@@ -97,7 +98,8 @@ describe("a file with a caption a person wrote in the language of the speech, wi
         expect([await orders("issue_read_grant"), await orders("transcribe_media"), await orders("store_attachment")]).toEqual([[], [], []]);
         expect(await tracks()).toEqual([["en", "translated", "PENDING", null], ["es", "original", "KEPT", "es"]]);
         expect(await app.get(PrismaService).captioning.findFirstOrThrow()).toMatchObject({ status: "TRANSLATION_REQUESTED", language: "es", transcriptionUuid: null });
-        expect((await outboxEvents(app)).filter((event) => event.name === "caption_published").map((event) => event.payload.track)).toEqual([{ language: "es", kind: "original", key: "es", status: "kept" }]);
+        expect((await outboxEvents(app)).filter((event) => event.name === "caption_published").map((event) => event.payload.track)).toEqual([{ uuid: RequestUuids.language(request, "es"), language: "es", kind: "original", key: "es", status: "kept" }]);
+        expect(await app.get(PrismaService).track.findFirstOrThrow({ where: { language: "es" } })).toMatchObject({ content: expect.stringContaining("WEBVTT") });
 
         const translated = [{ start_ms: 1000, end_ms: 4000, text: "Welcome to the first session." }, { start_ms: 4500, end_ms: 8000, text: "Today we will see the material." }];
 

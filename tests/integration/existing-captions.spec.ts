@@ -9,6 +9,7 @@ import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
 import { createTestApplication, outboxEvents, resetDatabase, writeKeys } from "../support/test-application";
 import type { TestKey } from "../support/types/test-application.types";
+import RequestUuids from "../../src/modules/captionings/request-uuids";
 import type { Json } from "../support/types/common.types";
 
 const FILE = "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e";
@@ -25,7 +26,7 @@ describe("a file whose automatic captions are kept", () => {
     const captioned = async (): Promise<void> => {
         const uuid = randomUUID();
 
-        await app.get(PrismaService).captioning.create({ data: { uuid, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], tracks: { create: [{ language: "es", kind: "original", status: "STORED", key: "es-auto" }] } } });
+        await app.get(PrismaService).captioning.create({ data: { uuid, source: "api", owner: "writer", fileUuid: FILE, targets: [], status: "COMPLETED", history: [], tracks: { create: [{ language: "es", uuid: RequestUuids.language(uuid, "es"), kind: "original", status: "STORED", key: "es-auto" }] } } });
     };
 
     beforeAll(async () => {

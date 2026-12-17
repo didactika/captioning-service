@@ -1,6 +1,6 @@
 ---
 title: Pistas e idiomas
-summary: Qué pistas recibe un archivo, cómo se nombran y se etiquetan, los idiomas de destino predeterminados, cómo se determina el idioma de la voz, qué medios se subtitulan por sí solos y cuándo se conservan o se sustituyen los subtítulos que ya tiene un archivo.
+summary: Qué pistas recibe un archivo, cómo cada idioma es un registro propio que se reintenta por separado, cómo se nombran y se etiquetan, los idiomas de destino predeterminados, cómo se determina el idioma de la voz, qué medios se subtitulan por sí solos y cuándo se conservan o se sustituyen los subtítulos que ya tiene un archivo.
 order: 40
 ---
 
@@ -19,6 +19,36 @@ Por ejemplo, con `DEFAULT_TARGET_LANGUAGES=en,fr,pt`, un vídeo hablado en espa�
 
 Un medio sin voz no recibe ninguna pista: su subtitulado termina en `completed` con `language: null`.
 
+## Cada idioma es un registro
+
+Cada pista es un *idioma* de su subtitulado, con vida propia, listado en `languages` y legible por separado en `GET /v1/captionings/{uuid}/languages/{language}`:
+
+| Campo | Significado |
+|---|---|
+| `uuid` | Derivado del subtitulado y del idioma (un UUID versión 5): el mismo en cada reintento y en cada evento sobre el idioma (`caption_published`, `caption_failed`, `caption_canceled`, `captioning_completed`) |
+| `status` | `pending`, `ready`, `storing`, `held`, `stored`, `kept`, `failed` o `canceled` |
+| `history` | Cada cambio, con su hora y, cuando importa, el motivo: un código de fallo, `review_approved`, `retry_requested` |
+| `failure` | Por qué falló, por sí mismo (`cause: track`) o con su subtitulado (`cause: captioning`) |
+| `attempts` | 1, y uno más por cada reintento |
+| `translation.uuid` | El `request.uuid` de la traducción que lo produjo; un reintento envía uno nuevo |
+
+El original y cada traducción comparten la única transcripción del subtitulado: una traducción se traduce a partir del texto del original.
+
+Un subtitulado termina en `completed` cuando todos sus idiomas han terminado y al menos uno se guardó o se conservó, y en `failed` cuando ninguno. Un idioma que falla no hace fallar el subtitulado: mantiene su propio resultado, y se puede volver a pedir por separado.
+
+## Reintentar un idioma
+
+`POST /v1/captionings/{uuid}/languages/{language}/retry` vuelve a pedir un idioma fallido; véase [Seguir y cancelar](page:guides/follow-and-cancel).
+
+- Una traducción se traduce de nuevo a partir del texto del original, con un `request.uuid` nuevo (`translation.uuid`) que cuenta los intentos; enviar el mismo reintento dos veces traduce una sola vez.
+- El original se guarda de nuevo, cuando falló su guardado.
+- Un subtitulado que había terminado se reabre y termina de nuevo.
+- Un idioma que rechazó una revisión, o de un subtitulado cuya transcripción falló, no se puede reintentar (`409 language_not_retryable`): se vuelve a pedir el subtitulado entero.
+
+### Cuánto tiempo se conserva el texto
+
+El texto de una traducción se olvida en cuanto se guarda o falla: un reintento lo traduce de nuevo. El texto del original se conserva, incluso después de guardarse, mientras algún idioma del subtitulado esté fallido, para que un reintento pueda traducir a partir de él o guardarlo de nuevo; se olvida cuando todos los idiomas han terminado sin fallo (guardados, conservados o cancelados), y en cualquier caso con el subtitulado, `RETENTION_REQUEST_DAYS` después de terminar. `content_kept` indica si se conserva el texto de un idioma, y `GET /v1/captionings/{uuid}/languages/{language}/content` lo lee mientras se conserva, como WebVTT.
+
 ## Idiomas de destino
 
 | Ajuste | Valor predeterminado | Efecto |
@@ -31,7 +61,7 @@ Un idioma es un código de dos o tres letras en minúscula, con una región opci
 
 A través de la API, se rechazan más idiomas que `MAX_TARGETS` con `422 too_many_languages`, también cuando proceden de `DEFAULT_TARGET_LANGUAGES`. A través de la orden `caption_file`, el subtitulado se guarda y termina de inmediato en `captioning_failed` con `request_too_many_languages`. El subtitulado automático usa los primeros `MAX_TARGETS` idiomas de `DEFAULT_TARGET_LANGUAGES`.
 
-Que un idioma pueda traducirse depende del servicio de traducción. Un idioma al que no puede traducir hace fallar solo su propia pista, con un código como `translation_pair_unsupported`; las demás pistas se guardan.
+Que un idioma pueda traducirse depende del servicio de traducción. Un idioma al que no puede traducir hace fallar solo su propia pista, con un código como `translation_pair_unsupported`; las demás pistas se guardan y el subtitulado se completa.
 
 ## El idioma de la voz
 

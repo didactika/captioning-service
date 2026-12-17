@@ -10,9 +10,11 @@ enum CaptioningStatus {
   /// Every text is ready and the transcription or a translation reported stretches to check: the
   /// tracks are held, nothing is stored, and a person approves, transcribes again or rejects.
   NEEDS_REVIEW
-  /// Every track was stored or kept.
+  /// Every language ended and at least one was stored or kept, or the medium had no speech; each
+  /// language keeps its own outcome.
   COMPLETED
-  /// At least one track was stored or kept and at least one failed.
+  /// No longer written: the rows that had it were moved to `COMPLETED` by the migration
+  /// 20261217180000. Kept so that the type loses no value.
   COMPLETED_WITH_FAILURES
   FAILED
   CANCELED
@@ -43,6 +45,8 @@ enum TrackKind {
   @@schema("captioning")
 }
 
+/// The status of a language of a captioning. A failed language may be retried: it moves back to
+/// `PENDING` (translated again) or `READY` (stored again).
 enum TrackStatus {
   PENDING
   READY
@@ -62,7 +66,9 @@ enum TrackStatus {
 ///
 /// A file has at most one captioning that has not ended: the partial unique index
 /// `captioning_one_active_per_file` (migrations 20261216100100 and 20261217120100, which adds
-/// `NEEDS_REVIEW` to it), which Prisma cannot declare.
+/// `NEEDS_REVIEW` to it), which Prisma cannot declare. Neither can it declare
+/// `captioning_reference_prefix_idx`, the B-tree index with `varchar_pattern_ops` that serves the
+/// filter `reference_prefix` (migration 20261217180000).
 model Captioning {
   uuid              String             @id @db.Uuid
   reference         String?            @db.VarChar(200)
@@ -111,6 +117,13 @@ model Captioning {
   review            Json               @default("[]")
   /// How many times a review asked to transcribe it again; part of the name of its requests.
   retranscriptions  Int                @default(0)
+  /// How the transcription writes the speech, as a review asked for it: `verbatim` or `clean`.
+  /// Sent in `options.transcript_mode` of every later transcription of the captioning; null sends
+  /// nothing, and the transcription service writes its default (`verbatim`).
+  transcriptMode    String?            @map("transcript_mode") @db.VarChar(16)
+  /// The longest region, in seconds, the transcription cuts the medium in, as a review asked for it.
+  /// Sent in `options.region_max_seconds` of every later transcription; null sends nothing.
+  regionMaxSeconds  Float?             @map("region_max_seconds")
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -125,28 +138,44 @@ model Captioning {
   @@index([status, finishedAt])
   @@index([reference])
   @@index([deadlineAt])
+  @@index([targets(ops: JsonbPathOps)], type: Gin)
   @@map("captioning")
   @@schema("captioning")
 }
 
-/// One caption track of a captioning: the original, in the language of the speech, or a translation.
+/// One language of a captioning, with a life of its own: the original, in the language of the
+/// speech, or a translation. Its `uuid` is derived from the captioning and the language, so it is
+/// the same on every retry of a job; its `history` is written by the ledger on every move.
+///
+/// The text (`content`) of a translation is forgotten once it is stored or failed. The text of the
+/// original is kept while a language of the captioning is failed and may be retried, and is
+/// forgotten once every language ended without a failure, or with the captioning, by the retention.
 model Track {
-  captioningUuid String      @map("captioning_uuid") @db.Uuid
-  language       String      @db.VarChar(16)
-  kind           TrackKind
-  status         TrackStatus @default(PENDING)
-  content        String?
-  sha256         String?     @db.Char(64)
-  model          String?     @db.VarChar(200)
-  key            String?     @db.VarChar(100)
-  failure        Json?
-  storedAt       DateTime?   @map("stored_at") @db.Timestamptz(3)
-  /// How many times the track was sent to the file manager by the bus.
-  storeAttempts  Int         @default(0) @map("store_attempts")
+  captioningUuid  String      @map("captioning_uuid") @db.Uuid
+  language        String      @db.VarChar(16)
+  uuid            String      @unique @db.Uuid
+  kind            TrackKind
+  status          TrackStatus @default(PENDING)
+  /// Every move: `{ status, at, reason? }`, by the clock of the database.
+  history         Json        @default("[]")
+  content         String?
+  sha256          String?     @db.Char(64)
+  model           String?     @db.VarChar(200)
+  key             String?     @db.VarChar(100)
+  failure         Json?
+  storedAt        DateTime?   @map("stored_at") @db.Timestamptz(3)
+  /// How many times the track was sent to the file manager by the bus in its current attempt.
+  storeAttempts   Int         @default(0) @map("store_attempts")
+  /// How many times the language was worked on: 1, and one more for every retry.
+  attempts        Int         @default(1)
+  /// The `request.uuid` of the translation that produces it; null for the original.
+  translationUuid String?     @map("translation_uuid") @db.Uuid
 
   captioning Captioning @relation(fields: [captioningUuid], references: [uuid], onDelete: Cascade)
 
   @@id([captioningUuid, language])
+  @@index([translationUuid])
+  @@index([status, language, captioningUuid])
   @@map("track")
   @@schema("captioning")
 }

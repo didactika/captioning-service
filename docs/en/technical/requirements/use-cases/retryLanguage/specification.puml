@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "retryLanguage" as retryLanguage {
+  state " " as Failed
+  state " " as Asked
+  state " " as Checked
+  state " " as Reopened
+  state " " as Translating
+  state " " as Storing
+  state " " as Refused
+  state " " as Ended
+
+  [*] --> Failed : System publishes caption_failed;\nthe language keeps its failure
+  Failed --> Asked : Requester reads the language\nand sends retry
+  Asked --> Refused : System answers 401, 403,\nor 404 for another requester or an unknown language
+  Asked --> Checked : System locks the row and reads the language
+  Checked --> Refused : 409 language_not_failed (also a second retry at once),\n409 language_not_retryable (rejected, no text, transcription failed),\n409 captioning_in_progress (file busy)
+  Checked --> Reopened : the captioning had ended, waited for a review\nor was publishing: System moves it back\nand notes why in its history
+  Checked --> Translating : still translating: System notes the retry\nand renews the deadline
+  Reopened --> Translating : a translation: language pending,\nnew request uuid, RETRANSLATION queued, 202
+  Reopened --> Storing : the original: language ready,\nTRACK_PUBLICATION queued, 202
+  Translating --> Ended : System sends one target, takes the result,\nstores it, or fails it again (caption_failed)
+  Storing --> Ended : System stores it, or fails it again
+  Ended --> [*] : System closes the captioning again\n(completed or failed)
+  Refused --> [*]
+}
+
+@enduml

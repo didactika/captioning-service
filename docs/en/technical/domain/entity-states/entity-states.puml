@@ -19,16 +19,24 @@ transcribed --> completed : no speech
 translation_requested --> translating : translation_started,\nor a language done
 translation_requested --> publishing : every language ended
 translating --> publishing : every language ended\n(completed or partially_completed)
-publishing --> completed : every track stored or kept
-publishing --> completed_with_failures : some stored or kept,\nsome failed
-publishing --> failed : no track stored or kept
+publishing --> completed : every language ended,\nat least one stored or kept
+publishing --> failed : no language stored or kept
 transcribed --> needs_review : tracks held for a review,\nevery other track ended
 translation_requested --> needs_review : tracks held for a review,\nevery other track ended
 translating --> needs_review : tracks held for a review,\nevery other track ended
 publishing --> needs_review : tracks held for a review,\nevery other track ended
 needs_review --> publishing : approve,\nheld tracks queued for their store
-needs_review --> waiting : retranscribe, tracks and review\ndiscarded, new requests
-needs_review --> failed : reject (review_rejected)
+needs_review --> waiting : retranscribe, languages and review\ndiscarded, new requests (with the\ntranscription options asked for)
+needs_review --> completed : reject, held languages fail;\na language was stored before
+needs_review --> failed : reject, nothing stored\n(review_rejected)
+needs_review --> translation_requested : retry of a failed translation
+needs_review --> publishing : retry of a failed original store
+publishing --> translation_requested : retry of a failed translation
+completed --> translation_requested : reopened: retry of a failed translation
+completed --> publishing : reopened: retry of a failed original store
+failed --> translation_requested : reopened: retry of a failed translation
+failed --> publishing : reopened: retry of a failed original store
+canceled --> translation_requested : reopened: retry of a language\nthat had failed before the cancellation
 waiting --> failed : file failed, expired or deleted,\nno audio, deadline passed twice
 transcription_requested --> failed : transcription rejected or failed,\nfile failed or expired, deadline
 transcribing --> failed : transcription failed,\nparts mismatch, deadline
@@ -41,7 +49,6 @@ translating --> canceled
 publishing --> canceled
 needs_review --> canceled : cancel, file_deleted
 completed --> [*]
-completed_with_failures --> [*]
 failed --> [*]
 canceled --> [*]
 @enduml

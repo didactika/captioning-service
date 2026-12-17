@@ -50,7 +50,7 @@ The answer is `201 Created` with the captioning, waiting to start:
   "target_languages": ["en", "pt"],
   "transcription": { "uuid": null },
   "translation": { "uuid": null },
-  "tracks": [],
+  "languages": [],
   "failure": null,
   "history": [{ "status": "waiting", "at": "2026-12-11T09:00:00.100Z" }],
   "created_at": "2026-12-11T09:00:00.100Z",
@@ -91,10 +91,10 @@ When it has ended, the answer looks like this:
   "target_languages": ["en", "pt"],
   "transcription": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" },
   "translation": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" },
-  "tracks": [
-    { "language": "es", "kind": "original", "status": "stored", "key": "es-auto", "model": "primary", "sha256": "812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb", "failure": null, "stored_at": "2026-12-11T09:02:18.300Z" },
-    { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto", "model": "from_romance", "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "failure": null, "stored_at": "2026-12-11T09:02:31.000Z" },
-    { "language": "pt", "kind": "translated", "status": "kept", "key": "pt-auto", "model": "to_romance", "sha256": "4c15577f5ef2946bc81eed0e0cab522a0a25d6d83a8d693b53cb39a221c7904e", "failure": null, "stored_at": "2026-12-11T09:02:31.400Z" }
+  "languages": [
+    { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "status": "stored", "key": "es-auto", "model": "primary", "sha256": "812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb", "failure": null, "attempts": 1, "translation": { "uuid": null }, "content_kept": false, "history": [{ "status": "ready", "at": "2026-12-11T09:02:17.500Z" }, { "status": "stored", "at": "2026-12-11T09:02:18.300Z" }], "stored_at": "2026-12-11T09:02:18.300Z" },
+    { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "stored", "key": "en-auto", "model": "from_romance", "sha256": "91aba74923a6ef5c5c6c4d173cf5ea13d4963a26624b8de4bb006a99bf7bb59e", "failure": null, "attempts": 1, "translation": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "content_kept": false, "history": [{ "status": "pending", "at": "2026-12-11T09:02:17.500Z" }, { "status": "ready", "at": "2026-12-11T09:02:30.900Z" }, { "status": "stored", "at": "2026-12-11T09:02:31.000Z" }], "stored_at": "2026-12-11T09:02:31.000Z" },
+    { "uuid": "49d81100-f337-513f-9392-fa3e11151fb1", "language": "pt", "kind": "translated", "status": "kept", "key": "pt-auto", "model": "to_romance", "sha256": "4c15577f5ef2946bc81eed0e0cab522a0a25d6d83a8d693b53cb39a221c7904e", "failure": null, "attempts": 1, "translation": { "uuid": "17938d41-e758-4182-820d-b869657cb73d" }, "content_kept": false, "history": [{ "status": "pending", "at": "2026-12-11T09:02:17.500Z" }, { "status": "ready", "at": "2026-12-11T09:02:30.900Z" }, { "status": "kept", "at": "2026-12-11T09:02:31.400Z" }], "stored_at": "2026-12-11T09:02:31.400Z" }
   ],
   "failure": null,
   "history": [
@@ -112,7 +112,7 @@ When it has ended, the answer looks like this:
 How to read it:
 
 - `language` is the language of the speech as the transcription found it.
-- Each entry of `tracks` is one caption track. `stored` means this service stored it; `kept` means a caption put there by a person already had that key and was left as it was.
+- Each entry of `languages` is one caption track, a record of its own with a `uuid` that stays the same on every retry and a `history` of its moves; a failed one can be asked for again (see [Follow and cancel](page:guides/follow-and-cancel)). `stored` means this service stored it; `kept` means a caption put there by a person already had that key and was left as it was.
 - `key` is the name of the caption in the file manager.
 - `model` is the model or route the other service named for the text; `sha256` is the fingerprint of the segments the track was written from.
 - `file.library` and `file.name` are filled when the service read the file from the API of the file manager or from its event `file_available`. A captioning asked for through this API with the file manager reached by the bus, the default, leaves them `null`.

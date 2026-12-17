@@ -9,6 +9,7 @@ import { CaptioningLedger } from "../../src/modules/captionings/captioning-ledge
 import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
 import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
+import RequestUuids from "../../src/modules/captionings/request-uuids";
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
 import { FakeServices } from "../support/fake-services";
 import { encryptionKeyFiles } from "../support/message-keys";
@@ -158,7 +159,7 @@ describe("stores and grants with the file manager on the bus", () => {
 
         expect(captioning.status).toBe("CANCELED");
         expect(captioning.tracks[0]).toMatchObject({ status: "STORED", key: "es-auto", failure: null });
-        expect(published.map((event) => event.payload)).toEqual([expect.objectContaining({ after_end: true, track: { language: "es", kind: "original", key: "es-auto", status: "stored" } })]);
+        expect(published.map((event) => event.payload)).toEqual([expect.objectContaining({ after_end: true, track: { uuid: RequestUuids.language(captioningUuid, "es"), language: "es", kind: "original", key: "es-auto", status: "stored" } })]);
         expect((captioning.history as Json[]).at(-1)).toMatchObject({ status: "canceled", reason: "track es stored after the captioning ended" });
     });
 

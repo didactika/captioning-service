@@ -17,6 +17,7 @@ package "Level 1 - Core" <<level1>> {
     history
     targets
     review
+    transcription options
   }
 }
 
@@ -25,10 +26,14 @@ package "Level 2 - Structural" <<level2>> {
     uuid
     media_type
   }
-  class Track {
+  class "Language (track)" as Track {
+    uuid
     language
     kind
     status
+    history
+    failure
+    attempts
     key
   }
   class "Remote request" as Remote {
@@ -78,7 +83,8 @@ package "Level 4 - Support" <<level4>> {
 
 Credential "1" -down- "0..*" Captioning : owns
 Captioning "0..*" -down- "1" File : captions
-Captioning "1" *-down- "0..*" Track : produces
+Captioning "1" *-down- "0..*" Track : produces one per language
+Track "0..*" --> "0..1" Remote : translated by
 Captioning "1" o-down- "0..2" Remote : asks
 File "1" *-down- "1..*" Rendition : has
 Remote "1" o-down- "0..*" Part : answers in

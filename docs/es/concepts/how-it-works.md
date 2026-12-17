@@ -67,23 +67,26 @@ Cada idioma de destino llega por separado, como el evento `translation_completed
 
 ### 5. Publicación de cada pista
 
-Cada pista la guarda su propio trabajo `TRACK_PUBLICATION`, de modo que una pista nunca espera a otra. El subtítulo solo se escribe si el archivo no tiene ningún subtítulo con esa clave, o si el que hay se generó automáticamente y no ha cambiado; un subtítulo puesto por una persona se mantiene, y la pista termina en `kept`. Una pista guardada olvida su contenido; se conserva su huella. Se publica `caption_published` por cada pista `stored` o `kept`. [Pistas e idiomas](page:concepts/tracks-and-languages) explica los nombres y la regla.
+Cada pista la guarda su propio trabajo `TRACK_PUBLICATION`, de modo que una pista nunca espera a otra. El subtítulo solo se escribe si el archivo no tiene ningún subtítulo con esa clave, o si el que hay se generó automáticamente y no ha cambiado; un subtítulo puesto por una persona se mantiene, y la pista termina en `kept`. Una traducción guardada olvida su contenido; se conserva su huella. El original conserva su texto mientras un idioma fallido pueda necesitarlo para un reintento. Se publica `caption_published` por cada pista `stored` o `kept`, y `caption_failed` por cada una que falla, cada uno con el uuid del idioma. [Pistas e idiomas](page:concepts/tracks-and-languages) explica los nombres y la regla.
 
 ### 6. Final
 
-Cuando han terminado todas las pistas, se bloquea la fila del subtitulado y el subtitulado se cierra una sola vez:
+Cuando han terminado todos los idiomas, se bloquea la fila del subtitulado y el subtitulado se cierra una sola vez:
 
 | Final | Cuándo | Evento |
 |---|---|---|
-| `completed` | Todas las pistas han terminado `stored` o `kept` | `captioning_completed` (`status: completed`), con el resultado de cada pista |
-| `completed_with_failures` | Todas las pistas han terminado, al menos una `stored` o `kept` y al menos una `failed` | `captioning_completed` (`status: completed_with_failures`), con el resultado de cada pista |
-| `completed` | El medio no tenía voz | `captioning_completed` con `language: null` y sin pistas |
-| `failed` | Todas las pistas han terminado y ninguna está `stored` o `kept` | `captioning_failed` con el motivo de su pista más fuerte |
+| `completed` | Todos los idiomas han terminado y al menos uno está `stored` o `kept`; el número de los que fallaron figura en el último paso de su historial | `captioning_completed` (`status: completed`), con el resultado de cada idioma |
+| `completed` | El medio no tenía voz | `captioning_completed` con `language: null` y sin idiomas |
+| `failed` | Todos los idiomas han terminado y ninguno está `stored` o `kept` | `captioning_failed` con el motivo de su idioma más fuerte |
 | `failed` | Falló un paso que afecta a todo el subtitulado: no hay audio, falló el archivo o la transcripción, un resultado no coincidía o un trabajo agotó sus intentos | `captioning_failed` con su `reason_code` |
 | `canceled` | Alguien lo canceló o se borró su archivo | `captioning_canceled` |
-| `failed` | Una revisión lo rechazó (`review_rejected`); no se guarda nada más | `captioning_failed` |
+| `completed` o `failed` | Una revisión lo rechazó: sus idiomas retenidos fallan con `review_rejected`, y termina según las reglas anteriores | `caption_failed` por cada uno, y después `captioning_completed` o `captioning_failed` |
 
-Un subtitulado termina exactamente con uno de estos tres eventos.
+Un subtitulado termina exactamente con uno de estos tres eventos. Un idioma fallido se puede volver a pedir ([Reintento](#reintento)), lo que reabre el subtitulado; entonces termina de nuevo, con un evento nuevo.
+
+### Reintento
+
+`POST /v1/captionings/{uuid}/languages/{language}/retry` vuelve a pedir un idioma fallido: una traducción se envía de nuevo al servicio de traducción mediante un trabajo `RETRANSLATION`, a partir del texto del original, con un `request.uuid` propio que cuenta los intentos; el original se guarda de nuevo mediante un trabajo `TRACK_PUBLICATION`. El idioma vuelve a `pending` o a `ready`; un subtitulado que había terminado (o que espera una revisión) vuelve a `translation_requested` o a `publishing`, y se cierra de nuevo según las mismas reglas.
 
 ## Estados
 
@@ -97,9 +100,8 @@ Un subtitulado termina exactamente con uno de estos tres eventos.
 | `translating` | El servicio de traducción lo empezó |
 | `publishing` | Todos los textos están listos o fallaron; se esperan los guardados de las pistas (`file_manager.store` por el bus, `captioning.job` por la API) |
 | `needs_review` | Todos los textos están listos y la transcripción o una traducción indicaron algo que revisar (`review`): las pistas afectadas quedan `held`, no se guarda nada más, no tiene plazo y espera a una persona (`captioning.review`). Véase [Revisar un subtitulado](page:guides/review-a-captioning) |
-| `completed` | Terminado con todas las pistas guardadas o conservadas, o sin voz |
-| `completed_with_failures` | Terminado con al menos una pista guardada o conservada y al menos una fallida |
-| `failed` | Terminado sin ninguna pista, o no pudo seguir; `failure` indica en qué `stage` y por qué |
+| `completed` | Terminado con al menos un idioma guardado o conservado, o sin voz; cada idioma indica su propio resultado |
+| `failed` | Terminado sin ningún idioma guardado, o no pudo seguir; `failure` indica en qué `stage` y por qué |
 | `canceled` | Cancelado; las pistas aún abiertas se cancelan con él |
 
 | Pista | Significado |
@@ -110,10 +112,10 @@ Un subtitulado termina exactamente con uno de estos tres eventos.
 | `held` | Su texto está listo, pero la etapa que lo escribió indicó algo que revisar: solo se guarda cuando una revisión aprueba el subtitulado |
 | `stored` | El gestor de archivos la ha guardado |
 | `kept` | Un subtítulo puesto por una persona tenía su clave; se dejó tal como estaba |
-| `failed` | No se pudo producir o guardar; `failure.reason_code` indica por qué, y `failure.cause` si la pista falló por sí misma (`track`) o con su subtitulado (`captioning`) |
+| `failed` | No se pudo producir o guardar; `failure.reason_code` indica por qué, y `failure.cause` si la pista falló por sí misma (`track`) o con su subtitulado (`captioning`). Un reintento la devuelve a `pending` o a `ready` |
 | `canceled` | Su subtitulado terminó antes que ella |
 
-`GET /v1/captionings/{uuid}` muestra ambos, con el historial del subtitulado: cada estado por el que ha pasado, cuándo, según el reloj de la base de datos, y, cuando lo hay, por qué.
+`GET /v1/captionings/{uuid}` muestra ambos, con el historial del subtitulado y de cada idioma: cada estado por el que ha pasado, cuándo, según el reloj de la base de datos, y, cuando lo hay, por qué. `GET /v1/captionings/{uuid}/languages/{language}` muestra un idioma.
 
 ## Procesos y trabajos
 
@@ -125,6 +127,7 @@ Un subtitulado termina exactamente con uno de estos tres eventos.
 | `TRANSLATION_POLL` | Lee la traducción a través de la API del servicio de traducción, con `api` o `both` | `WORKER_CONCURRENCY` (8) |
 | `TRANSLATION_READY` | Une el resultado de un idioma y escribe su pista | 2 |
 | `TRACK_PUBLICATION` | Guarda una pista en el gestor de archivos | `WORKER_CONCURRENCY` (8) |
+| `RETRANSLATION` | Envía al servicio de traducción un idioma fallido que se ha vuelto a pedir | `WORKER_CONCURRENCY` (8) |
 | `REMOTE_CANCELLATION` | Con `SERVICES_TRANSPORT=api`: comunica al servicio de transcripción o de traducción, a través de su API, que un subtitulado cancelado ya no necesita su trabajo | `WORKER_CONCURRENCY` (8) |
 | `RETENTION_CLEANUP` | Borra lo que ha superado su retención | 1 |
 
@@ -144,7 +147,7 @@ Además de terminar con éxito, un trabajo termina de una de estas tres formas:
 
 El intento que alcanza `WORKER_MAX_ATTEMPTS` (10 por defecto) termina el trabajo en `FAILED`. Con el valor predeterminado, las esperas entre los diez intentos suben hasta 2, 4, 8 … 512 segundos y suman de media unos 8.5 minutos y como máximo unos 17 minutos, de modo que un trabajo aguanta otro servicio que se reinicia o se actualiza. Cuando se gasta el último intento:
 
-- un trabajo `TRANSLATION_READY` o `TRACK_PUBLICATION` hace fallar solo su pista, y el subtitulado se cierra si era la última pista abierta;
+- un trabajo `TRANSLATION_READY`, `TRACK_PUBLICATION` o `RETRANSLATION` hace fallar solo su pista, y el subtitulado se cierra si era la última pista abierta;
 - un trabajo `REMOTE_CANCELLATION` no cambia nada, porque su subtitulado ya terminó; en su lugar emite `remote_cancel_undelivered`, tras rondas que esperan hasta doce horas;
 - cualquier otro trabajo hace fallar todo el subtitulado;
 - el motivo es `<service>_unavailable` (`file_manager_unavailable`, `transcription_unavailable`, `translation_unavailable`) cuando los intentos fallaron porque otro servicio no respondió, y `<etapa>_retries_exhausted` en los demás casos;
@@ -152,7 +155,7 @@ El intento que alcanza `WORKER_MAX_ATTEMPTS` (10 por defecto) termina el trabajo
 
 ## Cancelación
 
-`DELETE /v1/captionings/{uuid}`, la orden `cancel_captioning` o el evento `file_deleted` del gestor de archivos cancelan un subtitulado que está en curso (de `waiting` a `publishing`, o `needs_review`). En una sola transacción, pasa a `canceled`, sus pistas abiertas pasan a `canceled`, se borran las partes de resultados que tenía y se publica `captioning_canceled`. El trabajo pedido a los otros servicios también se cancela, mientras el subtitulado se está transcribiendo (la transcripción) o traduciendo (la traducción, salvo que ya haya terminado):
+`DELETE /v1/captionings/{uuid}`, la orden `cancel_captioning` o el evento `file_deleted` del gestor de archivos cancelan un subtitulado que está en curso (de `waiting` a `publishing`, o `needs_review`). En una sola transacción, pasa a `canceled`, sus pistas abiertas pasan a `canceled` (cada una con `caption_canceled`), se borran las partes de resultados que tenía y se publica `captioning_canceled`. El trabajo pedido a los otros servicios también se cancela, mientras el subtitulado se está transcribiendo (la transcripción) o traduciendo (la traducción, salvo que ya haya terminado):
 
 - con `SERVICES_TRANSPORT` `bus` o `both`, mediante las órdenes `cancel_transcription` y `cancel_translation`, escritas en la misma transacción;
 - con `api`, mediante un trabajo `REMOTE_CANCELLATION` puesto en cola en la misma transacción, que llama a `DELETE /v1/transcriptions/{uuid}` o a `DELETE /v1/translations/{uuid}`. Una solicitud que el otro servicio ya no conoce (`404`) cuenta como cancelada; cualquier otro error gasta un intento y se vuelve a intentar.
@@ -188,6 +191,7 @@ Una orden `cancel_captioning` puede llegar antes que la orden `caption_file` que
 | Dato | Se conserva hasta |
 |---|---|
 | Las partes de un resultado | Que se une el resultado o termina el subtitulado |
-| El contenido de una pista | Que se guarda en el gestor de archivos, se conserva, falla o se cancela |
-| El subtitulado, sus pistas (sin contenido) y su historial | `RETENTION_REQUEST_DAYS` después de terminar (30 días) |
+| El contenido de una traducción | Que se guarda en el gestor de archivos, se conserva, falla o se cancela |
+| El contenido del original | Que todos los idiomas terminan sin fallo; mientras uno está fallido se conserva, para un reintento, hasta que se elimina el subtitulado |
+| El subtitulado, sus idiomas y su historial | `RETENTION_REQUEST_DAYS` después de terminar (30 días) |
 | Trabajos, llamadas a otros servicios, auditoría, mensajes, métricas | Su propia variable `RETENTION_*`; véase [Operación](page:guides/operations) |

@@ -84,7 +84,7 @@ A captioning in `waiting` has not been sent to the transcription service yet. `t
 | The order did not reach the transcription service | It does not know the `uuid` | Check the publisher, the exchange, `TRANSCRIPTION_EVENT_NAMESPACE`, and that it trusts this service's key if it checks signatures |
 | Its events do not reach this service | It shows the transcription completed or failed | Check that the subscriber runs and that the namespaces match; the subscriber may have rejected them (see Messages). With `SERVICES_TRANSPORT=bus` nothing recovers a lost answer: cancel and ask again, or use `both` |
 | It cannot read the address | It failed with a refusal of the host or of access | Add the hosts of the file manager and of its storage provider to its list of allowed media hosts; see [Connect the three services](page:guides/connect-the-three-services) |
-| The original track waits to be stored | `tracks` holds the original track `ready` and no language to translate | See Tracks |
+| The original track waits to be stored | `languages` holds the original `ready` and no language to translate | See Tracks |
 
 ## Stuck in `translating`
 
@@ -126,9 +126,9 @@ A captioning in `waiting` has not been sent to the transcription service yet. `t
 | `request_too_many_languages` | An order with more target languages than `MAX_TARGETS` | Ask for fewer languages |
 | `captioning_retries_exhausted`, `captioning_internal_error` | A job kept failing for another reason, such as a message larger than `EVENT_MAX_BYTES` or a database error | Read the log of the worker for the errors of that job |
 
-When every track failed, the captioning fails with the reason of its strongest track, listed below.
+When no language was stored or kept, the captioning fails with the reason of its strongest language, listed below. When at least one was, it ends `completed` and each failed language keeps its own reason.
 
-A track that fails alone:
+A language that fails alone (it publishes `caption_failed` and may be retried):
 
 | `reason_code` | Cause |
 |---|---|
@@ -144,6 +144,12 @@ A track that fails alone:
 
 | Symptom | Cause | What to do |
 |---|---|---|
+| A captioning is `completed` but a language is `failed` | That language failed alone; the others were stored | Read its `failure`, fix the cause and retry it with `POST /v1/captionings/{uuid}/languages/{language}/retry`; list them all with `?language_status=failed` |
+| A retry answers `409 language_not_retryable` | A review rejected the text, the text of the speech is no longer kept, or the transcription failed and there is no text | Ask for the captioning of the file again with a new `request.uuid` |
+| A retry answers `409 captioning_in_progress` | The file has another captioning in progress, which reopening this one would contradict | Wait for it to end, or cancel it |
+| A retried language failed again | The cause is still there; `attempts` counts the retries and `history` each failure | Read `failure` and the documentation of the service of its stage |
+| `.../content` answers `404 content_not_kept` | The text is no longer kept: the language was stored, or nothing failed | Read the caption from the file manager |
+| A consumer still waits for `completed_with_failures` | That status is no longer produced, and the old rows were moved to `completed` | Treat `completed` as the end, and read the outcome of each language in `languages` or `captioning_completed` |
 | A track is `kept` | A caption with the origin `manual` holds its key in the file manager | Nothing: the caption of a person is never replaced. Remove it in the file manager first if the automatic one should be there |
 | The tracks have other names than expected | `CAPTION_KEY_TEMPLATE` or `CAPTION_LABEL_TEMPLATE` changed; tracks written before keep their old names | Remove the old ones in the file manager if they are no longer wanted |
 | A track is labelled `und (auto)` | The language of the speech was unknown (`und`) | Give `source_language`, or check why the transcription found no language |

@@ -63,8 +63,8 @@ if (seed) {
                              now() - ((($1::int - i) * 60.0 / $1::int) || ' days')::interval AS created) AS s0,
              LATERAL (SELECT s0.status, s0.created, s0.status NOT IN (${ACTIVE}) AS final) AS s`, [size]);
     await client.query(`
-        INSERT INTO "captioning"."track" ("captioning_uuid", "language", "kind", "status", "content", "sha256", "model", "key", "stored_at", "store_attempts")
-        SELECT c."uuid", l.language, l.kind::"captioning"."TrackKind",
+        INSERT INTO "captioning"."track" ("captioning_uuid", "language", "uuid", "kind", "status", "content", "sha256", "model", "key", "stored_at", "store_attempts")
+        SELECT c."uuid", l.language, md5(c."uuid"::text || ':language:' || l.language)::uuid, l.kind::"captioning"."TrackKind",
                CASE WHEN c."status" = 'COMPLETED' THEN 'STORED' ELSE 'PENDING' END::"captioning"."TrackStatus",
                CASE WHEN c."status" = 'COMPLETED' THEN $1 END, CASE WHEN c."status" = 'COMPLETED' THEN repeat('a', 64) END, 'primary', l.language || '-auto', c."finished_at", 1
         FROM "captioning"."captioning" c
@@ -191,6 +191,9 @@ const statements = {
     "api: one captioning": `SELECT * FROM "captioning"."captioning" WHERE "uuid" = '${one}'`,
     "ledger: lock by transcription": `SELECT "uuid" FROM "captioning"."captioning" WHERE "transcription_uuid" = '${transcription}'::uuid AND "status"::text IN ('TRANSCRIPTION_REQUESTED','TRANSCRIBING') LIMIT 1 FOR UPDATE`,
     "admission: in progress for a file": `SELECT COUNT(*) FROM "captioning"."captioning" WHERE "file_uuid" = '${file}' AND "status" IN (${ACTIVE})`,
+    "api: list by reference prefix": `SELECT "uuid" FROM "captioning"."captioning" WHERE "reference" LIKE 'campaign:%' ORDER BY "created_at" DESC, "uuid" DESC LIMIT 51`,
+    "api: list by target language": `SELECT "uuid" FROM "captioning"."captioning" WHERE "targets" @> '["fr"]'::jsonb ORDER BY "created_at" DESC, "uuid" DESC LIMIT 51`,
+    "api: list by language status": `SELECT "uuid" FROM "captioning"."captioning" WHERE "uuid" IN (SELECT "captioning_uuid" FROM "captioning"."track" WHERE "status" = 'FAILED' AND "language" = 'fr') ORDER BY "created_at" DESC, "uuid" DESC LIMIT 51`,
     "admission: stored tracks of a file": `SELECT COUNT(*) FROM "captioning"."track" t JOIN "captioning"."captioning" c ON c."uuid" = t."captioning_uuid" WHERE t."status" = 'STORED' AND c."file_uuid" = '${file}'`,
     "mirror: upsert with fired_at guard": `INSERT INTO "mirror_file_manager"."file" ("external_id", "status", "failure_reason", "last_event_fired_at", "last_event_uuid", "created_at", "updated_at")
         VALUES ('${file}'::uuid, 'available', NULL, now(), gen_random_uuid(), now(), now())
@@ -215,7 +218,7 @@ const statements = {
     "retention: metrics": "DELETE FROM \"resilientmq\".\"metric_events\" WHERE \"id\" IN (SELECT \"id\" FROM \"resilientmq\".\"metric_events\" WHERE \"createdAt\" < now() - make_interval(days => 30) LIMIT 5000)",
     "retention: service calls": "DELETE FROM \"operations\".\"service_call\" WHERE \"id\" IN (SELECT \"id\" FROM \"operations\".\"service_call\" WHERE \"created_at\" < now() - make_interval(days => 30) LIMIT 5000)",
     "retention: deletion marks": "DELETE FROM \"operations\".\"deleted_record\" WHERE \"id\" IN (SELECT \"id\" FROM \"operations\".\"deleted_record\" WHERE \"expires_at\" <= now() LIMIT 5000)",
-    "retention: captionings": `WITH "removed" AS (DELETE FROM "captioning"."captioning" WHERE "uuid" IN (SELECT "uuid" FROM "captioning"."captioning" WHERE "status" IN ('COMPLETED', 'COMPLETED_WITH_FAILURES', 'FAILED', 'CANCELED') AND "finished_at" < now() - make_interval(days => 30) LIMIT 5000) RETURNING "uuid", "finished_at")
+    "retention: captionings": `WITH "removed" AS (DELETE FROM "captioning"."captioning" WHERE "uuid" IN (SELECT "uuid" FROM "captioning"."captioning" WHERE "status" IN ('COMPLETED', 'FAILED', 'CANCELED') AND "finished_at" < now() - make_interval(days => 30) LIMIT 5000) RETURNING "uuid", "finished_at")
         INSERT INTO "captioning"."captioning_tombstone" ("uuid", "finished_at") SELECT "uuid", "finished_at" FROM "removed" ON CONFLICT ("uuid") DO NOTHING`,
 };
 

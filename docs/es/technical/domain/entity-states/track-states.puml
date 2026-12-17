@@ -3,23 +3,33 @@
 skinparam linetype polyline
 hide empty description
 
-[*] --> ready : original track written
-[*] --> held : original track written,\nthe transcription reported stretches
-[*] --> pending : translation asked
-pending --> ready : language translated,\ntrack written
-pending --> held : language translated, its translation\nor the transcription reported stretches
-pending --> failed : language cannot be translated
-held --> ready : the review approves
-held --> failed : the review rejects
-held --> [*] : the review asks to transcribe\nagain: track discarded
-ready --> stored : caption stored
-ready --> kept : a caption of a person\nis at its key
-ready --> failed : publication runs out of attempts
-pending --> canceled
-held --> canceled
-ready --> canceled
-stored --> [*]
-kept --> [*]
-failed --> [*]
-canceled --> [*]
+state "language record" as Language {
+  [*] --> ready : original written, with its uuid\nand the first step of its history
+  [*] --> held : original written,\nthe transcription reported stretches
+  [*] --> pending : translation asked,\nwith its translation request
+  pending --> ready : language translated,\ntrack written
+  pending --> held : language translated, its translation\nor the transcription reported stretches
+  pending --> failed : language cannot be translated\n(caption_failed)
+  held --> ready : the review approves
+  held --> failed : the review rejects\n(review_rejected, caption_failed)
+  held --> [*] : the review asks to transcribe\nagain: language discarded
+  ready --> storing : sent by the bus
+  storing --> stored : caption stored\n(caption_published)
+  ready --> stored : caption stored through the API\n(caption_published)
+  ready --> kept : a caption of a person\nis at its key
+  storing --> kept : a caption of a person\nis at its key
+  ready --> failed : publication runs out of attempts
+  storing --> failed : store refused or timed out
+  failed --> pending : retry of a translation:\nnew request, attempts + 1
+  failed --> ready : retry of the original:\nstored again, attempts + 1
+  failed --> stored : store answered after the end
+  pending --> canceled : captioning canceled\n(caption_canceled)
+  held --> canceled
+  ready --> canceled
+  storing --> canceled
+  stored --> [*]
+  kept --> [*]
+  failed --> [*] : not retried
+  canceled --> [*]
+}
 @enduml

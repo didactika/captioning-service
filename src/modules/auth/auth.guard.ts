@@ -44,7 +44,7 @@ export class AuthGuard implements CanActivate {
 
         const request = context.switchToHttp().getRequest<RequestLike>();
         const route = `${request.method ?? "?"} ${request.routeOptions?.url ?? "?"}`;
-        const scope = this.reflector.getAllAndOverride<string>(REQUIRED_SCOPE, targets);
+        const scopes = this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_SCOPE, targets) ?? [];
         const address = RequestLimiter.addressOf(request);
 
         if (!request.identity && this.limiter.exceeded(address)) throw ProblemError.rateLimited();
@@ -61,10 +61,10 @@ export class AuthGuard implements CanActivate {
 
         if (!this.limiter.hit(identity.subject)) throw ProblemError.rateLimited();
 
-        if (!scope || !identity.scopes.has(scope)) {
+        if (!scopes.some((scope) => identity.scopes.has(scope))) {
             this.audit.record({ subject: identity.subject, action: route, target: "api", result: "forbidden" });
 
-            throw ProblemError.forbidden(scope ?? "none");
+            throw ProblemError.forbidden(scopes.length > 0 ? scopes.join(" or ") : "none");
         }
 
         request.identity = identity;

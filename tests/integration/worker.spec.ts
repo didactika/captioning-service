@@ -5,6 +5,7 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { ProcessQueueService } from "../../src/modules/queue/process-queue.service";
 import { ServiceWorker } from "../../src/modules/worker/service.worker";
 import { drainQueue } from "../support/queue-drain";
+import RequestUuids from "../../src/modules/captionings/request-uuids";
 import { createTestApplication, outboxEvents, resetDatabase } from "../support/test-application";
 
 const CAPTIONING = "84655405-73b4-40cc-8774-c8105ffd94ce";
@@ -62,7 +63,7 @@ describe("the background work", () => {
     it("fails one track when its publication runs out of attempts, and closes the captioning", async () => {
         const prisma = app.get(PrismaService);
 
-        await prisma.captioning.create({ data: { uuid: CAPTIONING, reference: "example-100001", source: "api", owner: "writer", fileUuid: FILE, targets: ["en"], status: "TRANSLATING", history: [], tracks: { createMany: { data: [{ language: "es", kind: "original", status: "STORED", key: "es-auto" }, { language: "en", kind: "translated", status: "READY", content: "WEBVTT\n" }] } } } });
+        await prisma.captioning.create({ data: { uuid: CAPTIONING, reference: "example-100001", source: "api", owner: "writer", fileUuid: FILE, targets: ["en"], status: "TRANSLATING", history: [], tracks: { createMany: { data: [{ language: "es", uuid: RequestUuids.language(CAPTIONING, "es"), kind: "original", status: "STORED", key: "es-auto" }, { language: "en", uuid: RequestUuids.language(CAPTIONING, "en"), kind: "translated", status: "READY", content: "WEBVTT\n" }] } } } });
 
         const job = await prisma.processQueue.create({ data: { type: ProcessType.TRACK_PUBLICATION, status: ProcessStatus.PROCESSING, lockedBy: (app.get(ServiceWorker) as unknown as { workerId: string }).workerId, details: { captioningUuid: CAPTIONING, language: "en", failureCode: "file_manager_unavailable" } } });
 
@@ -70,9 +71,10 @@ describe("the background work", () => {
 
         const events = await outboxEvents(app);
 
-        expect(events.map((event) => event.name)).toEqual(["captioning_completed", "notification_generated"]);
-        expect(events[0]!.payload).toMatchObject({ captioning: { uuid: CAPTIONING, reference: "example-100001" }, tracks: [{ language: "es", status: "stored" }, { language: "en", status: "failed", reason_code: "file_manager_unavailable" }] });
-        expect(events[1]!.payload).toMatchObject({ notification: { kind: "captioning_job_failed", details: { job_type: "TRACK_PUBLICATION", captioning_uuid: CAPTIONING, language: "en" } } });
+        expect(events.map((event) => event.name)).toEqual(["caption_failed", "captioning_completed", "notification_generated"]);
+        expect(events[0]!.payload).toMatchObject({ captioning: { uuid: CAPTIONING }, track: { uuid: RequestUuids.language(CAPTIONING, "en"), language: "en", status: "failed" }, failure: { reason_code: "file_manager_unavailable", cause: "track" } });
+        expect(events[1]!.payload).toMatchObject({ captioning: { uuid: CAPTIONING, reference: "example-100001" }, status: "completed", languages: [{ language: "es", status: "stored" }, { language: "en", status: "failed", reason_code: "file_manager_unavailable" }] });
+        expect(events[2]!.payload).toMatchObject({ notification: { kind: "captioning_job_failed", details: { job_type: "TRACK_PUBLICATION", captioning_uuid: CAPTIONING, language: "en" } } });
     });
 
     it("fails the whole captioning when its start runs out of attempts", async () => {

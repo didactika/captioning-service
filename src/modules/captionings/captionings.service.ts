@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { CaptioningSource, CaptioningStatus, type Captioning, type Prisma, type Track } from "@prisma/client";
+import { CaptioningSource, CaptioningStatus, TrackStatus, type Captioning, type Prisma, type Track } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { activeClient, runTransaction } from "../../database/transaction-context";
@@ -8,15 +8,15 @@ import { ProblemError } from "../../shared/http/problem.error";
 import CursorUtils from "../../shared/utils/cursor.utils";
 import CaptionChoice from "../tracks/caption-choice";
 import { AdmissionPolicy } from "./admission-policy";
-import { CaptioningCursorSchema } from "./captioning.schemas";
+import { CaptioningCursorSchema, LanguagePathSchema } from "./captioning.schemas";
 import { ACTIVE_STATUSES, CaptioningLedger } from "./captioning-ledger";
 import CaptioningViews from "./captioning.views";
 import Failures from "./failures";
 import { FileMirror } from "./file-mirror";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
-import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, FileEnded, FileNoted, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
+import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, FileEnded, FileNoted, LanguageView, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 import type { Refusal } from "../../types/captionings/failure.types";
-import type { ReviewDecision } from "../../types/captionings/review.types";
+import type { RetranscribeOptions, ReviewDecision } from "../../types/captionings/review.types";
 import type { PageSlice } from "../../types/http/hal.types";
 
 /** The requester of every order that arrives through the bus. */
@@ -287,17 +287,87 @@ export class CaptioningsService {
      *
      * @param uuid - The captioning.
      * @param decision - What to do.
+     * @param options - What a retranscription asks for: the transcript mode.
      * @returns The captioning after the decision.
      * @throws ProblemError 404 when it does not exist, 409 `not_in_review` when it does not wait for a review.
      */
-    public async review(uuid: string, decision: ReviewDecision): Promise<CaptioningView> {
+    public async review(uuid: string, decision: ReviewDecision, options: RetranscribeOptions = {}): Promise<CaptioningView> {
         await this.visible(REVIEWER, uuid);
 
-        const done = decision === "approve" ? await this.ledger.approved(uuid) : decision === "retranscribe" ? await this.ledger.retranscribed(uuid) : await this.ledger.rejected(uuid);
+        const done = decision === "approve" ? await this.ledger.approved(uuid) : decision === "retranscribe" ? await this.ledger.retranscribed(uuid, options) : await this.ledger.rejected(uuid);
 
         if (!done) throw ProblemError.conflict("not_in_review", "The captioning does not wait for a review: only one in needs_review may be approved, transcribed again or rejected.");
 
         return await this.get(REVIEWER, uuid);
+    }
+
+    /**
+     * Asks again for one failed language of a captioning through the API.
+     * Only its own requester may, as for a cancellation.
+     *
+     * @param requester - Who asks.
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @returns The captioning after the retry.
+     * @throws ProblemError 404 when the captioning or the language does not exist or the captioning belongs to another requester; 409 `language_not_failed`, `language_not_retryable` or `captioning_in_progress` when it may not be retried.
+     */
+    public async retry(requester: Requester, uuid: string, language: string): Promise<CaptioningView> {
+        await this.visible({ ...requester, seesAll: false }, uuid);
+
+        const code = CaptioningsService.languageCode(language);
+        let outcome: Awaited<ReturnType<CaptioningLedger["languageRetried"]>>;
+
+        try {
+            outcome = await this.ledger.languageRetried(uuid, code);
+        } catch (error) {
+            if (AdmissionPolicy.isUniqueViolation(error)) outcome = { result: "file_busy" };
+            else throw error;
+        }
+
+        switch (outcome.result) {
+            case "retried":
+                return await this.get(requester, uuid);
+            case "unknown_language":
+                throw ProblemError.notFound("Language");
+            case "not_failed":
+                throw ProblemError.conflict("language_not_failed", "Only a failed language may be retried; this one is not failed.");
+            case "not_retryable":
+                throw ProblemError.conflict("language_not_retryable", outcome.message);
+            case "file_busy":
+                throw ProblemError.conflict("captioning_in_progress", "The file has another captioning in progress: this one cannot be reopened until it ends.");
+        }
+    }
+
+    /**
+     * Reads one language of a captioning: its status, history, failure and attempts.
+     *
+     * @param requester - Who asks.
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @returns The language.
+     * @throws ProblemError 404 when the captioning is not visible or has no such language.
+     */
+    public async language(requester: Requester, uuid: string, language: string): Promise<LanguageView> {
+        return CaptioningViews.language(await this.trackOf(requester, uuid, language));
+    }
+
+    /**
+     * Reads the text of one language of a captioning, in WebVTT, while the
+     * service keeps it: held for a review, on its way to be stored, or the
+     * original of a captioning a retry may still need.
+     *
+     * @param requester - Who asks.
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @returns The WebVTT.
+     * @throws ProblemError 404 when the captioning is not visible or has no such language, or `content_not_kept` once its text is no longer kept.
+     */
+    public async content(requester: Requester, uuid: string, language: string): Promise<string> {
+        const track = await this.trackOf(requester, uuid, language);
+
+        if (track.content === null) throw new ProblemError(404, "content_not_kept", "The text of this language is no longer kept: it was stored, failed or forgotten once nothing could need it.");
+
+        return track.content;
     }
 
     /**
@@ -340,11 +410,17 @@ export class CaptioningsService {
     public async list(requester: Requester, query: CaptioningListQuery): Promise<PageSlice<CaptioningView>> {
         if (query.page !== undefined && query.cursor !== undefined) throw ProblemError.invalid("Send page or cursor, not both.");
 
+        const languageStatus = query.language_status ? query.language_status.toUpperCase() as TrackStatus : undefined;
         const where: Prisma.CaptioningWhereInput = {
             ...(requester.seesAll ? {} : { owner: requester.subject }),
             ...(query.status ? { status: query.status.toUpperCase() as CaptioningStatus } : {}),
-            ...(query.reference !== undefined ? { reference: query.reference } : {}),
             ...(query.file_uuid ? { fileUuid: query.file_uuid } : { fileUuid: { not: CaptioningLedger.NO_FILE } }),
+            AND: [
+                ...(query.reference !== undefined ? [{ reference: query.reference }] : []),
+                ...(query.reference_prefix !== undefined ? [{ reference: { startsWith: CaptioningsService.likeLiteral(query.reference_prefix) } }] : []),
+                ...(languageStatus ? [{ tracks: { some: { status: languageStatus, ...(query.language ? { language: query.language } : {}) } } }] : []),
+                ...(query.language && !languageStatus ? [{ targets: { array_contains: [query.language] } }] : []),
+            ],
         };
         const after = query.cursor ? CursorUtils.decode(query.cursor, CaptioningCursorSchema) : null;
         const page = query.page ?? 1;
@@ -370,6 +446,17 @@ export class CaptioningsService {
             cursorMode,
             nextCursor: cursorMode && rows.length > query.limit && last ? CursorUtils.encode({ created_at: last.createdAt.toISOString(), uuid: last.uuid }) : null,
         };
+    }
+
+    /**
+     * A prefix written so that `LIKE` reads its `%`, `_` and backslash as
+     * themselves, which Prisma does not do for `startsWith`.
+     *
+     * @param prefix - The prefix.
+     * @returns The prefix, escaped.
+     */
+    private static likeLiteral(prefix: string): string {
+        return prefix.replace(/[\\%_]/g, (character) => `\\${character}`);
     }
 
     /**
@@ -426,6 +513,28 @@ export class CaptioningsService {
         if (!captioning || (!requester.seesAll && captioning.owner !== requester.subject)) throw ProblemError.notFound("Captioning");
 
         return captioning;
+    }
+
+    private async trackOf(requester: Requester, uuid: string, language: string): Promise<Track> {
+        await this.visible(requester, uuid);
+
+        const track = await activeClient(this.prisma).track.findUnique({ where: { captioningUuid_language: { captioningUuid: uuid, language: CaptioningsService.languageCode(language) } } });
+
+        if (!track) throw ProblemError.notFound("Language");
+
+        return track;
+    }
+
+    /**
+     * A language as the path names it, written as the records keep it.
+     *
+     * @param language - The language in the path.
+     * @returns The code, or a code no record has when it is not one.
+     */
+    private static languageCode(language: string): string {
+        const parsed = LanguagePathSchema.safeParse(language);
+
+        return parsed.success ? parsed.data : "";
     }
 
     private async tracksOf(uuid: string): Promise<Track[]> {

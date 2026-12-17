@@ -234,7 +234,7 @@ for (;;) {
     await new Promise((resolve) => { setTimeout(resolve, 1000); });
 
     const { rows: [row] } = await database.query(`
-        SELECT count(*) FILTER (WHERE "status" IN ('COMPLETED','COMPLETED_WITH_FAILURES','FAILED','CANCELED')) AS ended,
+        SELECT count(*) FILTER (WHERE "status" IN ('COMPLETED','FAILED','CANCELED')) AS ended,
                count(*) FILTER (WHERE "status" = 'COMPLETED') AS completed, count(*) AS known,
                (SELECT count(*) FROM "operations"."process_queue" WHERE "status" IN ('PENDING','RETRYING','PROCESSING')) AS jobs,
                (SELECT count(*) FROM "resilientmq"."outbox_events" WHERE "status" NOT IN ('PUBLISHED','ABANDONED','UNDELIVERED')) AS outbox

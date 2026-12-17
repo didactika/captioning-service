@@ -9,13 +9,13 @@ import { ProcessQueueService } from "../queue/process-queue.service";
 import { ACTIVE_STATUSES, FINAL_STATUSES, FINAL_TRACK_STATUSES, OPEN_TRACK_STATUSES, TIMED_STATUSES, TRANSCRIPTION_STATUSES, TRANSLATION_STATUSES, UNENDED_TRACK_STATUSES, WORKING_STATUSES } from "./captioning-statuses";
 import Failures from "./failures";
 import RequestUuids from "./request-uuids";
-import type { EndedTarget, MediaFacts, ReadyText, TranscribedOutcome } from "../../types/captionings/captioning-ledger.types";
+import type { EndedTarget, LanguageSelection, MediaFacts, ReadyText, RetryOutcome, TranscribedOutcome } from "../../types/captionings/captioning-ledger.types";
 import type { NewCaptioning, Requester } from "../../types/captionings/captionings.types";
-import type { ReviewEntry } from "../../types/captionings/review.types";
+import type { RetranscribeOptions, ReviewEntry } from "../../types/captionings/review.types";
 import type { FailureStage } from "../../types/captionings/failure.types";
 import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbound.types";
 import type { WaitingOn } from "../../types/captionings/waiting.types";
-import type { CaptioningReferenceBody, FailureBody, ServiceEvent, TrackFailureBody, TrackOutcomeBody } from "../../types/events/event.types";
+import type { CaptioningReferenceBody, FailureBody, LanguageOutcomeBody, LanguageReferenceBody, ServiceEvent, TrackFailureBody } from "../../types/events/event.types";
 import type { RemoteCancellationDetails } from "../../types/queue/process-details.types";
 
 /** How many grants one `revoke_read_grant` names at most, as the file manager takes them. */
@@ -51,8 +51,19 @@ const STORE_MAX_ATTEMPTS = 5;
  * approves it (the held tracks are stored), sends it back to the transcription
  * or rejects it.
  *
+ * Every language of a captioning is a record with a life of its own: a uuid
+ * derived from the captioning and the language, a status and a history
+ * written here on every move. A language that fails publishes
+ * `caption_failed`, one canceled `caption_canceled`, one stored or kept
+ * `caption_published`. A failed language may be retried
+ * ({@link CaptioningLedger.languageRetried}): translated again, or stored
+ * again, which reopens the captioning when it had ended.
+ *
  * A captioning ends with exactly one of `captioning_completed`,
- * `captioning_failed` or `captioning_canceled`. When it fails or is canceled
+ * `captioning_failed` or `captioning_canceled`: `completed` once every
+ * language ended and at least one was stored or kept, `failed` when none was,
+ * with the strongest reason. A captioning reopened by a retry ends again, with
+ * a new one of those events. When it fails or is canceled
  * while the other services work on it, they are told by `cancel_transcription`
  * or `cancel_translation` on the bus, or through their API by
  * `REMOTE_CANCELLATION`. Whenever it ends, its read grants are revoked: with
@@ -638,12 +649,15 @@ export class CaptioningLedger {
     }
 
     /**
-     * The text of the speech is known: the original track is written, and the
-     * captioning moves to `translation_requested` with the order of the
-     * translation, or to `publishing` when there is nothing to translate. A
-     * caption written by a person ends the original track `kept` at once.
+     * The text of the speech is known: the record of every language is
+     * written (the original, and each translation pending with the
+     * `request.uuid` of the translation), and the captioning moves to
+     * `translation_requested` with the order of the translation, or to
+     * `publishing` when there is nothing to translate. A caption written by a
+     * person ends the original language `kept` at once; its text is kept all
+     * the same, since a translation asked for again is translated from it.
      * When the transcription reported something to check, it is kept and the
-     * original track is held instead of queued for its store.
+     * original language is held instead of queued for its store.
      *
      * @param uuid - The captioning.
      * @param outcome - The text and what to do with it.
@@ -658,21 +672,42 @@ export class CaptioningLedger {
 
             const translating = outcome.targets.length > 0;
             const held = outcome.review.length > 0;
+            const translationUuid = translating ? RequestUuids.of(uuid, "translation", 0, captioning.retranscriptions) : null;
             const moved = await this.transition(uuid, [outcome.from], translating ? CaptioningStatus.TRANSLATION_REQUESTED : CaptioningStatus.PUBLISHING, translating ? "translation.queue" : "captioning.job", outcome.reason, {
                 language: outcome.language,
-                ...(translating ? { translationUuid: RequestUuids.of(uuid, "translation", 0, captioning.retranscriptions) } : {}),
+                ...(translationUuid ? { translationUuid } : {}),
                 ...(held ? { review: CaptioningLedger.sorted(outcome.review) as unknown as Prisma.InputJsonValue } : {}),
                 ...(outcome.from === CaptioningStatus.WAITING ? { startedAt: captioning.startedAt ?? await DatabaseClock.now() } : {}),
             });
 
             if (!moved) return null;
 
+            const now = await DatabaseClock.now();
+            const why = captioning.retranscriptions > 0 ? `transcribed again (${captioning.retranscriptions})` : undefined;
+            const originalStatus = held ? TrackStatus.HELD : TrackStatus.READY;
+
             await activeClient().track.createMany({
                 data: [
-                    outcome.original
-                        ? { captioningUuid: uuid, language: outcome.language, kind: TrackKind.original, status: held ? TrackStatus.HELD : TrackStatus.READY, content: outcome.original.content, sha256: outcome.original.sha256, model: outcome.original.model }
-                        : { captioningUuid: uuid, language: outcome.language, kind: TrackKind.original, status: TrackStatus.READY },
-                    ...outcome.targets.map((target) => ({ captioningUuid: uuid, language: target, kind: TrackKind.translated, status: TrackStatus.PENDING })),
+                    {
+                        captioningUuid: uuid,
+                        language: outcome.language,
+                        uuid: RequestUuids.language(uuid, outcome.language),
+                        kind: TrackKind.original,
+                        status: originalStatus,
+                        content: outcome.original.content,
+                        sha256: outcome.original.sha256,
+                        model: outcome.original.model,
+                        history: [CaptioningLedger.step(originalStatus.toLowerCase(), now, why)] as Prisma.InputJsonValue,
+                    },
+                    ...outcome.targets.map((target) => ({
+                        captioningUuid: uuid,
+                        language: target,
+                        uuid: RequestUuids.language(uuid, target),
+                        kind: TrackKind.translated,
+                        status: TrackStatus.PENDING,
+                        translationUuid,
+                        history: [CaptioningLedger.step("pending", now, why)] as Prisma.InputJsonValue,
+                    })),
                 ],
                 skipDuplicates: true,
             });
@@ -719,7 +754,7 @@ export class CaptioningLedger {
      */
     public async translationStarted(translationUuid: string): Promise<boolean> {
         return await runTransaction(async () => {
-            const captioning = await this.lockedBy("translation_uuid", translationUuid, [CaptioningStatus.TRANSLATION_REQUESTED]);
+            const captioning = await this.lockedByTranslation(translationUuid, [CaptioningStatus.TRANSLATION_REQUESTED]);
 
             return captioning ? await this.transition(captioning.uuid, [CaptioningStatus.TRANSLATION_REQUESTED], CaptioningStatus.TRANSLATING, "none") !== null : false;
         });
@@ -736,13 +771,13 @@ export class CaptioningLedger {
      */
     public async translationPart(translationUuid: string, language: string, part: ReceivedPart): Promise<boolean> {
         return await runTransaction(async () => {
-            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+            const captioning = await this.lockedByTranslation(translationUuid, TRANSLATION_STATUSES);
 
             if (!captioning) return false;
 
             const track = await activeClient().track.findUnique({ where: { captioningUuid_language: { captioningUuid: captioning.uuid, language } } });
 
-            if (!track || track.status !== TrackStatus.PENDING) return false;
+            if (!track || track.status !== TrackStatus.PENDING || track.translationUuid !== translationUuid) return false;
 
             await this.keepPart(captioning.uuid, `translation:${language}`, part);
             await this.touch(captioning.uuid);
@@ -754,7 +789,8 @@ export class CaptioningLedger {
 
     /**
      * One target language failed, or, without a language, the whole
-     * translation: its open translated tracks fail by themselves.
+     * translation: the languages it was producing that are still pending
+     * fail by themselves.
      *
      * @param translationUuid - The `request.uuid` of the translation.
      * @param language - The target language, or `null` for the whole translation.
@@ -762,13 +798,13 @@ export class CaptioningLedger {
      */
     public async translationFailed(translationUuid: string, language: string | null, failure: FailureBody): Promise<void> {
         await runTransaction(async () => {
-            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+            const captioning = await this.lockedByTranslation(translationUuid, TRANSLATION_STATUSES);
 
             if (!captioning) return;
 
-            await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], ...(language ? { language } : {}) }, Failures.ofTrack(failure, "track"));
+            await this.failTracks(captioning, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], translationUuid, ...(language ? { language } : {}) }, Failures.ofTrack(failure, "track"));
 
-            if (!language) await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
+            if (!language) await this.translationDone(captioning, translationUuid);
 
             await this.touch(captioning.uuid);
             await this.settle(captioning.uuid);
@@ -788,20 +824,20 @@ export class CaptioningLedger {
      */
     public async translationEnded(translationUuid: string, targets: readonly EndedTarget[], failure: FailureBody | null = null): Promise<void> {
         await runTransaction(async () => {
-            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+            const captioning = await this.lockedByTranslation(translationUuid, TRANSLATION_STATUSES);
 
             if (!captioning) return;
 
-            await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
+            await this.translationDone(captioning, translationUuid);
 
             for (const target of targets.filter((one) => one.status === "failed")) {
-                await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], language: target.language }, Failures.ofTrack(Failures.of("translation", target.reason_code ?? failure?.reason_code ?? "failed", "The translation into this language failed."), "track"));
+                await this.failTracks(captioning, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], translationUuid, language: target.language }, Failures.ofTrack(Failures.of("translation", target.reason_code ?? failure?.reason_code ?? "failed", "The translation into this language failed."), "track"));
             }
 
             const named = targets.map((target) => target.language);
             const unnamed = failure ?? Failures.of("translation", "not_reported", "The translation ended without telling how this language went.");
 
-            await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], notIn: named }, Failures.ofTrack(unnamed, "track"));
+            await this.failTracks(captioning, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], translationUuid, notIn: named }, Failures.ofTrack(unnamed, "track"));
             await this.touch(captioning.uuid);
             await this.settle(captioning.uuid);
         });
@@ -817,12 +853,12 @@ export class CaptioningLedger {
      */
     public async translationCanceled(translationUuid: string): Promise<boolean> {
         return await runTransaction(async () => {
-            const captioning = await this.lockedBy("translation_uuid", translationUuid, TRANSLATION_STATUSES);
+            const captioning = await this.lockedByTranslation(translationUuid, TRANSLATION_STATUSES);
 
             if (!captioning) return false;
 
-            await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
-            await this.failTracks(captioning.uuid, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING] }, Failures.ofTrack(Failures.of("translation", "canceled", "The translation service canceled the translation."), "track"));
+            await this.translationDone(captioning, translationUuid);
+            await this.failTracks(captioning, { kind: TrackKind.translated, statuses: [TrackStatus.PENDING], translationUuid }, Failures.ofTrack(Failures.of("translation", "canceled", "The translation service canceled the translation."), "track"));
             await this.settle(captioning.uuid);
 
             return true;
@@ -833,7 +869,8 @@ export class CaptioningLedger {
      * The text of a translated track is ready: it is stored next. It is held
      * instead, until a review decides, when its translation reported pieces
      * to check, which are kept, or when the transcription it was translated
-     * from did.
+     * from did and its original is still held (once a review approved the
+     * original, a language translated again from it is not held for it).
      *
      * @param uuid - The captioning.
      * @param language - The language of the track.
@@ -847,15 +884,14 @@ export class CaptioningLedger {
 
             if (!captioning) return false;
 
-            const held = review.length > 0 || CaptioningLedger.reviewOf(captioning).some((entry) => entry.stage === "transcription");
-            const { count } = await activeClient().track.updateMany({
-                where: { captioningUuid: uuid, language, status: TrackStatus.PENDING },
-                data: { status: held ? TrackStatus.HELD : TrackStatus.READY, content: text.content, sha256: text.sha256, model: text.model },
-            });
+            const original = await activeClient().track.findFirst({ where: { captioningUuid: uuid, kind: TrackKind.original }, select: { status: true } });
+            const transcriptionHeld = original?.status === TrackStatus.HELD && CaptioningLedger.reviewOf(captioning).some((entry) => entry.stage === "transcription");
+            const held = review.length > 0 || transcriptionHeld;
+            const moved = await this.moveTracks(uuid, { statuses: [TrackStatus.PENDING], language }, held ? TrackStatus.HELD : TrackStatus.READY, undefined, { content: text.content, sha256: text.sha256, model: text.model });
 
             await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid, origin: `translation:${language}` } });
 
-            if (count === 0) return false;
+            if (moved.length === 0) return false;
 
             if (review.length > 0) {
                 await activeClient().captioning.update({ where: { uuid }, data: { review: CaptioningLedger.sorted([...CaptioningLedger.reviewOf(captioning), ...review]) as unknown as Prisma.InputJsonValue } });
@@ -869,8 +905,9 @@ export class CaptioningLedger {
     }
 
     /**
-     * A track failed by itself: its captioning goes on with the others, and
-     * ends `completed_with_failures`, or `failed` when no track was stored.
+     * A track failed by itself, with `caption_failed`: its captioning goes on
+     * with the others, and ends `completed` when one of them was stored or
+     * kept, or `failed` when none was.
      *
      * @param uuid - The captioning.
      * @param language - The language of the track.
@@ -883,7 +920,7 @@ export class CaptioningLedger {
 
             if (!captioning) return false;
 
-            const count = await this.failTracks(uuid, { statuses: OPEN_TRACK_STATUSES, language }, Failures.ofTrack(failure, "track"));
+            const count = await this.failTracks(captioning, { statuses: OPEN_TRACK_STATUSES, language }, Failures.ofTrack(failure, "track"));
 
             await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid, origin: `translation:${language}` } });
             await this.settle(uuid);
@@ -913,6 +950,8 @@ export class CaptioningLedger {
             if (!track?.content || (track.status !== TrackStatus.READY && track.status !== TrackStatus.STORING)) return false;
 
             const storing = await activeClient().track.update({ where: { captioningUuid_language: { captioningUuid: uuid, language } }, data: { status: TrackStatus.STORING, storeAttempts: { increment: 1 } } });
+
+            if (track.status === TrackStatus.READY) await this.stepped(uuid, [language], TrackStatus.STORING);
 
             await send(captioning, storing);
             await this.settle(uuid);
@@ -962,10 +1001,12 @@ export class CaptioningLedger {
     /**
      * A track was stored, or the caption a person put there was kept: the
      * track ends, `caption_published` is written and the captioning closes
-     * when it was the last one. When the store answers after the captioning
-     * ended (it was canceled or failed while the caption was on its way), the
-     * attachment exists all the same: the track is recorded `stored` and
-     * `caption_published` says `after_end`. A second answer changes nothing.
+     * when it was the last one. The text of a translation is forgotten; the
+     * text of the original is kept while a retry may need it. When the store
+     * answers after the captioning ended (it completed, was canceled or failed
+     * while the caption was on its way), the attachment exists all the same:
+     * the track is recorded `stored` and `caption_published` says
+     * `after_end`. A second answer changes nothing.
      *
      * @param uuid - The captioning.
      * @param language - The language of the track.
@@ -975,28 +1016,36 @@ export class CaptioningLedger {
      */
     public async trackPublished(uuid: string, language: string, key: string, kept: boolean): Promise<boolean> {
         return await runTransaction(async () => {
-            const captioning = await this.locked(uuid, [...WORKING_STATUSES, CaptioningStatus.CANCELED, CaptioningStatus.FAILED]);
+            const captioning = await this.locked(uuid, [...WORKING_STATUSES, ...FINAL_STATUSES]);
 
             if (!captioning) return false;
 
-            const ended = captioning.status === CaptioningStatus.CANCELED || captioning.status === CaptioningStatus.FAILED;
+            const ended = FINAL_STATUSES.includes(captioning.status);
             const from: TrackStatus[] = ended ? [TrackStatus.READY, TrackStatus.STORING, TrackStatus.CANCELED, TrackStatus.FAILED] : [TrackStatus.READY, TrackStatus.STORING];
-            const { count } = await activeClient().track.updateMany({
-                where: { captioningUuid: uuid, language, status: { in: from }, storedAt: null },
-                data: { status: kept ? TrackStatus.KEPT : TrackStatus.STORED, content: null, key, storedAt: await DatabaseClock.now(), ...(ended ? { failure: Prisma.DbNull } : {}) },
+            const current = await activeClient().track.findUnique({ where: { captioningUuid_language: { captioningUuid: uuid, language } } });
+
+            if (!current || current.storedAt !== null || !from.includes(current.status)) return false;
+
+            const [track] = await this.moveTracks(uuid, { statuses: from, language }, kept ? TrackStatus.KEPT : TrackStatus.STORED, ended ? "after the captioning ended" : undefined, {
+                key,
+                storedAt: await DatabaseClock.now(),
+                ...(current.kind === TrackKind.translated ? { content: null } : {}),
+                ...(ended ? { failure: Prisma.DbNull } : {}),
             });
 
-            if (count === 0) return false;
-
-            const track = await activeClient().track.findUniqueOrThrow({ where: { captioningUuid_language: { captioningUuid: uuid, language } } });
+            if (!track) return false;
 
             await this.outbox.record([{
                 name: "caption_published",
-                body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: captioning.fileUuid }, track: { language, kind: track.kind, key, status: kept ? "kept" : "stored" }, ...(ended ? { after_end: true } : {}) },
+                body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: captioning.fileUuid }, track: { ...CaptioningLedger.languageOf(track), key, status: kept ? "kept" : "stored" }, ...(ended ? { after_end: true } : {}) },
             }]);
 
-            if (ended) await this.noted(uuid, captioning.status, `track ${language} ${kept ? "kept" : "stored"} after the captioning ended`);
-            else await this.settle(uuid);
+            if (ended) {
+                await this.noted(uuid, captioning.status, `track ${language} ${kept ? "kept" : "stored"} after the captioning ended`);
+                await this.releaseText(uuid);
+            } else {
+                await this.settle(uuid);
+            }
 
             return true;
         });
@@ -1050,13 +1099,14 @@ export class CaptioningLedger {
 
             if (!before) return false;
 
+            const running = await this.runningTranslations(before);
             const failed = await this.transition(uuid, ACTIVE_STATUSES, CaptioningStatus.FAILED, "none", failure.reason_code, { failure: failure as unknown as Prisma.InputJsonValue, finishedAt: await DatabaseClock.now() });
 
             if (!failed) return false;
 
-            await this.closeTracks(uuid, TrackStatus.FAILED, Failures.ofTrack(failure, "captioning"));
-            await this.remoteCleanup(before);
-            await this.outbox.record([...this.cancelOrders(before), { name: "captioning_failed", body: { captioning: CaptioningLedger.referenceOf(failed), file: { uuid: failed.fileUuid }, failure } }]);
+            await this.closeTracks(failed, TrackStatus.FAILED, Failures.ofTrack(failure, "captioning"));
+            await this.remoteCleanup(before, running);
+            await this.outbox.record([...this.cancelOrders(before, running), { name: "captioning_failed", body: { captioning: CaptioningLedger.referenceOf(failed), file: { uuid: failed.fileUuid }, failure } }]);
 
             return true;
         });
@@ -1075,13 +1125,15 @@ export class CaptioningLedger {
 
             if (!before) return null;
 
+            const running = await this.runningTranslations(before);
             const canceled = await this.transition(uuid, ACTIVE_STATUSES, CaptioningStatus.CANCELED, "none", reason, { finishedAt: await DatabaseClock.now() });
 
             if (!canceled) return null;
 
-            await this.closeTracks(uuid, TrackStatus.CANCELED, Failures.ofTrack(Failures.of("captioning", "canceled", "The captioning was canceled.", false), "captioning"));
-            await this.remoteCleanup(before);
-            await this.outbox.record([...this.cancelOrders(before), { name: "captioning_canceled", body: { captioning: CaptioningLedger.referenceOf(canceled), file: { uuid: canceled.fileUuid } } }]);
+            await this.closeTracks(canceled, TrackStatus.CANCELED, Failures.ofTrack(Failures.of("captioning", "canceled", "The captioning was canceled.", false), "captioning"));
+            await this.releaseText(uuid);
+            await this.remoteCleanup(before, running);
+            await this.outbox.record([...this.cancelOrders(before, running), { name: "captioning_canceled", body: { captioning: CaptioningLedger.referenceOf(canceled), file: { uuid: canceled.fileUuid } } }]);
 
             return canceled;
         });
@@ -1107,8 +1159,8 @@ export class CaptioningLedger {
 
             await activeClient().track.deleteMany({ where: { captioningUuid: uuid } });
             await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid } });
-            await this.remoteCleanup(before, true);
-            await this.outbox.record([{ name: "captioning_completed", body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, status: "completed", language: null, tracks: [] } }]);
+            await this.remoteCleanup(before, [], true);
+            await this.outbox.record([{ name: "captioning_completed", body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, status: "completed", language: null, languages: [] } }]);
 
             return true;
         });
@@ -1133,9 +1185,7 @@ export class CaptioningLedger {
 
             if (!moved) return false;
 
-            const held = await activeClient().track.findMany({ where: { captioningUuid: uuid, status: TrackStatus.HELD }, select: { language: true } });
-
-            await activeClient().track.updateMany({ where: { captioningUuid: uuid, status: TrackStatus.HELD }, data: { status: TrackStatus.READY } });
+            const held = await this.moveTracks(uuid, { statuses: [TrackStatus.HELD] }, TrackStatus.READY, "review_approved");
 
             for (const track of held) await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid: uuid, language: track.language }, { priority: QUEUE_PRIORITY[captioning.priority] });
 
@@ -1146,17 +1196,30 @@ export class CaptioningLedger {
     }
 
     /**
-     * A review rejected a captioning: it fails with `review_rejected` and its
-     * held tracks with it; nothing more is stored. Only from `needs_review`.
+     * A review rejected a captioning: each held language fails with
+     * `review_rejected` and `caption_failed`, nothing more is stored, and the
+     * captioning ends as any other: `completed` when a language had already
+     * been stored or kept, `failed` with `review_rejected` when none was.
+     * Only from `needs_review`.
      *
      * @param uuid - The captioning.
      * @returns Whether it waited for a review.
      */
     public async rejected(uuid: string): Promise<boolean> {
         return await runTransaction(async () => {
-            if (!await this.locked(uuid, [CaptioningStatus.NEEDS_REVIEW])) return false;
+            const captioning = await this.locked(uuid, [CaptioningStatus.NEEDS_REVIEW]);
 
-            return await this.fail(uuid, Failures.of("review", "rejected", "A review rejected the texts of the captioning; its held tracks were not stored."));
+            if (!captioning) return false;
+
+            const failure = Failures.of("review", "rejected", "A review rejected the text of this language; it was not stored.");
+
+            await this.failTracks(captioning, { statuses: [TrackStatus.HELD] }, Failures.ofTrack(failure, "track"));
+
+            const tracks = await activeClient().track.findMany({ where: { captioningUuid: uuid }, orderBy: [{ kind: "asc" }, { language: "asc" }] });
+
+            if (tracks.length > 0 && tracks.every((track) => FINAL_TRACK_STATUSES.includes(track.status))) return await this.close(captioning, tracks);
+
+            return await this.fail(uuid, failure);
         });
     }
 
@@ -1166,19 +1229,27 @@ export class CaptioningLedger {
      * first time, with the same uuid, targets and priority, a new read grant
      * (and every renewal of it again) and new requests (their names count the
      * retranscriptions), so that the other services do the work again. Only
-     * from `needs_review`.
+     * from `needs_review`. A review may ask for another transcript mode
+     * (`clean` when a loop came back) and a longest region, kept on the
+     * captioning and sent with every later transcription of it; an option left
+     * out keeps the value the captioning had.
      *
      * @param uuid - The captioning.
+     * @param options - What the review asked for.
      * @returns Whether it waited for a review.
      */
-    public async retranscribed(uuid: string): Promise<boolean> {
+    public async retranscribed(uuid: string, options: RetranscribeOptions = {}): Promise<boolean> {
         return await runTransaction(async () => {
             const captioning = await this.locked(uuid, [CaptioningStatus.NEEDS_REVIEW]);
 
             if (!captioning) return false;
 
             const discarded = await activeClient().track.count({ where: { captioningUuid: uuid } });
-            const moved = await this.transition(uuid, [CaptioningStatus.NEEDS_REVIEW], CaptioningStatus.WAITING, "captioning.job", `a review asked to transcribe it again; ${discarded} tracks discarded`, {
+            const asked = [options.transcriptMode ? `in ${options.transcriptMode} mode` : null, options.regionMaxSeconds !== undefined ? `with regions of at most ${options.regionMaxSeconds} s` : null].filter(Boolean);
+            const mode = asked.length > 0 ? ` ${asked.join(" ")}` : "";
+            const moved = await this.transition(uuid, [CaptioningStatus.NEEDS_REVIEW], CaptioningStatus.WAITING, "captioning.job", `a review asked to transcribe it again${mode}; ${discarded} tracks discarded`, {
+                ...(options.transcriptMode ? { transcriptMode: options.transcriptMode } : {}),
+                ...(options.regionMaxSeconds !== undefined ? { regionMaxSeconds: options.regionMaxSeconds } : {}),
                 transcriptionUuid: null,
                 translationUuid: null,
                 translationDone: false,
@@ -1198,6 +1269,125 @@ export class CaptioningLedger {
 
             return true;
         });
+    }
+
+    /**
+     * Asks again for one failed language of a captioning. A translation is
+     * translated again from the text of the original, with a new
+     * `request.uuid` that counts the attempts (`RETRANSLATION` sends it); the
+     * original is stored again (`TRACK_PUBLICATION`). The language moves back
+     * to `pending` or `ready`, with `retry_requested` in its history, and
+     * one more attempt. A captioning that had ended, or that waits for a
+     * review, moves back to `translation_requested` or `publishing`, with the
+     * reason in its history, and ends again by the same rules once its
+     * languages end; one in progress goes on.
+     *
+     * The row is locked and the status checked, so that two retries at once
+     * translate once: the second finds the language no longer failed. Refused
+     * when the language is not failed, when a review rejected it or its
+     * original, when the text of the original is no longer kept, and for a
+     * language of the captioning without a record, which happens when the
+     * transcription failed: the whole captioning is asked for again instead.
+     *
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @returns What came of it.
+     */
+    public async languageRetried(uuid: string, language: string): Promise<RetryOutcome> {
+        return await runTransaction(async (): Promise<RetryOutcome> => {
+            const captioning = await this.locked(uuid, [...ACTIVE_STATUSES, ...FINAL_STATUSES]);
+
+            if (!captioning) return { result: "unknown_language" };
+
+            const tracks = await activeClient().track.findMany({ where: { captioningUuid: uuid } });
+            const track = tracks.find((one) => one.language === language);
+            const original = tracks.find((one) => one.kind === TrackKind.original);
+
+            if (!track) {
+                const asked = [...(captioning.targets as unknown as string[]), captioning.sourceLanguage, captioning.language].includes(language);
+
+                return asked && tracks.length === 0 && captioning.status === CaptioningStatus.FAILED
+                    ? { result: "not_retryable", message: "The captioning failed before the text of its speech existed: ask for the captioning of the file again." }
+                    : { result: "unknown_language" };
+            }
+
+            if (track.status !== TrackStatus.FAILED) return { result: "not_failed" };
+
+            const rejected = (one: Track | undefined): boolean => (one?.failure as { reason_code?: string } | null)?.reason_code === "review_rejected";
+
+            if (rejected(track) || rejected(original)) return { result: "not_retryable", message: "A review rejected the text of this captioning: ask for the captioning of the file again, or for a new transcription." };
+            if (!original?.content) return { result: "not_retryable", message: "The text of the speech of this captioning is no longer kept: ask for the captioning of the file again." };
+
+            const translating = track.kind === TrackKind.translated;
+            const stays = translating ? TRANSLATION_STATUSES.includes(captioning.status) : WORKING_STATUSES.includes(captioning.status) && !TRANSCRIPTION_STATUSES.includes(captioning.status);
+            const reason = `language ${language} retried`;
+
+            if (!stays) {
+                if (FINAL_STATUSES.includes(captioning.status) && await this.fileBusy(captioning)) return { result: "file_busy" };
+
+                const reopened = FINAL_STATUSES.includes(captioning.status);
+                const moved = await this.transition(uuid, [captioning.status], translating ? CaptioningStatus.TRANSLATION_REQUESTED : CaptioningStatus.PUBLISHING, translating ? "translation.queue" : "captioning.job", reopened ? `reopened: ${reason}` : reason, reopened ? { finishedAt: null, failure: Prisma.DbNull } : {});
+
+                if (!moved) return { result: "not_failed" };
+            } else {
+                await this.noted(uuid, captioning.status, reason);
+                await this.touch(uuid);
+            }
+
+            const attempts = track.attempts + 1;
+            const priority = { priority: QUEUE_PRIORITY[captioning.priority] };
+
+            if (translating) {
+                const translationUuid = RequestUuids.retranslation(uuid, language, attempts, captioning.retranscriptions);
+
+                await this.moveTracks(uuid, { statuses: [TrackStatus.FAILED], language }, TrackStatus.PENDING, "retry_requested", { failure: Prisma.DbNull, content: null, sha256: null, model: null, key: null, storedAt: null, storeAttempts: 0, attempts, translationUuid });
+                await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid, origin: `translation:${language}` } });
+                await this.queue.enqueue(ProcessType.RETRANSLATION, { captioningUuid: uuid, language }, priority);
+            } else {
+                await this.moveTracks(uuid, { statuses: [TrackStatus.FAILED], language }, TrackStatus.READY, "retry_requested", { failure: Prisma.DbNull, key: null, storedAt: null, storeAttempts: 0, attempts });
+                await this.queue.enqueue(ProcessType.TRACK_PUBLICATION, { captioningUuid: uuid, language }, priority);
+                await this.settle(uuid);
+            }
+
+            return { result: "retried", captioning: await this.refreshed(uuid) };
+        });
+    }
+
+    /**
+     * The translation of a language asked for again is sent: its order is
+     * written, in the same transaction, while the language still waits for it.
+     *
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @param record - Writes the order and queues its poll.
+     * @returns Whether the language still waited for that translation.
+     */
+    public async retranslationSent(uuid: string, language: string, record: (captioning: Captioning, track: Track) => Promise<void>): Promise<boolean> {
+        return await runTransaction(async () => {
+            const captioning = await this.locked(uuid, TRANSLATION_STATUSES);
+
+            if (!captioning) return false;
+
+            const track = await activeClient().track.findUnique({ where: { captioningUuid_language: { captioningUuid: uuid, language } } });
+
+            if (!track?.translationUuid || track.status !== TrackStatus.PENDING) return false;
+
+            await this.touch(uuid, captioning.status === CaptioningStatus.TRANSLATION_REQUESTED ? "translation.queue" : undefined);
+            await record(captioning, track);
+
+            return true;
+        });
+    }
+
+    /**
+     * Whether the file of a captioning that ended has another captioning in
+     * progress, which reopening it would contradict.
+     *
+     * @param captioning - The captioning.
+     * @returns Whether it has.
+     */
+    private async fileBusy(captioning: Pick<Captioning, "uuid" | "fileUuid">): Promise<boolean> {
+        return await activeClient().captioning.count({ where: { fileUuid: captioning.fileUuid, uuid: { not: captioning.uuid }, status: { in: [...ACTIVE_STATUSES] } } }) > 0;
     }
 
     /**
@@ -1264,7 +1454,7 @@ export class CaptioningLedger {
             if (TRANSLATION_STATUSES.includes(captioning.status) || captioning.status === CaptioningStatus.PUBLISHING) {
                 const translating = TRANSLATION_STATUSES.includes(captioning.status);
 
-                await this.failTracks(uuid, { statuses: OPEN_TRACK_STATUSES, ...(translating ? { kind: TrackKind.translated } : {}) }, Failures.ofTrack(failure, "track"));
+                await this.failTracks(captioning, { statuses: OPEN_TRACK_STATUSES, ...(translating ? { kind: TrackKind.translated } : {}) }, Failures.ofTrack(failure, "track"));
 
                 if (translating) await activeClient().captioning.update({ where: { uuid }, data: { translationDone: true } });
                 if (await this.settle(uuid)) return true;
@@ -1344,28 +1534,39 @@ export class CaptioningLedger {
         return first !== null && received >= first.count;
     }
 
+    /**
+     * Closes a captioning whose every language ended: `completed` when at
+     * least one was stored or kept, with the number of the others that failed
+     * in its history, or `failed` with the strongest reason when none was.
+     * `captioning_completed` lists every language with its outcome. The text
+     * of the original is forgotten unless a failed language may still need it.
+     *
+     * @param captioning - The captioning, locked.
+     * @param tracks - Its languages, every one ended.
+     * @returns Whether it closed now.
+     */
     private async close(captioning: Captioning, tracks: readonly Track[]): Promise<boolean> {
         const stored = tracks.filter((track) => track.status === TrackStatus.STORED || track.status === TrackStatus.KEPT).length;
-        const outcomes: TrackOutcomeBody[] = tracks.map((track) => ({
-            language: track.language,
-            kind: track.kind,
-            status: track.status === TrackStatus.STORED ? "stored" : track.status === TrackStatus.KEPT ? "kept" : "failed",
-            ...(track.key ? { key: track.key } : {}),
-            ...(track.status === TrackStatus.FAILED ? { reason_code: (track.failure as { reason_code?: string } | null)?.reason_code ?? "captioning_failed" } : {}),
+        const failed = tracks.filter((track) => track.status === TrackStatus.FAILED).length;
+        const outcomes: LanguageOutcomeBody[] = tracks.map((track) => ({
+            ...CaptioningLedger.languageOf(track),
+            status: track.status.toLowerCase() as LanguageOutcomeBody["status"],
+            ...(track.key && (track.status === TrackStatus.STORED || track.status === TrackStatus.KEPT) ? { key: track.key } : {}),
+            ...(track.status === TrackStatus.FAILED || track.status === TrackStatus.CANCELED ? { reason_code: (track.failure as { reason_code?: string } | null)?.reason_code ?? `captioning_${track.status.toLowerCase()}` } : {}),
         }));
 
         if (stored === 0) return await this.fail(captioning.uuid, Failures.strongest(tracks));
 
-        const status = stored === tracks.length ? CaptioningStatus.COMPLETED : CaptioningStatus.COMPLETED_WITH_FAILURES;
-        const closed = await this.transition(captioning.uuid, [captioning.status], status, "none", status === CaptioningStatus.COMPLETED ? undefined : `${tracks.length - stored} of ${tracks.length} tracks failed`, { finishedAt: await DatabaseClock.now() });
+        const closed = await this.transition(captioning.uuid, [captioning.status], CaptioningStatus.COMPLETED, "none", failed > 0 ? `${failed} of ${tracks.length} languages failed` : undefined, { finishedAt: await DatabaseClock.now(), failure: Prisma.DbNull });
 
         if (!closed) return false;
 
         await activeClient().resultPart.deleteMany({ where: { captioningUuid: captioning.uuid } });
-        await this.remoteCleanup(captioning, true);
+        await this.releaseText(captioning.uuid);
+        await this.remoteCleanup(captioning, [], true);
         await this.outbox.record([{
             name: "captioning_completed",
-            body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, status: status === CaptioningStatus.COMPLETED ? "completed" : "completed_with_failures", language: closed.language, tracks: outcomes },
+            body: { captioning: CaptioningLedger.referenceOf(closed), file: { uuid: closed.fileUuid }, status: "completed", language: closed.language, languages: outcomes },
         }]);
 
         return true;
@@ -1426,26 +1627,173 @@ export class CaptioningLedger {
         return [...entries].sort((one, other) => stage(one) - stage(other) || (one.language ?? "").localeCompare(other.language ?? "") || one.start_ms - other.start_ms || one.end_ms - other.end_ms);
     }
 
-    private async failTracks(uuid: string, which: { statuses: readonly TrackStatus[]; kind?: TrackKind; language?: string; notIn?: readonly string[] }, failure: TrackFailureBody): Promise<number> {
-        const { count } = await activeClient().track.updateMany({
-            where: {
-                captioningUuid: uuid,
-                status: { in: [...which.statuses] },
-                ...(which.kind ? { kind: which.kind } : {}),
-                ...(which.language ? { language: which.language } : which.notIn ? { language: { notIn: [...which.notIn] } } : {}),
-            },
-            data: { status: TrackStatus.FAILED, content: null, failure: failure as unknown as Prisma.InputJsonValue },
-        });
+    /**
+     * Fails the languages selected, each with its own `caption_failed`. The
+     * text of a translation is forgotten, the text of the original is kept,
+     * since a retry may need it.
+     *
+     * @param captioning - The captioning, locked.
+     * @param which - The languages.
+     * @param failure - Why.
+     * @returns How many failed now.
+     */
+    private async failTracks(captioning: Pick<Captioning, "uuid" | "reference" | "fileUuid">, which: LanguageSelection, failure: TrackFailureBody): Promise<number> {
+        const moved = await this.moveTracks(captioning.uuid, which, TrackStatus.FAILED, failure.reason_code, { failure: failure as unknown as Prisma.InputJsonValue });
 
-        return count;
+        await this.forgetTranslations(captioning.uuid, moved);
+        await this.outbox.record(moved.map((track) => ({
+            name: "caption_failed" as const,
+            body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: captioning.fileUuid }, track: { ...CaptioningLedger.languageOf(track), status: "failed" as const }, failure },
+        })));
+
+        return moved.length;
     }
 
-    private async closeTracks(uuid: string, status: TrackStatus, failure: TrackFailureBody): Promise<void> {
-        await activeClient().track.updateMany({
-            where: { captioningUuid: uuid, status: { in: [...UNENDED_TRACK_STATUSES] } },
-            data: { status, content: null, failure: failure as unknown as Prisma.InputJsonValue },
-        });
-        await activeClient().resultPart.deleteMany({ where: { captioningUuid: uuid } });
+    /**
+     * Ends every language of a captioning that had not ended, failed or
+     * canceled with it, each with its `caption_failed` or `caption_canceled`.
+     *
+     * @param captioning - The captioning, locked.
+     * @param status - `FAILED` or `CANCELED`.
+     * @param failure - Why.
+     */
+    private async closeTracks(captioning: Pick<Captioning, "uuid" | "reference" | "fileUuid">, status: TrackStatus, failure: TrackFailureBody): Promise<void> {
+        if (status === TrackStatus.FAILED) {
+            await this.failTracks(captioning, { statuses: UNENDED_TRACK_STATUSES }, failure);
+        } else {
+            const moved = await this.moveTracks(captioning.uuid, { statuses: UNENDED_TRACK_STATUSES }, status, failure.reason_code, { failure: failure as unknown as Prisma.InputJsonValue });
+
+            await this.forgetTranslations(captioning.uuid, moved);
+            await this.outbox.record(moved.map((track) => ({
+                name: "caption_canceled" as const,
+                body: { captioning: CaptioningLedger.referenceOf(captioning), file: { uuid: captioning.fileUuid }, track: { ...CaptioningLedger.languageOf(track), status: "canceled" as const } },
+            })));
+        }
+
+        await activeClient().resultPart.deleteMany({ where: { captioningUuid: captioning.uuid } });
+    }
+
+    /**
+     * Moves the languages selected to a status, with the step in the history
+     * of each and the other columns given.
+     *
+     * @param uuid - The captioning.
+     * @param which - The languages.
+     * @param to - The status they move to.
+     * @param reason - Why, kept in their history.
+     * @param data - Other columns to write with the move.
+     * @returns The languages after the move.
+     */
+    private async moveTracks(uuid: string, which: LanguageSelection, to: TrackStatus, reason?: string, data: Prisma.TrackUpdateManyMutationInput = {}): Promise<Track[]> {
+        const moved = await activeClient().track.updateManyAndReturn({ where: CaptioningLedger.selected(uuid, which), data: { ...data, status: to } });
+
+        if (moved.length > 0) await this.stepped(uuid, moved.map((track) => track.language), to, reason);
+
+        return moved;
+    }
+
+    /**
+     * Appends a step to the history of some languages of a captioning. Raw SQL
+     * to append to a JSON array with the clock of the database, which Prisma
+     * cannot do.
+     *
+     * @param uuid - The captioning.
+     * @param languages - The languages.
+     * @param status - The status they reached.
+     * @param reason - Why, when it matters.
+     */
+    private async stepped(uuid: string, languages: readonly string[], status: TrackStatus, reason?: string): Promise<void> {
+        const step = { status: status.toLowerCase(), ...(reason ? { reason } : {}) };
+
+        await activeClient().$executeRaw(Prisma.sql`
+            UPDATE "captioning"."track"
+            SET "history" = "history" || jsonb_build_array(${JSON.stringify(step)}::jsonb || jsonb_build_object('at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+            WHERE "captioning_uuid" = ${uuid}::uuid
+              AND "language" IN (${Prisma.join(languages.map((language) => Prisma.sql`${language}`))})`);
+    }
+
+    /**
+     * Forgets the text of the translations among some languages that ended
+     * without being stored: a retry translates them again from the original.
+     *
+     * @param uuid - The captioning.
+     * @param tracks - The languages.
+     */
+    private async forgetTranslations(uuid: string, tracks: readonly Track[]): Promise<void> {
+        const translations = tracks.filter((track) => track.kind === TrackKind.translated && track.content !== null).map((track) => track.language);
+
+        if (translations.length > 0) await activeClient().track.updateMany({ where: { captioningUuid: uuid, language: { in: translations } }, data: { content: null } });
+    }
+
+    /**
+     * Forgets the text of the original language of a captioning once no retry
+     * can need it: the original was stored or kept and every language ended
+     * without a failure. While a language is failed the text is kept, since it
+     * is what is translated, or stored, again; the retention removes it with
+     * the captioning.
+     *
+     * @param uuid - The captioning.
+     */
+    private async releaseText(uuid: string): Promise<void> {
+        const languages = await activeClient().track.findMany({ where: { captioningUuid: uuid }, select: { status: true } });
+        const settled = languages.every((one) => one.status === TrackStatus.STORED || one.status === TrackStatus.KEPT || one.status === TrackStatus.CANCELED);
+
+        if (!settled) return;
+
+        await activeClient().track.updateMany({ where: { captioningUuid: uuid, content: { not: null } }, data: { content: null } });
+    }
+
+    /**
+     * The Prisma filter of the languages selected.
+     *
+     * @param uuid - The captioning.
+     * @param which - The languages.
+     * @returns The filter.
+     */
+    private static selected(uuid: string, which: LanguageSelection): Prisma.TrackWhereInput {
+        return {
+            captioningUuid: uuid,
+            status: { in: [...which.statuses] },
+            ...(which.kind ? { kind: which.kind } : {}),
+            ...(which.translationUuid ? { translationUuid: which.translationUuid } : {}),
+            ...(which.language ? { language: which.language } : which.notIn ? { language: { notIn: [...which.notIn] } } : {}),
+        };
+    }
+
+    /**
+     * What a message says of one language.
+     *
+     * @param track - The language.
+     * @returns Its uuid, code and kind.
+     */
+    public static languageOf(track: Pick<Track, "uuid" | "language" | "kind">): LanguageReferenceBody {
+        return { uuid: track.uuid, language: track.language, kind: track.kind };
+    }
+
+    /**
+     * Notes that a translation request ended: the translation of the
+     * captioning, which its cancellation no longer names; a translation asked
+     * for again ends with its languages.
+     *
+     * @param captioning - The captioning.
+     * @param translationUuid - The `request.uuid` of the translation.
+     */
+    private async translationDone(captioning: Captioning, translationUuid: string): Promise<void> {
+        if (captioning.translationUuid === translationUuid && !captioning.translationDone) await activeClient().captioning.update({ where: { uuid: captioning.uuid }, data: { translationDone: true } });
+    }
+
+    /**
+     * The translations of a captioning still running, to tell the translation
+     * service to drop them when it ends: its own while not done, and those of
+     * the languages asked for again that are still pending.
+     *
+     * @param captioning - The captioning, before it ends.
+     * @returns Their `request.uuid`.
+     */
+    private async runningTranslations(captioning: Captioning): Promise<string[]> {
+        const pending = await activeClient().track.findMany({ where: { captioningUuid: captioning.uuid, kind: TrackKind.translated, status: TrackStatus.PENDING, translationUuid: { not: null } }, select: { translationUuid: true } });
+
+        return [...new Set(pending.map((track) => track.translationUuid!).filter((one) => one !== captioning.translationUuid))];
     }
 
     private async keepGrant(captioning: Captioning, grantUuid: string): Promise<void> {
@@ -1504,6 +1852,23 @@ export class CaptioningLedger {
             FOR UPDATE`);
 
         return rows[0] ? await this.locked(rows[0].uuid, statuses) : null;
+    }
+
+    /**
+     * Locks the row of the captioning a translation request belongs to: the
+     * translation of the captioning, or the translation of one of its
+     * languages asked for again, named on the record of the language.
+     *
+     * @param translationUuid - The `request.uuid` of the translation.
+     * @param statuses - The statuses the captioning may be in.
+     * @returns The captioning, or `null`.
+     */
+    private async lockedByTranslation(translationUuid: string, statuses: readonly CaptioningStatus[]): Promise<Captioning | null> {
+        const language = await activeClient().track.findFirst({ where: { translationUuid }, select: { captioningUuid: true } });
+
+        if (language) return await this.locked(language.captioningUuid, statuses);
+
+        return await this.lockedBy("translation_uuid", translationUuid, statuses);
     }
 
     private async refreshed(uuid: string): Promise<Captioning> {
@@ -1603,9 +1968,10 @@ export class CaptioningLedger {
      * the file manager takes that order by the bus, or else through its API.
      *
      * @param captioning - The captioning, as it was before it ended.
+     * @param retranslations - The translations of languages asked for again that were still running.
      * @param completed - Whether it completed, so that nothing runs any more.
      */
-    private async remoteCleanup(captioning: Captioning, completed = false): Promise<void> {
+    private async remoteCleanup(captioning: Captioning, retranslations: readonly string[], completed = false): Promise<void> {
         const transcriptionUuid = !completed && !this.ordersOnBus && captioning.transcriptionUuid && (captioning.status === CaptioningStatus.WAITING || TRANSCRIPTION_STATUSES.includes(captioning.status)) ? captioning.transcriptionUuid : null;
         const translationUuid = !completed && !this.ordersOnBus && captioning.translationUuid && !captioning.translationDone && (TRANSLATION_STATUSES.includes(captioning.status) || captioning.status === CaptioningStatus.TRANSCRIBED || captioning.status === CaptioningStatus.WAITING) ? captioning.translationUuid : null;
         const grants = this.revokesGrants ? (captioning.grants as unknown as string[]) ?? [] : [];
@@ -1614,12 +1980,15 @@ export class CaptioningLedger {
 
         const grantUuids = this.revokesByBus ? [] : grants;
 
-        if (!transcriptionUuid && !translationUuid && grantUuids.length === 0) return;
+        const translationUuids = !completed && !this.ordersOnBus ? [...retranslations] : [];
+
+        if (!transcriptionUuid && !translationUuid && translationUuids.length === 0 && grantUuids.length === 0) return;
 
         const details: RemoteCancellationDetails = {
             captioningUuid: captioning.uuid,
             ...(transcriptionUuid ? { transcriptionUuid } : {}),
             ...(translationUuid ? { translationUuid } : {}),
+            ...(translationUuids.length > 0 ? { translationUuids } : {}),
             ...(grantUuids.length > 0 ? { grantUuids } : {}),
         };
 
@@ -1683,7 +2052,7 @@ export class CaptioningLedger {
         return orders;
     }
 
-    private cancelOrders(captioning: Captioning): ServiceEvent[] {
+    private cancelOrders(captioning: Captioning, retranslations: readonly string[]): ServiceEvent[] {
         if (!this.ordersOnBus) return [];
 
         const orders: ServiceEvent[] = [];
@@ -1695,6 +2064,8 @@ export class CaptioningLedger {
         if (TRANSLATION_STATUSES.includes(captioning.status) && captioning.translationUuid && !captioning.translationDone) {
             orders.push({ name: "cancel_translation", namespace: this.translationNamespace, body: { request: { uuid: captioning.translationUuid } } });
         }
+
+        for (const uuid of retranslations) orders.push({ name: "cancel_translation", namespace: this.translationNamespace, body: { request: { uuid } } });
 
         return orders;
     }

@@ -81,7 +81,7 @@ El cuerpo de `201` y `200` es el subtitulado:
   "target_languages": ["en", "pt"],
   "transcription": { "uuid": null },
   "translation": { "uuid": null },
-  "tracks": [],
+  "languages": [],
   "failure": null,
   "history": [{ "status": "waiting", "at": "2026-12-11T09:00:00.100Z" }],
   "created_at": "2026-12-11T09:00:00.100Z",
@@ -97,7 +97,7 @@ El subtitulado se guarda y su inicio se pone en cola en una sola transacción, y
 1. El `worker` pide la transcripción enseguida: `transcription_requested`; el servicio de transcripción le da turno y pide el medio (`media_requested`), que obtiene un permiso de lectura de una hora; después `transcribing`.
 2. La transcripción pasa a ser la pista original; los demás idiomas se piden al servicio de traducción: `translating`.
 3. Cada pista se guarda en el gestor de archivos a medida que está lista.
-4. El subtitulado termina en `completed` cuando todas las pistas se guardaron o se conservaron, y en `completed_with_failures` cuando unas sí y otras fallaron. Cuando la transcripción o una traducción informaron de tramos que comprobar, espera en `needs_review` hasta que una persona decide: véase [Revisar un subtitulado](page:guides/review-a-captioning).
+4. El subtitulado termina en `completed` cuando todos los idiomas terminaron y al menos uno se guardó o se conservó, y en `failed` cuando ninguno; cada idioma mantiene su propio resultado, y uno fallido se puede reintentar por separado (véase [Seguir y cancelar](page:guides/follow-and-cancel)). Cuando la transcripción o una traducción informaron de tramos que comprobar, espera en `needs_review` hasta que una persona decide: véase [Revisar un subtitulado](page:guides/review-a-captioning).
 
 [Seguir y cancelar](page:guides/follow-and-cancel) muestra cómo seguirlo; [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) explica cada paso.
 

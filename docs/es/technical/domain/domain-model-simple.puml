@@ -12,7 +12,7 @@ package "Level 1 - Core" <<level1>> {
 }
 package "Level 2 - Structural" <<level2>> {
   class File
-  class Track
+  class "Language (track)" as Track
   class "Remote request" as Remote
 }
 package "Level 3 - Detail" <<level3>> {

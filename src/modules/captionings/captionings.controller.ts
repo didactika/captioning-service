@@ -3,16 +3,16 @@ import { CaptioningSource } from "@prisma/client";
 import { HalPages } from "../../shared/http/hal-pages";
 import { CurrentIdentity, RequireScope } from "../auth/auth.decorators";
 import { AuditService } from "../audit/audit.service";
-import { CaptioningBodySchema, CaptioningListQuerySchema } from "./captioning.schemas";
+import { CaptioningBodySchema, CaptioningListQuerySchema, RetranscribeBodySchema } from "./captioning.schemas";
 import { CaptioningsService } from "./captionings.service";
-import type { CaptioningView, Requester } from "../../types/captionings/captionings.types";
-import type { ReviewDecision } from "../../types/captionings/review.types";
+import type { CaptioningView, LanguageView, Requester } from "../../types/captionings/captionings.types";
+import type { RetranscribeOptions, ReviewDecision } from "../../types/captionings/review.types";
 import type { Identity } from "../../types/auth/identity.types";
 import type { ReplyLike } from "../../types/http/http.types";
 import type { HalPage } from "../../types/http/hal.types";
 import type { RequestLike } from "../../types/http/problem.types";
 
-/** `/v1/captionings`: the same requests as the orders, their status, tracks and history, and the decisions of a review. */
+/** `/v1/captionings`: the same requests as the orders, their status, languages and history, the retry of a failed language, the text of a language still kept, and the decisions of a review. */
 @Controller("v1/captionings")
 export class CaptioningsController {
     public constructor(
@@ -41,7 +41,7 @@ export class CaptioningsController {
     }
 
     /**
-     * Lists captionings, newest first, by status, by `reference` or by file.
+     * Lists captionings, newest first, by status, by `reference` or its prefix, by file, by target language, or by the status of their languages.
      *
      * @param identity - Who asks.
      * @param query - Filters and page.
@@ -55,7 +55,7 @@ export class CaptioningsController {
     }
 
     /**
-     * Reads a captioning: status, tracks, the requests sent to the other services and its history.
+     * Reads a captioning: status, languages, the requests sent to the other services and its history.
      *
      * @param identity - Who asks.
      * @param uuid - The captioning.
@@ -65,6 +65,62 @@ export class CaptioningsController {
     @RequireScope("captionings:read")
     public async get(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string): Promise<CaptioningView> {
         return await this.captionings.get(CaptioningsController.requester(identity), uuid);
+    }
+
+    /**
+     * Reads one language of a captioning: its uuid, status, history, failure and attempts.
+     *
+     * @param identity - Who asks.
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @returns The language.
+     */
+    @Get(":uuid/languages/:language")
+    @RequireScope("captionings:read")
+    public async language(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string, @Param("language") language: string): Promise<LanguageView> {
+        return await this.captionings.language(CaptioningsController.requester(identity), uuid, language);
+    }
+
+    /**
+     * Reads the text of a language, in WebVTT, while the service keeps it: a
+     * reviewer reads the held text before deciding. A reviewer
+     * (`captionings:review`) reads the captioning of any requester, as the
+     * decisions act on them.
+     *
+     * @param identity - Who asks.
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @param reply - The reply, to send `text/vtt`.
+     */
+    @Get(":uuid/languages/:language/content")
+    @RequireScope("captionings:read", "captionings:review")
+    public async content(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string, @Param("language") language: string, @Res() reply: ReplyLike): Promise<void> {
+        const requester = CaptioningsController.requester(identity);
+        const text = await this.captionings.content({ ...requester, seesAll: requester.seesAll || identity.scopes.has("captionings:review") }, uuid, language);
+
+        reply.status(200).header("content-type", "text/vtt; charset=utf-8").send(text);
+    }
+
+    /**
+     * Asks again for a failed language of a captioning: a translation is
+     * translated again from the text of the speech, the original is stored
+     * again. A captioning that had ended is reopened and ends again once its
+     * languages end. Only its own requester may.
+     *
+     * @param identity - Who asks.
+     * @param uuid - The captioning.
+     * @param language - The language.
+     * @returns The captioning after the retry.
+     */
+    @Post(":uuid/languages/:language/retry")
+    @HttpCode(202)
+    @RequireScope("captionings:write")
+    public async retry(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string, @Param("language") language: string): Promise<CaptioningView> {
+        const view = await this.captionings.retry(CaptioningsController.requester(identity), uuid, language);
+
+        this.audit.record({ subject: identity.subject, action: "retry_language", target: "captioning", targetUuid: uuid, result: "ok" });
+
+        return view;
     }
 
     /**
@@ -103,16 +159,25 @@ export class CaptioningsController {
     /**
      * Sends a captioning that waits for a review back to the transcription:
      * its held tracks are discarded and it starts again, with the same uuid.
+     * An optional body asks for a transcript mode and a longest region
+     * (`{ "transcript_mode": "clean", "region_max_seconds": 30 }`), kept for every
+     * later transcription of the captioning; an option left out keeps the one it had.
      *
      * @param identity - Who decides.
      * @param uuid - The captioning.
+     * @param body - The optional body.
      * @returns The captioning, waiting.
      */
     @Post(":uuid/retranscribe")
     @HttpCode(202)
     @RequireScope("captionings:review")
-    public async retranscribe(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string): Promise<CaptioningView> {
-        return await this.decide(identity, uuid, "retranscribe");
+    public async retranscribe(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string, @Body() body: unknown): Promise<CaptioningView> {
+        const parsed = RetranscribeBodySchema.parse(body ?? {});
+
+        return await this.decide(identity, uuid, "retranscribe", {
+            ...(parsed.transcript_mode ? { transcriptMode: parsed.transcript_mode } : {}),
+            ...(parsed.region_max_seconds !== undefined ? { regionMaxSeconds: parsed.region_max_seconds } : {}),
+        });
     }
 
     /**
@@ -130,8 +195,8 @@ export class CaptioningsController {
         return await this.decide(identity, uuid, "reject");
     }
 
-    private async decide(identity: Identity, uuid: string, decision: ReviewDecision): Promise<CaptioningView> {
-        const view = await this.captionings.review(uuid, decision);
+    private async decide(identity: Identity, uuid: string, decision: ReviewDecision, options: RetranscribeOptions = {}): Promise<CaptioningView> {
+        const view = await this.captionings.review(uuid, decision, options);
 
         this.audit.record({ subject: identity.subject, action: `${decision}_captioning`, target: "captioning", targetUuid: uuid, result: "ok" });
 

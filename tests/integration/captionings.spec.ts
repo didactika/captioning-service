@@ -8,6 +8,7 @@ import { PrismaService } from "../../src/database/prisma.service";
 import { CaptioningsService } from "../../src/modules/captionings/captionings.service";
 import { InboundService } from "../../src/modules/captionings/inbound.service";
 import { OrderSubscriberService } from "../../src/modules/orders/order-subscriber.service";
+import RequestUuids from "../../src/modules/captionings/request-uuids";
 import SegmentFingerprint from "../../src/modules/tracks/segment-fingerprint";
 import { FakeServices } from "../support/fake-services";
 import type { FakeSegment } from "../support/types/fake-services.types";
@@ -115,7 +116,7 @@ describe("captionings, with orders and events on the bus", () => {
         const view = JSON.parse(read.body) as Json;
 
         expect(view).toMatchObject({ status: "completed", language: "es", source_language: null, file: { uuid: FILE, library: { provider: "local", external_id: "media" } }, transcription: { uuid: transcribe!.payload.request.uuid }, translation: { uuid: translationUuid } });
-        expect(view.tracks.map((track: Json) => [track.language, track.kind, track.status, track.key])).toEqual([["es", "original", "stored", "es-auto"], ["en", "translated", "stored", "en-auto"], ["fr", "translated", "stored", "fr-auto"]]);
+        expect(view.languages.map((track: Json) => [track.language, track.kind, track.status, track.key])).toEqual([["es", "original", "stored", "es-auto"], ["en", "translated", "stored", "en-auto"], ["fr", "translated", "stored", "fr-auto"]]);
         expect(view.history.map((step: Json) => step.status)).toEqual(["waiting", "transcription_requested", "transcribed", "translation_requested", "publishing", "completed"]);
         expect(services.attachments.get(FakeServices.attachmentKey(FILE, "fr-auto"))).toMatchObject({ label: "Français (auto)" });
         expect((await outboxEvents(app)).map((event) => event.name).filter((name) => name.startsWith("caption"))).toEqual(["captioning_started", "caption_published", "caption_published", "caption_published", "captioning_completed"]);
@@ -167,11 +168,13 @@ describe("captionings, with orders and events on the bus", () => {
         const captioning = await app.get(PrismaService).captioning.findFirstOrThrow({ include: { tracks: { orderBy: { language: "asc" } } } });
         const completed = (await outboxEvents(app)).find((event) => event.name === "captioning_completed")!.payload as Json;
 
-        expect(captioning.status).toBe("COMPLETED_WITH_FAILURES");
-        expect(completed).toMatchObject({ status: "completed_with_failures" });
+        expect(captioning.status).toBe("COMPLETED");
+        expect(completed).toMatchObject({ status: "completed" });
+        expect((captioning.history as Json[]).at(-1)).toMatchObject({ status: "completed", reason: "1 of 3 languages failed" });
         expect(captioning.tracks.map((track) => [track.language, track.status])).toEqual([["en", "STORED"], ["es", "STORED"], ["fr", "FAILED"]]);
         expect(captioning.tracks.find((track) => track.language === "fr")!.failure).toMatchObject({ stage: "translation", reason_code: "translation_pair_unsupported", cause: "track", retryable: false });
-        expect(completed.tracks).toEqual(expect.arrayContaining([{ language: "fr", kind: "translated", status: "failed", reason_code: "translation_pair_unsupported" }]));
+        expect(completed.languages).toEqual(expect.arrayContaining([{ uuid: RequestUuids.language(captioning.uuid, "fr"), language: "fr", kind: "translated", status: "failed", reason_code: "translation_pair_unsupported" }]));
+        expect((await outboxEvents(app)).filter((event) => event.name === "caption_failed").map((event) => event.payload)).toEqual([expect.objectContaining({ track: { uuid: RequestUuids.language(captioning.uuid, "fr"), language: "fr", kind: "translated", status: "failed" }, failure: expect.objectContaining({ reason_code: "translation_pair_unsupported", cause: "track" }) })]);
     });
 
     it("asks for a new read grant when the address stopped working, a limited number of times", async () => {
@@ -201,7 +204,7 @@ describe("captionings, with orders and events on the bus", () => {
 
         expect((await app.get(PrismaService).captioning.findFirstOrThrow()).status).toBe("COMPLETED");
         expect(services.attachments.size).toBe(0);
-        expect((await outboxEvents(app)).at(-1)!.payload).toMatchObject({ language: null, tracks: [] });
+        expect((await outboxEvents(app)).at(-1)!.payload).toMatchObject({ language: null, languages: [] });
     });
 
     it("cancels the captioning of a deleted file, and the work it had asked for", async () => {

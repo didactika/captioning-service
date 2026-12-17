@@ -43,7 +43,7 @@ lready --> track : 18: translated track, READY or HELD
 worker --> publish : 19: TRACK_PUBLICATION (READY tracks only)
 publish --> fm : 20: store the caption with a condition
 publish --> ledger : 21: settle with its last track
-ledger --> captioning : 22: completed, completed_with_failures,\nfailed, or needs_review when tracks are held
+ledger --> captioning : 22: completed (a language stored or kept),\nfailed (none), or needs_review when languages are held
 ledger --> outbox : 23: captioning_completed, captioning_failed\nor captioning_review_required
 
 @enduml

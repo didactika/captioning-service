@@ -20,3 +20,4 @@ Esta carpeta une el modelo con el código. El [mapa del código](./code-map.md) 
 | UC-007 | Operar el servicio | [implementación](./use-cases/operateService/README.md) |
 | UC-008 | Crear claves | [implementación](./use-cases/createKeys/README.md) |
 | UC-009 | Revisar un subtitulado | [implementación](./use-cases/reviewCaptioning/README.md) |
+| UC-010 | Reintentar un idioma | [implementación](./use-cases/retryLanguage/README.md) |

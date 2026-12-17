@@ -26,7 +26,8 @@ export const ABANDONED = "ABANDONED";
  *
  * - **Deadlines.** A captioning past its `deadline_at` gets the order of its
  *   stage once more (the same request, read back from the outbox on the bus;
- *   its poll or its job queued again otherwise) and a new deadline; past the
+ *   its poll or its job queued again otherwise; the translation of a
+ *   language asked for again by its `RETRANSLATION`) and a new deadline; past the
  *   second, it times out with `<stage>_timeout`. A captioning in
  *   `needs_review` has no deadline and is never looked at: it waits for a
  *   person as long as it takes.
@@ -163,8 +164,12 @@ export class CaptioningSweeper {
         }
 
         if (TRANSLATION_STATUSES.includes(captioning.status)) {
-            if (this.transport !== "api" && captioning.translationUuid) await this.resender.resend(this.namespaces.translation, "translate_content", captioning.translationUuid);
+            const retried = await activeClient().track.findMany({ where: { captioningUuid: uuid, status: TrackStatus.PENDING, NOT: { translationUuid: captioning.translationUuid } }, select: { language: true } });
+
+            if (this.transport !== "api" && captioning.translationUuid && !captioning.translationDone) await this.resender.resend(this.namespaces.translation, "translate_content", captioning.translationUuid);
             if (this.transport !== "bus") await this.queue.enqueue(ProcessType.TRANSLATION_POLL, { captioningUuid: uuid }, priority);
+
+            for (const track of retried) await this.queue.enqueue(ProcessType.RETRANSLATION, { captioningUuid: uuid, language: track.language }, priority);
         }
 
         const open = await activeClient().track.findMany({ where: { captioningUuid: uuid, status: { in: [TrackStatus.READY, TrackStatus.STORING] } }, select: { language: true } });
@@ -221,10 +226,15 @@ export class CaptioningSweeper {
 
                 return;
             }
-            case `${this.namespaces.translation}.translate_content`:
-                await this.ledger.stageFailed(reference, failure("translation"));
+            case `${this.namespaces.translation}.translate_content`: {
+                const requestUuid = payload.request?.uuid ?? "";
+                const retried = await activeClient().track.findFirst({ where: { translationUuid: requestUuid, captioning: { translationUuid: { not: requestUuid } } }, select: { captioningUuid: true } });
+
+                if (retried) await this.ledger.translationFailed(requestUuid, null, failure("translation"));
+                else await this.ledger.stageFailed(reference, failure("translation"));
 
                 return;
+            }
             case `${this.namespaces.fileManager}.issue_read_grant`:
                 await this.ledger.stageFailed(reference, failure("file_manager"));
 

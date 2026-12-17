@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "retryLanguage" as retryLanguage {
+  state " " as Failed
+  state " " as Asked
+  state " " as Checked
+  state " " as Reopened
+  state " " as Translating
+  state " " as Storing
+  state " " as Refused
+  state " " as Ended
+
+  [*] --> Failed : Sistema publica caption_failed;\nel idioma conserva su fallo
+  Failed --> Asked : Requester lee el idioma\ny envía retry
+  Asked --> Refused : Sistema responde 401, 403,\no 404 para otro solicitante o un idioma desconocido
+  Asked --> Checked : Sistema bloquea la fila y lee el idioma
+  Checked --> Refused : 409 language_not_failed (también un segundo reintento a la vez),\n409 language_not_retryable (rechazado, sin texto, transcripción fallida),\n409 captioning_in_progress (archivo ocupado)
+  Checked --> Reopened : el subtitulado había terminado, esperaba una revisión\no estaba en publishing: Sistema lo hace volver\ny anota el motivo en su historial
+  Checked --> Translating : sigue traduciendo: Sistema anota el reintento\ny renueva el plazo
+  Reopened --> Translating : una traducción: idioma pending,\nuuid de petición nuevo, RETRANSLATION encolado, 202
+  Reopened --> Storing : el original: idioma ready,\nTRACK_PUBLICATION encolado, 202
+  Translating --> Ended : Sistema envía un destino, toma el resultado,\nlo guarda, o lo vuelve a hacer fallar (caption_failed)
+  Storing --> Ended : Sistema lo guarda, o lo vuelve a hacer fallar
+  Ended --> [*] : Sistema vuelve a cerrar el subtitulado\n(completed o failed)
+  Refused --> [*]
+}
+
+@enduml

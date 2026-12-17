@@ -29,7 +29,9 @@ const TRANSCRIBED_STATUSES: readonly CaptioningStatus[] = [...TRANSCRIPTION_STAT
  * With `EXISTING_MANUAL_CAPTIONS=use`, when the file has a caption a person
  * wrote in the language of the speech, that caption is the text translated
  * from: the original track ends `kept` under the key of that caption, and no
- * automatic track is written in that language. The caption is looked for here
+ * automatic track is written in that language; its text is kept on the
+ * original language all the same, since a translation asked for again is
+ * translated from it. The caption is looked for here
  * once the transcription told the language, or was found by `CAPTIONING_START`
  * when the request told it, in which case nothing was transcribed. It is
  * looked for before deciding that a medium without speech has nothing to
@@ -146,7 +148,7 @@ export class TranscriptReadyRunner implements ProcessRunner {
         const moved = await this.ledger.transcribed(captioning.uuid, {
             from: captioning.status,
             language,
-            original: text.captionKey ? null : { content: SubtitleFormats.vtt(text.segments), sha256: text.sha256, model: text.model },
+            original: { content: SubtitleFormats.vtt(text.segments), sha256: text.sha256, model: text.model },
             captionKey: text.captionKey,
             targets,
             review: text.review,

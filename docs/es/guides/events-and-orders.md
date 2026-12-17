@@ -30,9 +30,11 @@ Cada mensaje viaja por el exchange con la clave de enrutamiento `<namespace>.<na
 | `captioning.caption_file` | Orden | Usted | Quiere subtitular un archivo |
 | `captioning.cancel_captioning` | Orden | Usted | Ya no quiere un subtitulado |
 | `captioning.captioning_started` | Evento | El servicio | Se ha creado un subtitulado |
-| `captioning.caption_published` | Evento | El servicio | Se ha guardado una pista, o se ha conservado un subtítulo de una persona |
+| `captioning.caption_published` | Evento | El servicio | Se ha guardado un idioma, o se ha conservado un subtítulo de una persona |
+| `captioning.caption_failed` | Evento | El servicio | Ha fallado un idioma; se puede reintentar |
+| `captioning.caption_canceled` | Evento | El servicio | Se ha cancelado un idioma junto con su subtitulado |
 | `captioning.captioning_review_required` | Evento | El servicio | Todos los textos están listos y la transcripción o una traducción informó de tramos que comprobar; las pistas afectadas quedan retenidas hasta que una persona decide ([Revisar un subtitulado](page:guides/review-a-captioning)) |
-| `captioning.captioning_completed` | Evento | El servicio | Han terminado todas las pistas, con al menos una guardada o conservada, o el medio no tenía voz |
+| `captioning.captioning_completed` | Evento | El servicio | Han terminado todos los idiomas, con al menos uno guardado o conservado, o el medio no tenía voz; de nuevo cuando un reintento lo reabrió |
 | `captioning.captioning_failed` | Evento | El servicio | El subtitulado no puede completarse |
 | `captioning.captioning_canceled` | Evento | El servicio | Se ha cancelado, a petición o porque se borró su archivo |
 | `captioning.notification_generated` | Evento | El servicio | Un trabajo en segundo plano terminó en fallo; está pensado para los operadores |
@@ -85,7 +87,7 @@ Publique `captioning.cancel_captioning`:
 }
 ```
 
-Hace lo mismo que `DELETE /v1/captionings/{uuid}`: el subtitulado en curso se cancela con sus pistas abiertas, se cancela el trabajo pedido a los servicios de transcripción y de traducción (mediante órdenes en el bus, o a través de su API con `SERVICES_TRANSPORT=api`) y se publica `captioning_canceled`. Un subtitulado que ha terminado se queda como está. Si la cancelación llega antes que la orden que pide el subtitulado, el servicio guarda un subtitulado cancelado con ese `uuid` y no publica nada; el `caption_file` posterior no crea trabajo ni publica nada.
+Hace lo mismo que `DELETE /v1/captionings/{uuid}`: el subtitulado en curso se cancela con sus idiomas abiertos (cada uno con `caption_canceled`), se cancela el trabajo pedido a los servicios de transcripción y de traducción (mediante órdenes en el bus, o a través de su API con `SERVICES_TRANSPORT=api`) y se publica `captioning_canceled`. Un subtitulado que ha terminado se queda como está. Si la cancelación llega antes que la orden que pide el subtitulado, el servicio guarda un subtitulado cancelado con ese `uuid` y no publica nada; el `caption_file` posterior no crea trabajo ni publica nada.
 
 ## Escuchar los eventos
 
@@ -102,10 +104,12 @@ captioning.captioning_canceled
 Un subtitulado al inglés y al portugués que se completa publica:
 
 1. `captioning_started`, una vez, cuando se crea;
-2. `caption_published` por cada pista, a medida que cada una se guarda o se conserva;
-3. `captioning_completed`, una vez, cuando han terminado todas las pistas.
+2. `caption_published` por cada idioma, a medida que cada uno se guarda o se conserva, o `caption_failed` por uno que falla;
+3. `captioning_completed`, cuando han terminado todos los idiomas y al menos uno se guardó o se conservó, o `captioning_failed` cuando ninguno.
 
-Cuando la transcripción o una traducción informan de tramos que no pudieron hacer bien, `captioning_review_required` llega antes del final, y el final espera a una persona: si lo aprueba, se publican las pistas retenidas y sigue `captioning_completed`; si lo rechaza, `captioning_failed` con `review_rejected`; si lo devuelve a la transcripción, el mismo subtitulado vuelve a empezar y publica de nuevo sus eventos. Enlace también `captioning.captioning_review_required` si alguien de su equipo revisa.
+Un idioma fallido que se reintenta a través de la API reabre su subtitulado: siguen de nuevo sus eventos (`caption_published` o `caption_failed`), y el subtitulado termina de nuevo con un `captioning_completed` o un `captioning_failed` nuevo. Tome el último como resultado, y el uuid de cada idioma (`track.uuid`, el mismo en cada reintento) para relacionar los eventos de un idioma.
+
+Cuando la transcripción o una traducción informan de tramos que no pudieron hacer bien, `captioning_review_required` llega antes del final, y el final espera a una persona: si lo aprueba, se publican las pistas retenidas y sigue `captioning_completed`; si lo rechaza, cada idioma retenido publica `caption_failed` con `review_rejected` y el subtitulado termina con `captioning_completed` cuando se había guardado algún idioma, y con `captioning_failed` cuando no se había guardado ninguno; si lo devuelve a la transcripción, el mismo subtitulado vuelve a empezar y publica de nuevo sus eventos. Enlace también `captioning.captioning_review_required` si alguien de su equipo revisa.
 
 ```json
 {
@@ -125,7 +129,7 @@ Cuando la transcripción o una traducción informan de tramos que no pudieron ha
   "fired_at": "2026-12-11T09:02:18.300Z",
   "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" },
   "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" },
-  "track": { "language": "es", "kind": "original", "key": "es-auto", "status": "stored" }
+  "track": { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "key": "es-auto", "status": "stored" }
 }
 ```
 
@@ -137,16 +141,17 @@ Cuando la transcripción o una traducción informan de tramos que no pudieron ha
   "fired_at": "2026-12-11T09:02:31.400Z",
   "captioning": { "uuid": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "reference": "course-2026/unit-01" },
   "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" },
+  "status": "completed",
   "language": "es",
-  "tracks": [
-    { "language": "es", "kind": "original", "status": "stored", "key": "es-auto" },
-    { "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" },
-    { "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }
+  "languages": [
+    { "uuid": "ccdbdd72-f0a8-5f11-a318-37b4458403ab", "language": "es", "kind": "original", "status": "stored", "key": "es-auto" },
+    { "uuid": "9d9f5ab4-f18f-52f4-a742-78cd51f6261a", "language": "en", "kind": "translated", "status": "stored", "key": "en-auto" },
+    { "uuid": "a4a06b82-046f-554e-b22f-1e7ffb7585c9", "language": "it", "kind": "translated", "status": "failed", "reason_code": "translation_pair_unsupported" }
   ]
 }
 ```
 
-`language` es el idioma de la voz, o `null` cuando el medio no tenía voz, en cuyo caso `tracks` está vacío. Una pista que falló lleva su `reason_code`. Con todas las pistas guardadas o conservadas, `status` es `completed`; con alguna fallida, `completed_with_failures`.
+`language` es el idioma de la voz, o `null` cuando el medio no tenía voz, en cuyo caso `languages` está vacío. Un idioma que falló lleva su `reason_code`. `status` es siempre `completed`: `completed_with_failures` ya no se publica, y cada idioma indica su propio resultado.
 
 ### Un subtitulado fallido
 

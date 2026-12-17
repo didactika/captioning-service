@@ -19,8 +19,12 @@ export const TIMED_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.WAI
 /** Every status of a captioning that has not ended. */
 export const ACTIVE_STATUSES: readonly CaptioningStatus[] = [...TIMED_STATUSES, CaptioningStatus.NEEDS_REVIEW];
 
-/** The statuses a captioning ends in. */
-export const FINAL_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.COMPLETED, CaptioningStatus.COMPLETED_WITH_FAILURES, CaptioningStatus.FAILED, CaptioningStatus.CANCELED];
+/**
+ * The statuses a captioning ends in. `completed_with_failures` is no longer
+ * written: a captioning with at least one language stored or kept completes,
+ * and each language keeps its own outcome.
+ */
+export const FINAL_STATUSES: readonly CaptioningStatus[] = [CaptioningStatus.COMPLETED, CaptioningStatus.FAILED, CaptioningStatus.CANCELED];
 
 /** The statuses of a track on its way to be stored: it has not ended and is not held for a review. */
 export const OPEN_TRACK_STATUSES: readonly TrackStatus[] = [TrackStatus.PENDING, TrackStatus.READY, TrackStatus.STORING];
@@ -30,3 +34,6 @@ export const UNENDED_TRACK_STATUSES: readonly TrackStatus[] = [...OPEN_TRACK_STA
 
 /** The statuses a track ends in. */
 export const FINAL_TRACK_STATUSES: readonly TrackStatus[] = [TrackStatus.STORED, TrackStatus.KEPT, TrackStatus.FAILED, TrackStatus.CANCELED];
+
+/** The statuses of a language whose text the service keeps and shows: on its way to be stored, or held for a review. */
+export const TEXT_TRACK_STATUSES: readonly TrackStatus[] = [TrackStatus.READY, TrackStatus.STORING, TrackStatus.HELD];

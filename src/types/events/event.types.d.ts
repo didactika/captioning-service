@@ -1,5 +1,5 @@
 import type { FailureStage, TrackFailureCause } from "../captionings/failure.types";
-import type { ReviewEntry } from "../captionings/review.types";
+import type { ReviewEntry, TranscriptMode } from "../captionings/review.types";
 
 /** What a message says of a captioning; nothing else of it travels. */
 export interface CaptioningReferenceBody {
@@ -32,12 +32,20 @@ export interface TrackFailureBody extends FailureBody {
     cause: TrackFailureCause;
 }
 
-/** How one track of a captioning ended. */
-export interface TrackOutcomeBody {
+/** What a message says of one language of a captioning. */
+export interface LanguageReferenceBody {
+    /** The `uuid` of the language, derived from the captioning and the language. */
+    uuid: string;
     language: string;
     kind: "original" | "translated";
-    status: "stored" | "kept" | "failed";
+}
+
+/** How one language of a captioning ended. */
+export interface LanguageOutcomeBody extends LanguageReferenceBody {
+    status: "stored" | "kept" | "failed" | "canceled";
+    /** The key of the attachment, when it was stored or kept. */
     key?: string;
+    /** Why it failed or was canceled. */
     reason_code?: string;
 }
 
@@ -61,13 +69,15 @@ export interface NotificationBody {
 /** Every message the service writes to its outbox: its own events, and the orders it sends to other services. */
 export type ServiceEvent =
     | { name: "captioning_started"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; targets: string[] } }
-    | { name: "caption_published"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: { language: string; kind: "original" | "translated"; key: string; status: "stored" | "kept" }; after_end?: boolean } }
-    | { name: "captioning_completed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; status: "completed" | "completed_with_failures"; language: string | null; tracks: TrackOutcomeBody[] } }
+    | { name: "caption_published"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: LanguageReferenceBody & { key: string; status: "stored" | "kept" }; after_end?: boolean } }
+    | { name: "caption_failed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: LanguageReferenceBody & { status: "failed" }; failure: TrackFailureBody } }
+    | { name: "caption_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; track: LanguageReferenceBody & { status: "canceled" } } }
+    | { name: "captioning_completed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; status: "completed"; language: string | null; languages: LanguageOutcomeBody[] } }
     | { name: "captioning_failed"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; failure: FailureBody } }
     | { name: "captioning_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody } }
     | { name: "captioning_review_required"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; language: string | null; review: ReviewEntry[] } }
     | { name: "notification_generated"; body: { notification: NotificationBody } }
-    | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url?: string; content_type?: string }; options: { languages: string[] } } }
+    | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url?: string; content_type?: string }; options: { languages: string[]; transcript_mode?: TranscriptMode; region_max_seconds?: number } } }
     | { name: "provide_media"; namespace: string; body: { request: { uuid: string }; media: { url: string } } }
     | { name: "cancel_transcription"; namespace: string; body: { request: { uuid: string } } }
     | { name: "translate_content"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; source_language: string; target_languages: string[]; content: { type: "segments"; items: SegmentBody[] } } }
