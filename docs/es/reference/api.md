@@ -123,7 +123,7 @@ Deciden sobre un subtitulado que espera una revisión (`needs_review`). Necesita
 | Ruta | Respuesta | Qué ocurre |
 |---|---|---|
 | `approve` | `202` con el subtitulado, `publishing` | Se guardan sus idiomas retenidos; termina como cualquier otro |
-| `retranscribe` | `202` con el subtitulado, `waiting` | Se descartan sus idiomas y su `review`; el mismo subtitulado empieza de nuevo con un permiso de lectura nuevo y peticiones nuevas a los servicios de transcripción y de traducción, y sus idiomas se escriben de nuevo, con los mismos uuid |
+| `retranscribe` | `202` con el subtitulado, `waiting` | Un cuerpo opcional `{"transcript_mode": "verbatim" \| "clean", "region_max_seconds": 0 < n ≤ 600}` fija las opciones de cada transcripción posterior del subtitulado (`transcription.mode`, `transcription.region_max_seconds`); sin cuerpo se mantienen. Se descartan sus idiomas y su `review`; el mismo subtitulado empieza de nuevo con un permiso de lectura nuevo y peticiones nuevas a los servicios de transcripción y de traducción, y sus idiomas se escriben de nuevo, con los mismos uuid |
 | `reject` | `200` con el subtitulado | Cada idioma retenido falla con `review_rejected` (`caption_failed`); no se guarda nada más, y el subtitulado termina `completed` cuando ya se había guardado algún idioma, y `failed` con `review_rejected` cuando no se había guardado ninguno |
 
 Lea el texto retenido antes de decidir, con `GET /v1/captionings/{uuid}/languages/{language}/content`.
@@ -178,6 +178,7 @@ Vuelve a pedir un idioma fallido. Solo puede hacerlo el solicitante del subtitul
 | `target_languages` | lista | Los idiomas de destino pedidos |
 | `transcription.uuid` | uuid o `null` | El `request.uuid` enviado al servicio de transcripción |
 | `transcription.finished_at` | date-time o `null` | Cuándo llegó la transcripción entera, según el reloj de la base de datos |
+| `transcription.mode`, `transcription.region_max_seconds` | `verbatim`, `clean` o `null`; número o `null` | Las opciones de transcripción que pidió una revisión, enviadas en cada transcripción posterior; `null` mantiene lo predeterminado del servicio de transcripción |
 | `translation.uuid` | uuid o `null` | El `request.uuid` de la traducción del subtitulado; un idioma pedido de nuevo nombra el suyo |
 | `languages` | lista | Los idiomas, primero el original y después por código; vacía hasta que se conoce el texto de la voz. Se llamaba `tracks` hasta esta versión |
 | `review` | lista | Lo que la transcripción y las traducciones indicaron para revisar: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) o `translation` (`broken`, en los tiempos del segmento que nombra); vacía cuando no hubo nada |

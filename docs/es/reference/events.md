@@ -360,6 +360,7 @@ Con `SERVICES_TRANSPORT` `bus` o `both`. Con `api`, el mismo cuerpo se envía a 
 | `request.priority` | La prioridad del subtitulado |
 | `media.url` | La dirección del permiso, sellada (`sealed:v1:…`) para el servicio de transcripción cuando `EVENT_RECIPIENT_KEYS_FILE` tiene su clave |
 | `options.languages` | El idioma de la voz cuando se conoce, o una lista vacía para detectarlo |
+| `options.transcript_mode`, `options.region_max_seconds` | Solo cuando una revisión los pidió al devolver el subtitulado a la transcripción, y desde entonces en cada transcripción posterior: `verbatim` o `clean`, y la región más larga en segundos. Un modelo que no puede cumplirlos falla con `option_unsupported` |
 
 ```json
 { "uuid": "6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f", "fired_at": "2026-12-11T09:00:00.900Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "priority": "high" }, "media": { "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8" }, "options": { "languages": ["es"] } }

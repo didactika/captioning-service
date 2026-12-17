@@ -11,7 +11,7 @@ import Failures from "./failures";
 import RequestUuids from "./request-uuids";
 import type { EndedTarget, LanguageSelection, MediaFacts, ReadyText, RetryOutcome, TranscribedOutcome } from "../../types/captionings/captioning-ledger.types";
 import type { NewCaptioning, Requester } from "../../types/captionings/captionings.types";
-import type { ReviewEntry } from "../../types/captionings/review.types";
+import type { RetranscribeOptions, ReviewEntry } from "../../types/captionings/review.types";
 import type { FailureStage } from "../../types/captionings/failure.types";
 import type { ReceivedFailure, ReceivedPart } from "../../types/captionings/inbound.types";
 import type { WaitingOn } from "../../types/captionings/waiting.types";
@@ -1229,19 +1229,27 @@ export class CaptioningLedger {
      * first time, with the same uuid, targets and priority, a new read grant
      * (and every renewal of it again) and new requests (their names count the
      * retranscriptions), so that the other services do the work again. Only
-     * from `needs_review`.
+     * from `needs_review`. A review may ask for another transcript mode
+     * (`clean` when a loop came back) and a longest region, kept on the
+     * captioning and sent with every later transcription of it; an option left
+     * out keeps the value the captioning had.
      *
      * @param uuid - The captioning.
+     * @param options - What the review asked for.
      * @returns Whether it waited for a review.
      */
-    public async retranscribed(uuid: string): Promise<boolean> {
+    public async retranscribed(uuid: string, options: RetranscribeOptions = {}): Promise<boolean> {
         return await runTransaction(async () => {
             const captioning = await this.locked(uuid, [CaptioningStatus.NEEDS_REVIEW]);
 
             if (!captioning) return false;
 
             const discarded = await activeClient().track.count({ where: { captioningUuid: uuid } });
-            const moved = await this.transition(uuid, [CaptioningStatus.NEEDS_REVIEW], CaptioningStatus.WAITING, "captioning.job", `a review asked to transcribe it again; ${discarded} tracks discarded`, {
+            const asked = [options.transcriptMode ? `in ${options.transcriptMode} mode` : null, options.regionMaxSeconds !== undefined ? `with regions of at most ${options.regionMaxSeconds} s` : null].filter(Boolean);
+            const mode = asked.length > 0 ? ` ${asked.join(" ")}` : "";
+            const moved = await this.transition(uuid, [CaptioningStatus.NEEDS_REVIEW], CaptioningStatus.WAITING, "captioning.job", `a review asked to transcribe it again${mode}; ${discarded} tracks discarded`, {
+                ...(options.transcriptMode ? { transcriptMode: options.transcriptMode } : {}),
+                ...(options.regionMaxSeconds !== undefined ? { regionMaxSeconds: options.regionMaxSeconds } : {}),
                 transcriptionUuid: null,
                 translationUuid: null,
                 translationDone: false,

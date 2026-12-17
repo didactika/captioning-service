@@ -4,7 +4,7 @@ import type { CaptionFileOrderSchema, CaptioningBodySchema, CaptioningListQueryS
 import type { LibraryReference } from "../clients/file-manager.types";
 import type { FailureBody, TrackFailureBody } from "../events/event.types";
 import type { HistoryEntry } from "./captioning-ledger.types";
-import type { ReviewEntry } from "./review.types";
+import type { ReviewEntry, TranscriptMode } from "./review.types";
 import type { WaitingOn } from "./waiting.types";
 
 /** What {@link CaptioningBodySchema} accepts, once validated. */
@@ -68,8 +68,8 @@ export interface CaptioningView {
     source_language: string | null;
     language: string | null;
     target_languages: string[];
-    /** The `request.uuid` sent to the transcription service, and when its whole result arrived. */
-    transcription: { uuid: string | null; finished_at: string | null };
+    /** The `request.uuid` sent to the transcription service, when its whole result arrived, and the options a review asked for: the transcript mode and the longest region in seconds (null: the default of the service). */
+    transcription: { uuid: string | null; finished_at: string | null; mode: TranscriptMode | null; region_max_seconds: number | null };
     translation: { uuid: string | null };
     /** Every language of the captioning: the original first, then the translations, each by its code. */
     languages: LanguageView[];

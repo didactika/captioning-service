@@ -216,7 +216,7 @@ paths:
                         source_language: es
                         language: es
                         target_languages: [en, pt]
-                        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
+                        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z', mode: null, region_max_seconds: null }
                         translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
                         languages:
                           - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
@@ -256,7 +256,7 @@ paths:
                         source_language: es
                         language: es
                         target_languages: [en]
-                        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
+                        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z', mode: null, region_max_seconds: null }
                         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
                         languages:
                           - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: held, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }], stored_at: null }
@@ -296,7 +296,7 @@ paths:
                         source_language: null
                         language: null
                         target_languages: [en, fr]
-                        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: null }
+                        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: null, mode: null, region_max_seconds: null }
                         translation: { uuid: null }
                         languages: []
                         review: []
@@ -487,8 +487,25 @@ paths:
       tags: [captionings]
       operationId: retranscribeCaptioning
       summary: 'Send a captioning that waits for a review back to the transcription'
-      description: 'Only from `needs_review`, else `409 not_in_review`. Its held tracks and its `review` are discarded and the same captioning, with its uuid, target languages and priority, starts again: a new read grant and new requests to the transcription and translation services (`transcription.uuid` changes). It acts on the captioning of any requester. No body.'
+      description: 'Only from `needs_review`, else `409 not_in_review`. Its held tracks and its `review` are discarded and the same captioning, with its uuid, target languages and priority, starts again: a new read grant and new requests to the transcription and translation services (`transcription.uuid` changes). It acts on the captioning of any requester. An optional body asks for transcription options: `transcript_mode` (`clean` when a loop of repeated words comes back) and `region_max_seconds` (the longest region the medium is cut in, above 0 and up to 600). They are kept on the captioning (`transcription.mode`, `transcription.region_max_seconds`, and in its history) and sent in `options` of every later transcription of it, by the bus and through the API; the transcription service checks the bounds of its model, and one that cannot honour an option fails the captioning with `transcription_option_unsupported`. No body, or an option left out, keeps what the captioning had.'
       security: [{bearer: ['captionings:review']}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                transcript_mode: { type: string, enum: [verbatim, clean], description: '`verbatim` writes every word as it was said (the default of the transcription service); `clean` leaves out fillers and repetitions.' }
+                region_max_seconds: { type: number, exclusiveMinimum: 0, maximum: 600, description: 'The longest region, in seconds, the transcription cuts the medium in; shorter regions keep a loop from running long. The transcription service enforces the bounds of each model.' }
+            examples:
+              clean:
+                summary: Transcribe again without the repetitions
+                value: { transcript_mode: clean }
+              cleanShortRegions:
+                summary: Transcribe again without the repetitions, in regions of at most 30 seconds
+                value: { transcript_mode: clean, region_max_seconds: 30 }
       responses:
         '202':
           description: The captioning after the decision.
@@ -497,6 +514,7 @@ paths:
               schema: { $ref: '#/components/schemas/Captioning' }
               examples:
                 retranscribed: { $ref: '#/components/examples/RetranscribedCaptioning' }
+                clean: { $ref: '#/components/examples/RetranscribedCleanCaptioning' }
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -781,7 +799,7 @@ components:
         source_language: es
         language: es
         target_languages: [en, pt]
-        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
+        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z', mode: null, region_max_seconds: null }
         translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
         languages:
           - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
@@ -816,7 +834,7 @@ components:
         source_language: es
         language: es
         target_languages: [en, pt]
-        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
+        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z', mode: null, region_max_seconds: null }
         translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
         languages:
           - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
@@ -851,7 +869,7 @@ components:
         source_language: es
         language: null
         target_languages: [en, pt]
-        transcription: { uuid: null, finished_at: null }
+        transcription: { uuid: null, finished_at: null, mode: null, region_max_seconds: null }
         translation: { uuid: null }
         languages: []
         review: []
@@ -874,7 +892,7 @@ components:
         source_language: es
         language: es
         target_languages: [en, pt]
-        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z' }
+        transcription: { uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, finished_at: '2026-12-11T09:02:17.500Z', mode: null, region_max_seconds: null }
         translation: { uuid: 17938d41-e758-4182-820d-b869657cb73d }
         languages:
           - { uuid: ccdbdd72-f0a8-5f11-a318-37b4458403ab, language: es, kind: original, status: stored, key: es-auto, model: primary, sha256: 812a1ae9a82f314f31a0a65ff30d265ae94acc2ba73964b1b976e6d6cd0a4acb, failure: null, attempts: 1, translation: { uuid: null }, content_kept: false, history: [{ status: ready, at: '2026-12-11T09:02:17.500Z' }, { status: stored, at: '2026-12-11T09:02:18.300Z' }], stored_at: '2026-12-11T09:02:18.300Z' }
@@ -908,7 +926,7 @@ components:
         source_language: null
         language: null
         target_languages: [en]
-        transcription: { uuid: 1c6f4776-ed01-478a-a626-1cf7ecc1cb8c, finished_at: null }
+        transcription: { uuid: 1c6f4776-ed01-478a-a626-1cf7ecc1cb8c, finished_at: null, mode: null, region_max_seconds: null }
         translation: { uuid: null }
         languages: []
         review: []
@@ -931,7 +949,7 @@ components:
         source_language: es
         language: es
         target_languages: [en]
-        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
+        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z', mode: null, region_max_seconds: null }
         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
         languages:
           - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: held, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }], stored_at: null }
@@ -965,7 +983,7 @@ components:
         source_language: es
         language: es
         target_languages: [en]
-        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
+        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z', mode: null, region_max_seconds: null }
         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
         languages:
           - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: ready, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: null, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }, { status: ready, at: '2026-12-11T11:40:00.000Z', reason: review_approved }], stored_at: null }
@@ -1000,7 +1018,7 @@ components:
         source_language: es
         language: null
         target_languages: [en]
-        transcription: { uuid: null, finished_at: null }
+        transcription: { uuid: null, finished_at: null, mode: null, region_max_seconds: null }
         translation: { uuid: null }
         languages: []
         review: []
@@ -1014,6 +1032,38 @@ components:
           - { status: translating, at: '2026-12-11T10:31:10.500Z' }
           - { status: needs_review, at: '2026-12-11T10:33:40.000Z' }
           - { status: waiting, at: '2026-12-11T11:40:00.000Z', reason: 'a review asked to transcribe it again; 2 tracks discarded' }
+        created_at: '2026-12-11T10:00:00.100Z'
+        started_at: '2026-12-11T10:00:01.000Z'
+        finished_at: null
+    RetranscribedCleanCaptioning:
+      summary: Sent back to the transcription in clean mode
+      value:
+        uuid: 3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c
+        reference: course-2026/unit-03
+        priority: normal
+        source: api
+        status: waiting
+        waiting_on: captioning.job
+        deadline_at: '2026-12-11T17:40:00.000Z'
+        last_progress_at: '2026-12-11T11:40:00.000Z'
+        file: { uuid: 8e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b, library: { provider: local, external_id: media }, name: Lesson 03 }
+        source_language: es
+        language: null
+        target_languages: [en]
+        transcription: { uuid: null, finished_at: null, mode: clean, region_max_seconds: null }
+        translation: { uuid: null }
+        languages: []
+        review: []
+        failure: null
+        history:
+          - { status: waiting, at: '2026-12-11T10:00:00.100Z' }
+          - { status: transcription_requested, at: '2026-12-11T10:00:00.400Z' }
+          - { status: transcribing, at: '2026-12-11T10:00:01.000Z' }
+          - { status: transcribed, at: '2026-12-11T10:31:10.000Z' }
+          - { status: translation_requested, at: '2026-12-11T10:31:10.200Z' }
+          - { status: translating, at: '2026-12-11T10:31:10.500Z' }
+          - { status: needs_review, at: '2026-12-11T10:33:40.000Z' }
+          - { status: waiting, at: '2026-12-11T11:40:00.000Z', reason: 'a review asked to transcribe it again in clean mode; 2 tracks discarded' }
         created_at: '2026-12-11T10:00:00.100Z'
         started_at: '2026-12-11T10:00:01.000Z'
         finished_at: null
@@ -1031,7 +1081,7 @@ components:
         source_language: es
         language: es
         target_languages: [en]
-        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z' }
+        transcription: { uuid: 0f3e5d7c-9b1a-4c2e-8d4f-6a8b0c2e4f61, finished_at: '2026-12-11T10:31:10.000Z', mode: null, region_max_seconds: null }
         translation: { uuid: 5c7e9a1b-3d5f-4a7c-9e1b-3d5f7a9c1e3b }
         languages:
           - { uuid: 201459a5-f882-5098-889e-fe9a555f4886, language: es, kind: original, status: failed, key: null, model: primary, sha256: 2b7e4f1a9c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7, failure: { stage: review, reason_code: review_rejected, message: 'A review rejected the text of this language; it was not stored.', retryable: false, cause: track }, attempts: 1, translation: { uuid: null }, content_kept: true, history: [{ status: held, at: '2026-12-11T10:31:10.000Z' }, { status: failed, at: '2026-12-11T11:40:00.000Z', reason: review_rejected }], stored_at: null }
@@ -1406,9 +1456,9 @@ components:
         target_languages: { type: array, items: {type: string} }
         transcription:
           type: object
-          required: [uuid, finished_at]
-          description: The `request.uuid` sent to the transcription service, to follow it there, and when its whole result arrived.
-          properties: { uuid: {type: [string, 'null'], format: uuid}, finished_at: {type: [string, 'null'], format: date-time} }
+          required: [uuid, finished_at, mode, region_max_seconds]
+          description: 'The `request.uuid` sent to the transcription service, to follow it there, when its whole result arrived, and the options a review asked for: the transcript mode (`verbatim` or `clean`) and the longest region in seconds, sent with every later transcription of the captioning; null keeps the default of the transcription service.'
+          properties: { uuid: {type: [string, 'null'], format: uuid}, finished_at: {type: [string, 'null'], format: date-time}, mode: {type: [string, 'null'], enum: [verbatim, clean, null]}, region_max_seconds: {type: [number, 'null'], exclusiveMinimum: 0, maximum: 600} }
         translation:
           type: object
           required: [uuid]

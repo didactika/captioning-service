@@ -54,6 +54,13 @@ Every change that matters to whoever deploys or calls the service. The format fo
   `captionings:review` (any requester). A route may now name several scopes, any of which opens it.
 - New events `caption_failed` (one language failed, with its failure and `cause`) and
   `caption_canceled` (one language canceled with its captioning).
+- `POST /v1/captionings/{uuid}/retranscribe` takes an optional body `{"transcript_mode": "verbatim" | "clean",
+  "region_max_seconds": n}` (`n` above 0 and up to 600), to transcribe again in clean mode, or in
+  shorter regions, when a loop of repeated words comes back. The options are kept on the captioning
+  (`transcription.mode` and `transcription.region_max_seconds` in the API, and in the history) and
+  sent in `options` of every later transcription of it, in `transcribe_media` and through the API
+  of the transcription service, which needs the version that takes them. A model that cannot honour
+  one fails the captioning with `transcription_option_unsupported`. No body keeps today's behaviour.
 - `GET /v1/captionings` filters by `language` (a target language), `language_status` (at least one
   language in that status; with `language`, that language) and `reference_prefix` (the references
   of a campaign, such as `campaign:2026-spring:`), combinable with the others. Each is served by an
@@ -359,6 +366,8 @@ Every change that matters to whoever deploys or calls the service. The format fo
   reason in their history, and the enum keeps the value; the job type `RETRANSLATION`; and the
   indexes of the new filters. Nothing is dropped. The uuids are computed in SQL by two helper
   functions (SHA-1 without the `pgcrypto` extension) that the migration removes once done.
+- `20261217190000_captioning_transcription_options`: the nullable columns `transcript_mode` and
+  `region_max_seconds` of `captioning.captioning`. Nothing is dropped.
 - `20261216100000_captioning_deadlines_and_publishing`: new enum values, columns `waiting_on`,
   `deadline_at`, `last_progress_at`, `resent_at`, `grants`, `track.store_attempts`, the table
   `captioning_tombstone`; the captionings in progress get a deadline three days away. Nothing is

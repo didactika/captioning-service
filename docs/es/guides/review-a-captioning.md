@@ -82,6 +82,23 @@ Cada decisión necesita `captionings:review`, actúa sobre el subtitulado de cua
 curl -X POST -H "$AUTH" $CP/v1/captionings/3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c/approve
 ```
 
+### Volver a transcribir en modo limpio cuando vuelve un bucle
+
+Un bucle de palabras repetidas (`repetition`) que vuelve tras una nueva transcripción suele ser el modelo de voz escribiendo cada titubeo que oye. Devuelva el subtitulado con opciones para la transcripción:
+
+```bash
+curl -X POST -H "$AUTH" -H "content-type: application/json" \
+  -d '{"transcript_mode": "clean", "region_max_seconds": 30}' \
+  $CP/v1/captionings/3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c/retranscribe
+```
+
+| Opción | Significado |
+|---|---|
+| `transcript_mode` | `verbatim` escribe cada palabra tal como se dijo (lo predeterminado del servicio de transcripción); `clean` omite muletillas y repeticiones |
+| `region_max_seconds` | La región más larga, en segundos, en que se corta el medio: mayor que 0 y hasta 600. Regiones más cortas impiden que un bucle se alargue |
+
+Las dos son opcionales. Se guardan en el subtitulado (`transcription.mode` y `transcription.region_max_seconds`, y el paso `waiting` de su historial dice cuáles se pidieron) y se envían en cada transcripción posterior suya, por el bus y por la API; una opción omitida mantiene la que tenía el subtitulado, y sin cuerpo todo sigue como estaba. El servicio de transcripción comprueba los límites de su modelo: uno que no puede cumplir una opción hace fallar el subtitulado con `transcription_option_unsupported` (consulte [Errores](page:reference/errors)); vuelva a pedir el subtitulado sin ella. Un valor fuera de los límites de este servicio responde `400 invalid_request`.
+
 Un idioma que rechazó una revisión no se puede reintentar (`409 language_not_retryable`); un idioma que falló por otro motivo sí, también después de aprobarse el subtitulado, y una traducción reintentada después de la aprobación no vuelve a retenerse por la transcripción que se aprobó. Solo un subtitulado en `needs_review` admite una decisión: cualquier otro responde `409 not_in_review`. Dos decisiones enviadas a la vez se toman una sola vez; la segunda responde `409`. Una nueva transcripción puede acabar otra vez en `needs_review` si la transcripción nueva indica los mismos tramos; entonces, la salida es aprobarlo o rechazarlo. `history` guarda cada decisión, como `publishing` con `reason: review_approved`.
 
 ## La clave de quien revisa

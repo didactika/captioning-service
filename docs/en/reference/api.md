@@ -123,12 +123,12 @@ Decide about a captioning that waits for a review (`needs_review`). They need `c
 | Route | Answer | What happens |
 |---|---|---|
 | `approve` | `202` with the captioning, `publishing` | Its held languages are stored; it ends as any other |
-| `retranscribe` | `202` with the captioning, `waiting` | Its languages and `review` are discarded; the same captioning starts again with a new read grant and new requests to the transcription and translation services, and its languages are written again, with the same uuids |
+| `retranscribe` | `202` with the captioning, `waiting` | An optional body `{"transcript_mode": "verbatim" \| "clean", "region_max_seconds": 0 < n ≤ 600}` sets the options of every later transcription of the captioning (`transcription.mode`, `transcription.region_max_seconds`); no body keeps them. Its languages and `review` are discarded; the same captioning starts again with a new read grant and new requests to the transcription and translation services, and its languages are written again, with the same uuids |
 | `reject` | `200` with the captioning | Each held language fails with `review_rejected` (`caption_failed`); nothing more is stored, and the captioning ends `completed` when a language had already been stored, `failed` with `review_rejected` when none was |
 
 Read the held text before deciding, with `GET /v1/captionings/{uuid}/languages/{language}/content`.
 
-A captioning that is not in `needs_review`, also one a second decision sent at the same time already moved, answers `409 not_in_review`; one that does not exist `404 not_found`.
+A body of `retranscribe` that does not match answers `400 invalid_request`. A captioning that is not in `needs_review`, also one a second decision sent at the same time already moved, answers `409 not_in_review`; one that does not exist `404 not_found`.
 
 ### `GET /v1/captionings/{uuid}/languages/{language}`
 
@@ -178,6 +178,7 @@ Ask again for a failed language. Only the requester of the captioning may, as wi
 | `target_languages` | list | The target languages asked for |
 | `transcription.uuid` | uuid or `null` | The `request.uuid` sent to the transcription service |
 | `transcription.finished_at` | date-time or `null` | When the whole transcript arrived, by the clock of the database |
+| `transcription.mode`, `transcription.region_max_seconds` | `verbatim`, `clean` or `null`; number or `null` | The transcription options a review asked for, sent with every later transcription; `null` keeps the default of the transcription service |
 | `translation.uuid` | uuid or `null` | The `request.uuid` of the translation of the captioning; a language asked for again names its own |
 | `languages` | list | The languages, original first, then by code; empty until the text of the speech is known. Called `tracks` until this version |
 | `review` | list | What the transcription and the translations reported for someone to check: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) or `translation` (`broken`, at the times of the segment it names); empty when nothing was |

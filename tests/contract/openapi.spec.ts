@@ -97,6 +97,9 @@ describe("the OpenAPI contract", () => {
             await call("POST", "/v1/captionings/00000000-0000-4000-8000-000000000000/" + decision, route, admin);
         }
 
+        await call("POST", `/v1/captionings/${await inReview()}/retranscribe`, "/v1/captionings/{uuid}/retranscribe", admin, { transcript_mode: "clean", region_max_seconds: 30 });
+        await call("POST", `/v1/captionings/${await inReview()}/retranscribe`, "/v1/captionings/{uuid}/retranscribe", admin, { transcript_mode: "tidy" });
+
         const languageRoute = "/v1/captionings/{uuid}/languages/{language}";
         const failed = randomUUID();
 

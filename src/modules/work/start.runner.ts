@@ -15,6 +15,7 @@ import { ServiceOutcomes } from "./service-outcomes";
 import type { MediaFacts } from "../../types/captionings/captioning-ledger.types";
 import type { FileCheck } from "../../types/files/file-mirror.types";
 import type { CaptioningJobDetails } from "../../types/queue/process-details.types";
+import type { TranscriptMode } from "../../types/captionings/review.types";
 import type { ProcessOutcome, ProcessRunner } from "../../types/queue/process-queue.types";
 
 /**
@@ -179,7 +180,11 @@ export class StartRunner implements ProcessRunner {
             body: {
                 request: { uuid: transcriptionUuid, reference: captioning.uuid, priority: captioning.priority },
                 media: url ? { url } : {},
-                options: { languages: captioning.sourceLanguage ? [captioning.sourceLanguage] : [] },
+                options: {
+                    languages: captioning.sourceLanguage ? [captioning.sourceLanguage] : [],
+                    ...(captioning.transcriptMode ? { transcript_mode: captioning.transcriptMode as TranscriptMode } : {}),
+                    ...(captioning.regionMaxSeconds !== null ? { region_max_seconds: captioning.regionMaxSeconds } : {}),
+                },
             },
         };
 

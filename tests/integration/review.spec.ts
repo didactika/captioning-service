@@ -177,6 +177,69 @@ describe("a captioning that needs a review", () => {
         expect(await events("captioning_failed")).toMatchObject([{ captioning: { uuid }, failure: { reason_code: "review_rejected" } }]);
     });
 
+    it("transcribes again with the options a review asks for, keeps them for every later start, and keeps the default without a body", async () => {
+        const uuid = await ordered(["en"]);
+
+        await transcribed([LOOP]);
+        await translated("en");
+
+        expect((await orders("transcribe_media")).at(-1)!.options).toEqual({ languages: [] });
+
+        const invalid = await app.inject({ method: "POST", url: `/v1/captionings/${uuid}/retranscribe`, headers: { ...keys.reviewer!.header, "content-type": "application/json" }, payload: JSON.stringify({ transcript_mode: "tidy" }) });
+
+        expect(invalid.statusCode).toBe(400);
+
+        for (const region of [0, 601, "30"]) {
+            const refused = await app.inject({ method: "POST", url: `/v1/captionings/${uuid}/retranscribe`, headers: { ...keys.reviewer!.header, "content-type": "application/json" }, payload: JSON.stringify({ region_max_seconds: region }) });
+
+            expect(refused.statusCode, String(region)).toBe(400);
+        }
+
+        const answer = await app.inject({ method: "POST", url: `/v1/captionings/${uuid}/retranscribe`, headers: { ...keys.reviewer!.header, "content-type": "application/json" }, payload: JSON.stringify({ transcript_mode: "clean" }) });
+
+        expect(answer.statusCode).toBe(202);
+        expect(JSON.parse(answer.body)).toMatchObject({ status: "waiting", transcription: { uuid: null, mode: "clean", region_max_seconds: null } });
+        expect((JSON.parse(answer.body) as Json).history.at(-1)).toMatchObject({ status: "waiting", reason: "a review asked to transcribe it again in clean mode; 2 tracks discarded" });
+
+        await drainQueue(app);
+
+        expect((await orders("transcribe_media")).at(-1)!.options).toEqual({ languages: [], transcript_mode: "clean" });
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid } })).toMatchObject({ transcriptMode: "clean" });
+
+        await transcribed([LOOP]);
+        await translated("en");
+
+        const region = await app.inject({ method: "POST", url: `/v1/captionings/${uuid}/retranscribe`, headers: { ...keys.reviewer!.header, "content-type": "application/json" }, payload: JSON.stringify({ region_max_seconds: 22.5 }) });
+
+        expect(JSON.parse(region.body)).toMatchObject({ transcription: { mode: "clean", region_max_seconds: 22.5 } });
+        expect((JSON.parse(region.body) as Json).history.at(-1).reason).toBe("a review asked to transcribe it again with regions of at most 22.5 s; 2 tracks discarded");
+
+        await drainQueue(app);
+
+        expect((await orders("transcribe_media")).at(-1)!.options).toEqual({ languages: [], transcript_mode: "clean", region_max_seconds: 22.5 });
+
+        await transcribed([LOOP]);
+        await translated("en");
+
+        expect((await decide(uuid, "retranscribe")).statusCode).toBe(202);
+
+        await drainQueue(app);
+
+        expect((await orders("transcribe_media")).at(-1)!.options).toEqual({ languages: [], transcript_mode: "clean", region_max_seconds: 22.5 });
+        expect((await view(uuid)).transcription).toMatchObject({ mode: "clean", region_max_seconds: 22.5 });
+    });
+
+    it("fails with transcription_option_unsupported when the model cannot write the mode asked for", async () => {
+        const uuid = await ordered([]);
+
+        await transcribed([LOOP]);
+        await app.inject({ method: "POST", url: `/v1/captionings/${uuid}/retranscribe`, headers: { ...keys.reviewer!.header, "content-type": "application/json" }, payload: JSON.stringify({ transcript_mode: "clean" }) });
+        await drainQueue(app);
+        await deliver("transcription.transcription_failed", { request: { uuid: (await orders("transcribe_media")).at(-1)!.request.uuid }, failure: { reason_code: "option_unsupported", message: "The model cannot write a clean transcript.", retryable: false } });
+
+        expect(await prisma.captioning.findUniqueOrThrow({ where: { uuid } })).toMatchObject({ status: "FAILED", failure: { stage: "transcription", reason_code: "transcription_option_unsupported", retryable: false } });
+    });
+
     it("fails only the held languages when rejected, and completes with the languages already stored", async () => {
         const uuid = await ordered(["en", "fr"]);
 

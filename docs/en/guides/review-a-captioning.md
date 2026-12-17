@@ -82,6 +82,23 @@ Every decision needs `captionings:review`, acts on the captioning of any request
 curl -X POST -H "$AUTH" $CP/v1/captionings/3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c/approve
 ```
 
+### Retranscribe in clean mode when a loop comes back
+
+A loop of repeated words (`repetition`) that comes back after a retranscription is usually the speech model writing every hesitation it hears. Send the captioning back with options for the transcription:
+
+```bash
+curl -X POST -H "$AUTH" -H "content-type: application/json" \
+  -d '{"transcript_mode": "clean", "region_max_seconds": 30}' \
+  $CP/v1/captionings/3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c/retranscribe
+```
+
+| Option | Meaning |
+|---|---|
+| `transcript_mode` | `verbatim` writes every word as it was said (the default of the transcription service); `clean` leaves out fillers and repetitions |
+| `region_max_seconds` | The longest region, in seconds, the medium is cut in: above 0 and up to 600. Shorter regions keep a loop from running long |
+
+Both are optional. They are kept on the captioning (`transcription.mode` and `transcription.region_max_seconds`, and the step `waiting` of its history says which were asked for) and sent with every later transcription of it, by the bus and through the API; an option left out keeps what the captioning had, and no body at all keeps everything as it was. The transcription service checks the bounds of its model: one that cannot honour an option fails the captioning with `transcription_option_unsupported` (see [Errors](page:reference/errors)); ask for the captioning again without it. A value outside the bounds of this service answers `400 invalid_request`.
+
 A language a review rejected cannot be retried (`409 language_not_retryable`); a language that failed for another reason may be, also once the captioning was approved, and a translation retried after the approval is not held again for the transcription that was approved. Only a captioning in `needs_review` takes a decision: any other answers `409 not_in_review`. Two decisions sent at the same time are taken once; the second answers `409`. A retranscription may end in `needs_review` again if the new transcript reports the same stretches; then approving or rejecting it is the way out. `history` keeps every decision, such as `publishing` with `reason: review_approved`.
 
 ## The key of a reviewer

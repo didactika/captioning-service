@@ -364,6 +364,7 @@ With `SERVICES_TRANSPORT` `bus` or `both`. With `api`, the same body is sent to 
 | `request.priority` | The priority of the captioning |
 | `media.url` | The address of the grant, sealed (`sealed:v1:…`) for the transcription service when `EVENT_RECIPIENT_KEYS_FILE` has its key |
 | `options.languages` | The language of the speech when known, or an empty list to detect it |
+| `options.transcript_mode`, `options.region_max_seconds` | Only when a review asked for them when it sent the captioning back to the transcription, and then in every later transcription of it: `verbatim` or `clean`, and the longest region in seconds. A model that cannot honour them fails with `option_unsupported` |
 
 ```json
 { "uuid": "6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f", "fired_at": "2026-12-11T09:00:00.900Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "priority": "high" }, "media": { "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8" }, "options": { "languages": ["es"] } }

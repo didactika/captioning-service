@@ -117,6 +117,13 @@ model Captioning {
   review            Json               @default("[]")
   /// How many times a review asked to transcribe it again; part of the name of its requests.
   retranscriptions  Int                @default(0)
+  /// How the transcription writes the speech, as a review asked for it: `verbatim` or `clean`.
+  /// Sent in `options.transcript_mode` of every later transcription of the captioning; null sends
+  /// nothing, and the transcription service writes its default (`verbatim`).
+  transcriptMode    String?            @map("transcript_mode") @db.VarChar(16)
+  /// The longest region, in seconds, the transcription cuts the medium in, as a review asked for it.
+  /// Sent in `options.region_max_seconds` of every later transcription; null sends nothing.
+  regionMaxSeconds  Float?             @map("region_max_seconds")
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 

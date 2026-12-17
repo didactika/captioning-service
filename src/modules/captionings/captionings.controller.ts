@@ -3,10 +3,10 @@ import { CaptioningSource } from "@prisma/client";
 import { HalPages } from "../../shared/http/hal-pages";
 import { CurrentIdentity, RequireScope } from "../auth/auth.decorators";
 import { AuditService } from "../audit/audit.service";
-import { CaptioningBodySchema, CaptioningListQuerySchema } from "./captioning.schemas";
+import { CaptioningBodySchema, CaptioningListQuerySchema, RetranscribeBodySchema } from "./captioning.schemas";
 import { CaptioningsService } from "./captionings.service";
 import type { CaptioningView, LanguageView, Requester } from "../../types/captionings/captionings.types";
-import type { ReviewDecision } from "../../types/captionings/review.types";
+import type { RetranscribeOptions, ReviewDecision } from "../../types/captionings/review.types";
 import type { Identity } from "../../types/auth/identity.types";
 import type { ReplyLike } from "../../types/http/http.types";
 import type { HalPage } from "../../types/http/hal.types";
@@ -159,16 +159,25 @@ export class CaptioningsController {
     /**
      * Sends a captioning that waits for a review back to the transcription:
      * its held tracks are discarded and it starts again, with the same uuid.
+     * An optional body asks for a transcript mode and a longest region
+     * (`{ "transcript_mode": "clean", "region_max_seconds": 30 }`), kept for every
+     * later transcription of the captioning; an option left out keeps the one it had.
      *
      * @param identity - Who decides.
      * @param uuid - The captioning.
+     * @param body - The optional body.
      * @returns The captioning, waiting.
      */
     @Post(":uuid/retranscribe")
     @HttpCode(202)
     @RequireScope("captionings:review")
-    public async retranscribe(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string): Promise<CaptioningView> {
-        return await this.decide(identity, uuid, "retranscribe");
+    public async retranscribe(@CurrentIdentity() identity: Identity, @Param("uuid", ParseUUIDPipe) uuid: string, @Body() body: unknown): Promise<CaptioningView> {
+        const parsed = RetranscribeBodySchema.parse(body ?? {});
+
+        return await this.decide(identity, uuid, "retranscribe", {
+            ...(parsed.transcript_mode ? { transcriptMode: parsed.transcript_mode } : {}),
+            ...(parsed.region_max_seconds !== undefined ? { regionMaxSeconds: parsed.region_max_seconds } : {}),
+        });
     }
 
     /**
@@ -186,8 +195,8 @@ export class CaptioningsController {
         return await this.decide(identity, uuid, "reject");
     }
 
-    private async decide(identity: Identity, uuid: string, decision: ReviewDecision): Promise<CaptioningView> {
-        const view = await this.captionings.review(uuid, decision);
+    private async decide(identity: Identity, uuid: string, decision: ReviewDecision, options: RetranscribeOptions = {}): Promise<CaptioningView> {
+        const view = await this.captionings.review(uuid, decision, options);
 
         this.audit.record({ subject: identity.subject, action: `${decision}_captioning`, target: "captioning", targetUuid: uuid, result: "ok" });
 

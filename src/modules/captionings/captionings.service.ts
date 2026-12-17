@@ -16,7 +16,7 @@ import { FileMirror } from "./file-mirror";
 import { ManualCaptionAnswers } from "./manual-caption-answers";
 import type { CaptionFileOrder, CaptioningBody, CaptioningListQuery, CaptioningView, FileAvailable, FileEnded, FileNoted, LanguageView, NewCaptioning, Requester, Submission } from "../../types/captionings/captionings.types";
 import type { Refusal } from "../../types/captionings/failure.types";
-import type { ReviewDecision } from "../../types/captionings/review.types";
+import type { RetranscribeOptions, ReviewDecision } from "../../types/captionings/review.types";
 import type { PageSlice } from "../../types/http/hal.types";
 
 /** The requester of every order that arrives through the bus. */
@@ -287,13 +287,14 @@ export class CaptioningsService {
      *
      * @param uuid - The captioning.
      * @param decision - What to do.
+     * @param options - What a retranscription asks for: the transcript mode.
      * @returns The captioning after the decision.
      * @throws ProblemError 404 when it does not exist, 409 `not_in_review` when it does not wait for a review.
      */
-    public async review(uuid: string, decision: ReviewDecision): Promise<CaptioningView> {
+    public async review(uuid: string, decision: ReviewDecision, options: RetranscribeOptions = {}): Promise<CaptioningView> {
         await this.visible(REVIEWER, uuid);
 
-        const done = decision === "approve" ? await this.ledger.approved(uuid) : decision === "retranscribe" ? await this.ledger.retranscribed(uuid) : await this.ledger.rejected(uuid);
+        const done = decision === "approve" ? await this.ledger.approved(uuid) : decision === "retranscribe" ? await this.ledger.retranscribed(uuid, options) : await this.ledger.rejected(uuid);
 
         if (!done) throw ProblemError.conflict("not_in_review", "The captioning does not wait for a review: only one in needs_review may be approved, transcribed again or rejected.");
 

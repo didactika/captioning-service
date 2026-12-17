@@ -38,3 +38,18 @@ export interface ReviewEntry {
 
 /** What a person decided about a captioning that needs a review. */
 export type ReviewDecision = "approve" | "retranscribe" | "reject";
+
+/**
+ * How the transcription service writes the speech: `verbatim`, every word as it
+ * was said (its default), or `clean`, without fillers and repetitions. A review
+ * may ask for it when it sends a captioning back to the transcription.
+ */
+export type TranscriptMode = "verbatim" | "clean";
+
+/** What a review may ask for when it sends a captioning back to the transcription. */
+export interface RetranscribeOptions {
+    /** The mode of the new transcription and of every later one; left out, the captioning keeps the one it had. */
+    readonly transcriptMode?: TranscriptMode;
+    /** The longest region, in seconds, the new transcription and every later one cut the medium in; left out, the captioning keeps the one it had. */
+    readonly regionMaxSeconds?: number;
+}

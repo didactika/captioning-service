@@ -240,5 +240,11 @@ export const CaptioningListQuerySchema = PageQuerySchema.extend({
     language_status: LanguageStatusSchema.optional(),
 }).strict();
 
+/** The optional body of `POST /v1/captionings/{uuid}/retranscribe`. */
+export const RetranscribeBodySchema = z.object({
+    transcript_mode: z.enum(["verbatim", "clean"]).optional(),
+    region_max_seconds: z.number().gt(0).lte(600).optional(),
+}).strict();
+
 /** The language named in the path of `/v1/captionings/{uuid}/languages/{language}`. */
 export const LanguagePathSchema = LanguageCodeSchema;

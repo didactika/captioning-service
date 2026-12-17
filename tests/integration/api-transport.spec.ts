@@ -74,6 +74,18 @@ describe("captionings, with the other services reached through their API", () =>
         expect((await outboxEvents(app)).filter((event) => event.name === "captioning_completed")).toHaveLength(2);
     });
 
+    it("sends the transcription options of the captioning to the API of the transcription service", async () => {
+        const uuid = randomUUID();
+
+        await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid, priority: "normal" }, file: { uuid: FILE } });
+        await app.get(PrismaService).captioning.update({ where: { uuid }, data: { transcriptMode: "clean", regionMaxSeconds: 45 } });
+        await drainQueue(app);
+
+        const asked = services.calls.find((call) => call.service === "tr" && call.method === "POST" && call.path === "/v1/transcriptions");
+
+        expect(asked?.body).toMatchObject({ options: { languages: [], transcript_mode: "clean", region_max_seconds: 45 } });
+    });
+
     it("fails the captioning when the transcription service refuses it", async () => {
         services.files.set(FILE, { uuid: FILE, media_type: "video/mp4", renditions: [] });
         await app.get(CaptioningsService).submitOrder({ uuid: randomUUID(), fired_at: new Date().toISOString(), request: { uuid: randomUUID(), priority: "normal" }, file: { uuid: FILE } });

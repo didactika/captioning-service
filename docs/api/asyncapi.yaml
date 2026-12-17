@@ -832,12 +832,20 @@ components:
             properties:
               request: { $ref: '#/components/schemas/OutgoingRequest' }
               media: { type: object, properties: {url: {type: string, description: 'The address of the grant as the file manager issued it, sealed for the transcription service (sealed:v1:…) when this service has its key in EVENT_RECIPIENT_KEYS_FILE. The transcription service takes only https addresses, so the file manager has to issue https grants. Left out with TRANSCRIPTION_MEDIA_ON_DEMAND: it is given later with provide_media.'}} }
-              options: { type: object, required: [languages], properties: {languages: {type: array, items: {type: string}}} }
+              options:
+                type: object
+                required: [languages]
+                properties:
+                  languages: { type: array, items: {type: string} }
+                  transcript_mode: { type: string, enum: [verbatim, clean], description: 'Sent only when a review asked for it when it sent the captioning back to the transcription, and then in every later transcription of the captioning. A model that cannot write it fails the transcription with option_unsupported, which fails the captioning with transcription_option_unsupported. Absent, the transcription service writes verbatim.' }
+                  region_max_seconds: { type: number, exclusiveMinimum: 0, maximum: 600, description: 'The longest region, in seconds, the transcription cuts the medium in; sent, like transcript_mode, only when a review asked for it, and then in every later transcription of the captioning. The transcription service enforces the bounds of its model and fails with option_unsupported outside them.' }
       examples:
         - name: onDemand
           payload: { uuid: 6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f, fired_at: '2026-12-11T09:00:00.900Z', request: {uuid: 7e9da412-2210-4f4f-a9aa-9cb56ba79f0c, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, priority: high}, media: {}, options: {languages: [es]} }
         - name: audio
           payload: { uuid: 1d8e9f0a-2b3c-4d4e-8f5a-6b7c8d9e0f1a, fired_at: '2026-12-11T09:00:00.900Z', request: {uuid: 2e9f0a1b-3c4d-4e5f-9a6b-7c8d9e0f1a2b, reference: 5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11, priority: high}, media: {url: 'https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8'}, options: {languages: [es]} }
+        - name: cleanAfterReview
+          payload: { uuid: 3f0a1b2c-4d5e-4f6a-8b7c-9d0e1f2a3b4c, fired_at: '2026-12-11T11:40:01.000Z', request: {uuid: 4a1b2c3d-5e6f-4a7b-9c8d-0e1f2a3b4c5d, reference: 3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c, priority: normal}, media: {}, options: {languages: [es], transcript_mode: clean, region_max_seconds: 30} }
     ProvideMedia:
       name: provide_media
       title: Provide media (to the transcription service)

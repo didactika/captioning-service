@@ -1,5 +1,5 @@
 import type { FailureStage, TrackFailureCause } from "../captionings/failure.types";
-import type { ReviewEntry } from "../captionings/review.types";
+import type { ReviewEntry, TranscriptMode } from "../captionings/review.types";
 
 /** What a message says of a captioning; nothing else of it travels. */
 export interface CaptioningReferenceBody {
@@ -77,7 +77,7 @@ export type ServiceEvent =
     | { name: "captioning_canceled"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody } }
     | { name: "captioning_review_required"; body: { captioning: CaptioningReferenceBody; file: FileReferenceBody; language: string | null; review: ReviewEntry[] } }
     | { name: "notification_generated"; body: { notification: NotificationBody } }
-    | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url?: string; content_type?: string }; options: { languages: string[] } } }
+    | { name: "transcribe_media"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; media: { url?: string; content_type?: string }; options: { languages: string[]; transcript_mode?: TranscriptMode; region_max_seconds?: number } } }
     | { name: "provide_media"; namespace: string; body: { request: { uuid: string }; media: { url: string } } }
     | { name: "cancel_transcription"; namespace: string; body: { request: { uuid: string } } }
     | { name: "translate_content"; namespace: string; body: { request: { uuid: string; reference?: string; priority: string }; source_language: string; target_languages: string[]; content: { type: "segments"; items: SegmentBody[] } } }

@@ -5,6 +5,7 @@ import type { WaitingOn } from "../../types/captionings/waiting.types";
 import type { FailureBody, TrackFailureBody } from "../../types/events/event.types";
 import type { CaptioningView, LanguageView } from "../../types/captionings/captionings.types";
 import type { LibraryReference } from "../../types/clients/file-manager.types";
+import type { TranscriptMode } from "../../types/captionings/review.types";
 
 /** Turns rows into what the API answers. */
 export default class CaptioningViews {
@@ -29,7 +30,7 @@ export default class CaptioningViews {
             source_language: captioning.sourceLanguage,
             language: captioning.language,
             target_languages: captioning.targets as unknown as string[],
-            transcription: { uuid: captioning.transcriptionUuid, finished_at: captioning.transcribedAt?.toISOString() ?? null },
+            transcription: { uuid: captioning.transcriptionUuid, finished_at: captioning.transcribedAt?.toISOString() ?? null, mode: (captioning.transcriptMode ?? null) as TranscriptMode | null, region_max_seconds: captioning.regionMaxSeconds },
             translation: { uuid: captioning.translationUuid },
             languages: tracks.map((track) => CaptioningViews.language(track)),
             review: CaptioningLedger.reviewOf(captioning),
