@@ -32,7 +32,7 @@ Analysis: [README](../../../analysis/use-cases/createKeys/README.md)
 | Operation | Input | Output | Errors |
 | --- | --- | --- | --- |
 | `keys --id --scopes [--expires]` | id, scopes, expiry | key and file entry | invalid id, unknown scope, invalid date |
-| `keys --event-keys --namespace [--types]` | namespace, message types | signing and encryption keys, entries for other services | missing namespace |
+| `keys --event-keys --namespace [--types]` | namespace, message types | signing and encryption keys, entries for other services | missing namespace, no type in `--types` |
 
 ## Data touched
 

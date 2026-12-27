@@ -74,7 +74,7 @@ The API accepts service keys from a file (`AUTH_KEYS_FILE`), and the messages ca
 
 | ID | Starts at step | Condition | Behaviour | Ends |
 | --- | --- | --- | --- | --- |
-| E1 | 1 | The id, a scope, the date or the namespace is missing or wrong. | Prints the error; nothing is created. | End |
+| E1 | 1 | The id, a scope, the date, the namespace or the types are missing or wrong. | Prints the error; nothing is created. | End |
 | E2 | 4 | The key file holds an entry that is not a key, or a check is on without its keys. | The process refuses to start and says why. | End |
 
 ## Business rules

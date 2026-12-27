@@ -1,9 +1,12 @@
 import { hash } from "@node-rs/argon2";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
+import { z } from "zod";
 import { SCOPES } from "./modules/auth/scopes";
 import ServiceKeyFormat from "./modules/auth/service-key.format";
 import EventCrypto from "./modules/events/security/event-crypto";
+
+const ExpiresSchema = z.union([z.iso.date(), z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 })]);
 
 /**
  * `keys`: creates a service key. Prints the key once, for whoever will use it,
@@ -40,6 +43,10 @@ async function main(): Promise<void> {
     if (values["event-keys"]) {
         if (!values.namespace || !/^[a-z0-9][a-z0-9._-]*$/.test(values.namespace)) throw new Error("--namespace is required with --event-keys: the EVENT_NAMESPACE of the service");
 
+        const types = values.types?.split(",").map((type) => type.trim()).filter(Boolean) ?? [`${values.namespace}.*`];
+
+        if (types.length === 0) throw new Error("--types takes a comma-separated list of message types");
+
         const signing = generateKeyPairSync("ed25519");
         const sealing = generateKeyPairSync("x25519");
         const pem = (key: typeof signing.publicKey): string => String(key.export({ type: key.type === "private" ? "pkcs8" : "spki", format: "pem" }));
@@ -48,7 +55,7 @@ async function main(): Promise<void> {
             `EVENT_SIGNING_KEY_FILE of ${values.namespace} (keep it secret):`,
             pem(signing.privateKey),
             `Entry for the EVENT_TRUSTED_KEYS_FILE of the services that take its messages (fingerprint ${EventCrypto.fingerprint(signing.publicKey)}):`,
-            JSON.stringify({ name: values.namespace, public_key: pem(signing.publicKey), types: values.types ? values.types.split(",").map((type) => type.trim()).filter(Boolean) : [`${values.namespace}.*`] }, null, 2),
+            JSON.stringify({ name: values.namespace, public_key: pem(signing.publicKey), types }, null, 2),
             "",
             `EVENT_ENCRYPTION_KEY_FILE of ${values.namespace} (keep it secret):`,
             pem(sealing.privateKey),
@@ -66,7 +73,7 @@ async function main(): Promise<void> {
     const unknown = scopes.filter((scope) => !(SCOPES as readonly string[]).includes(scope));
 
     if (scopes.length === 0 || unknown.length > 0) throw new Error(`--scopes takes a comma-separated list of: ${SCOPES.join(", ")}`);
-    if (values.expires && Number.isNaN(Date.parse(values.expires))) throw new Error("--expires must be an ISO 8601 date");
+    if (values.expires !== undefined && !ExpiresSchema.safeParse(values.expires).success) throw new Error("--expires must be an ISO 8601 date; a time needs Z or an offset");
 
     const secret = randomBytes(32).toString("base64url");
     const entry = {

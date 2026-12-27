@@ -32,3 +32,5 @@ Design: [README](../../../design/use-cases/createKeys/README.md)
 | accepts a valid key with its scopes, and refuses a changed one | main flow | `tests/unit/auth.spec.ts:31` |
 | stops accepting a key removed from the file, without restarting | RN-018 | `tests/unit/auth.spec.ts:46` |
 | refuses at start a check without its keys and a key file that is not a key | A1 | `tests/unit/message-security.spec.ts:96` |
+| prints a key that the printed entry identifies with its id and scopes, and no changed secret | main flow | `tests/unit/keys-command.spec.ts:82` |
+| prints keys and entries with which a signed and sealed message passes | main flow | `tests/unit/keys-command.spec.ts:154` |
