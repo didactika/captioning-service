@@ -23,7 +23,7 @@ export AUTH="authorization: Bearer svk_ingest.…"
 1. Envíe la cancelación:
 
    ```bash
-   curl -H "$AUTH" -X DELETE $CP/v1/captionings/5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
+   curl -H "$AUTH" -X DELETE $CP/v1/captionings/ec786b8e-9100-44af-aea7-63057c93d17b
    ```
 
 El subtitulado debe ser suyo, tenga los ámbitos que tenga: `captionings:read_all` permite leer los subtitulados de otros, no cancelarlos (`404`). Un subtitulado iniciado por una orden o por un archivo nuevo se cancela con la orden `cancel_captioning`.
@@ -76,5 +76,5 @@ Un subtitulado que ya ha terminado se queda como está, y la respuesta sigue sie
 
 | Forma | Efecto |
 |---|---|
-| La orden `cancel_captioning` en el bus | Lo mismo que la API. Si llega antes que la orden `caption_file` que cancela, el servicio guarda un subtitulado cancelado con ese `uuid`, sin publicar nada, y la orden posterior no crea trabajo |
+| La orden `cancel_captioning` en el bus | Lo mismo que la API, con cualquier subtitulado en curso: pedido por la API, por una orden o por un archivo nuevo. Si llega antes que la orden `caption_file` que cancela, el servicio guarda un subtitulado cancelado con ese `uuid`, sin publicar nada, y la orden posterior no crea trabajo |
 | El gestor de archivos borra el archivo (`file_deleted`) | Se cancela cada subtitulado en curso del archivo, con el motivo `file_deleted` |

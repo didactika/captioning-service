@@ -90,7 +90,7 @@ Publish `captioning.cancel_captioning`:
 }
 ```
 
-It does what `DELETE /v1/captionings/{uuid}` does: the captioning in progress is canceled with its open languages (each with `caption_canceled`), the work asked of the transcription and translation services is canceled (by orders on the bus, or through their API with `SERVICES_TRANSPORT=api`), and `captioning_canceled` is published. A captioning that has ended stays as it is. If the cancellation arrives before the order that asks for the captioning, the service stores a canceled captioning with that `uuid` and publishes nothing; the later `caption_file` creates no work and publishes nothing either.
+It does what `DELETE /v1/captionings/{uuid}` does, for any captioning, including those asked through the API: the captioning in progress is canceled with its open languages (each with `caption_canceled`), the work asked of the transcription and translation services is canceled (by orders on the bus, or through their API with `SERVICES_TRANSPORT=api`), and `captioning_canceled` is published. A captioning that has ended stays as it is. If the cancellation arrives before the order that asks for the captioning, the service stores a canceled captioning with that `uuid` and publishes nothing; the later `caption_file` creates no work and publishes nothing either.
 
 ## Listen to the events
 

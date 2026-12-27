@@ -23,7 +23,7 @@ export AUTH="authorization: Bearer svk_ingest.…"
 1. Send the cancellation:
 
    ```bash
-   curl -H "$AUTH" -X DELETE $CP/v1/captionings/5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11
+   curl -H "$AUTH" -X DELETE $CP/v1/captionings/ec786b8e-9100-44af-aea7-63057c93d17b
    ```
 
 The captioning must be one of yours, whatever your scopes: `captionings:read_all` lets you read the captionings of others, not cancel them (`404`). A captioning started by an order or by a new file is canceled with the order `cancel_captioning`.
@@ -76,5 +76,5 @@ A captioning that has already ended stays as it is, and the answer is still `202
 
 | Way | Effect |
 |---|---|
-| The order `cancel_captioning` on the bus | The same as the API. If it arrives before the order `caption_file` it cancels, the service stores a canceled captioning with that `uuid`, without publishing anything, and the later order creates no work |
+| The order `cancel_captioning` on the bus | The same as the API, for any captioning in progress: one asked through the API, by an order or by a new file. If it arrives before the order `caption_file` it cancels, the service stores a canceled captioning with that `uuid`, without publishing anything, and the later order creates no work |
 | The file manager deletes the file (`file_deleted`) | Every captioning of the file in progress is canceled, with the reason `file_deleted` |

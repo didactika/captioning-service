@@ -90,7 +90,7 @@ Publique `captioning.cancel_captioning`:
 }
 ```
 
-Hace lo mismo que `DELETE /v1/captionings/{uuid}`: el subtitulado en curso se cancela con sus idiomas abiertos (cada uno con `caption_canceled`), se cancela el trabajo pedido a los servicios de transcripción y de traducción (mediante órdenes en el bus, o a través de su API con `SERVICES_TRANSPORT=api`) y se publica `captioning_canceled`. Un subtitulado que ha terminado se queda como está. Si la cancelación llega antes que la orden que pide el subtitulado, el servicio guarda un subtitulado cancelado con ese `uuid` y no publica nada; el `caption_file` posterior no crea trabajo ni publica nada.
+Hace lo mismo que `DELETE /v1/captionings/{uuid}`, con cualquier subtitulado, incluidos los pedidos por la API: el subtitulado en curso se cancela con sus idiomas abiertos (cada uno con `caption_canceled`), se cancela el trabajo pedido a los servicios de transcripción y de traducción (mediante órdenes en el bus, o a través de su API con `SERVICES_TRANSPORT=api`) y se publica `captioning_canceled`. Un subtitulado que ha terminado se queda como está. Si la cancelación llega antes que la orden que pide el subtitulado, el servicio guarda un subtitulado cancelado con ese `uuid` y no publica nada; el `caption_file` posterior no crea trabajo ni publica nada.
 
 ## Escuchar los eventos
 
