@@ -74,7 +74,7 @@ La API acepta claves de servicio de un archivo (`AUTH_KEYS_FILE`), y los mensaje
 
 | ID | Empieza en el paso | Condición | Comportamiento | Termina |
 | --- | --- | --- | --- | --- |
-| E1 | 1 | Falta o es incorrecto el id, un permiso, la fecha o el namespace. | Imprime el error; no se crea nada. | Fin |
+| E1 | 1 | Falta o es incorrecto el id, un permiso, la fecha, el namespace o los tipos. | Imprime el error; no se crea nada. | Fin |
 | E2 | 4 | El archivo de claves tiene una entrada que no es una clave, o hay una comprobación activa sin sus claves. | El proceso se niega a arrancar y dice por qué. | Fin |
 
 ## Reglas de negocio

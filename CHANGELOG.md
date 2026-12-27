@@ -161,6 +161,12 @@ Every change that matters to whoever deploys or calls the service. The format fo
 
 ### Fixed
 
+- `keys --event-keys` refuses a `--types` that names no type (`""` or `" , "`). `" , "` printed a
+  trusted key with `types: []`, which may sign every message: look for that in
+  `EVENT_TRUSTED_KEYS_FILE` and replace it with the types of its service.
+- `keys --expires` takes only an ISO 8601 date, or a date and time with `Z` or an offset. An empty
+  value issued a key that never expired, a time without an offset was read as the local time of
+  the machine, and a day that does not exist, such as `2030-02-31`, was moved into the next month.
 - The subscriber no longer stalls under a burst of orders. The check of whether an order was
   already taken read through the shared client inside the transaction of the order, so every
   order held one connection and waited for a second: with more orders at once than the pool had
