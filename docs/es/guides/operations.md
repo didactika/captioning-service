@@ -35,7 +35,7 @@ Necesita `operations:read`.
 | Campo | Significado |
 |---|---|
 | `type` | El tipo de trabajo: `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `RETRANSLATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
-| `pending` | A la espera de un worker, incluidos los trabajos que esperan a los límites de trabajos en curso o a la siguiente consulta periódica |
+| `pending` | A la espera de un worker, incluidos los trabajos que esperan a la siguiente consulta periódica o a otro servicio |
 | `processing` | En ejecución ahora |
 | `retrying` | Han fallado al menos una vez y esperan su siguiente intento |
 | `failed` | Agotaron sus intentos y siguen dentro de `RETENTION_FAILED_JOB_DAYS` |
@@ -44,7 +44,7 @@ Necesita `operations:read`.
 Cómo leerla:
 
 - Muchos subtitulados en `transcription_requested` o `translation_requested`: están en la cola del servicio de transcripción o de traducción, que trabaja al ritmo de su motor. Su `/v1/operations/queue` y la capacidad de su motor dicen a qué velocidad.
-- Muchos `TRANSCRIPT_READY` pendientes: se ha alcanzado el límite de trabajos en curso de la traducción.
+- Muchos `TRANSCRIPT_READY` o `TRANSLATION_READY` pendientes: los resultados llegan más rápido de lo que el worker los toma; compruebe que está en marcha y que su base de datos responde.
 - Muchos `TRANSCRIPTION_POLL` o `TRANSLATION_POLL` pendientes: es normal con `api` o `both`; cada subtitulado en curso tiene uno, que vence en su siguiente intervalo.
 - `retrying` creciente: otro servicio falla o no responde. Las métricas indican cuál.
 - `REMOTE_CANCELLATION` en reintento o fallido: con `SERVICES_TRANSPORT=api`, no se pudo comunicar al servicio de transcripción o de traducción que un subtitulado cancelado ya no necesita su trabajo. El subtitulado queda cancelado de todos modos; el otro servicio termina ese trabajo para nada.
@@ -94,7 +94,7 @@ service_messages_reconnections_last_hour 0
 service_queue_pending 18
 service_queue_processing 6
 service_queue_failed 0
-service_calls_last_hour{service=\"file-manager\"} 64
+service_calls_last_hour{service="file-manager"} 64
 service_calls_failed_last_hour{service="file-manager"} 2
 service_call_average_ms{service="file-manager"} 120
 ```
@@ -118,7 +118,7 @@ Las llamadas a otros servicios también se registran en la base de datos (`opera
 
 ## Auditoría
 
-La API escribe una línea de auditoría por cada subtitulado nuevo pedido a través de ella (`request_captioning`), cada cancelación a través de ella (`cancel_captioning`) y cada llamada rechazada (`unauthorized`, `forbidden`), con la identidad, la ruta o el subtitulado y el resultado. Las líneas se conservan en `operations.audit_log` durante `RETENTION_AUDIT_DAYS` (365).
+La API escribe una línea de auditoría por cada subtitulado nuevo pedido a través de ella (`request_captioning`), cada reintento de un idioma (`retry_language`), cada cancelación (`cancel_captioning`), cada decisión de revisión (`approve_captioning`, `retranscribe_captioning`, `reject_captioning`) y cada llamada rechazada (`unauthorized`, `forbidden`), con la identidad, la ruta o el subtitulado y el resultado. Las líneas se conservan en `operations.audit_log` durante `RETENTION_AUDIT_DAYS` (365).
 
 ## Qué se conserva y durante cuánto tiempo
 
@@ -133,6 +133,8 @@ El `worker` borra lo que ha superado su retención una vez cada `RETENTION_INTER
 | Líneas de auditoría | `operations.audit_log` | 365 días | `RETENTION_AUDIT_DAYS` |
 | Mensajes enviados, y mensajes recibidos y tratados | `resilientmq.outbox_events`, `resilientmq.inbox_events` | 7 días | `RETENTION_MESSAGE_DAYS` |
 | Métricas de mensajería | `resilientmq.metric_events` | 30 días | `RETENTION_METRIC_DAYS` |
+| Identificadores de los subtitulados que borró la retención, para que no se vuelvan a aceptar | `captioning.captioning_tombstone` | 365 días | `RETENTION_TOMBSTONE_DAYS` |
+| Marcas de archivos y medios borrados, para un borrado que llega antes de lo que borra | `operations.deleted_record` | 24 horas | `DELETED_RECORD_RETENTION_MS` |
 
 Con `EXISTING_AUTO_CAPTIONS=keep`, el recuerdo de qué archivos se subtitularon vive en los subtitulados: cuando la retención borra un subtitulado, su archivo puede volver a subtitularse.
 

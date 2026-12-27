@@ -99,7 +99,7 @@ These are validated by `api`, `worker` and `subscriber`; give the three processe
 |---|---|---|---|---|
 | `SERVICES_TRANSPORT` | `bus` | `api`, `worker`, `subscriber` | `bus`, `api`, `both` | How the transcription and translation services are reached: orders and events, their API with polling, or orders with the API as a fallback. See [Transports](page:concepts/transports). With `api` or `both` the worker needs `TRANSCRIPTION_URL` and `TRANSLATION_URL` |
 | `FILE_MANAGER_REVOKES_BY_BUS` | `false` | `api`, `worker`, `subscriber` | `true`, `false` | With `FILE_MANAGER_TRANSPORT=bus`, revoke the read grants of a captioning that ended with the order `revoke_read_grant`, in the transaction that ends it. Turn it on once the contract of the file manager deployed lists that order. Off, the grants are revoked through the API of the file manager when `FILE_MANAGER_URL` is set, and otherwise expire after `MEDIA_GRANT_SECONDS` |
-| `FILE_MANAGER_TRANSPORT` | `bus` | `api`, `worker`, `subscriber` | `bus`, `api` | How the file manager is reached: the orders `issue_read_grant` and `store_attachment` on the bus, or its API. The subscriber binds the answers of the file manager only with `bus`. With `api` the worker needs `FILE_MANAGER_URL` |
+| `FILE_MANAGER_TRANSPORT` | `bus` | `api`, `worker`, `subscriber` | `bus`, `api` | How the file manager is reached: the orders `issue_read_grant`, `read_attachment` and `store_attachment` on the bus, or its API. The subscriber binds the answers of the file manager only with `bus`. With `api` the worker needs `FILE_MANAGER_URL` |
 | `FILE_MANAGER_EVENT_NAMESPACE` | `file-manager` | `api`, `worker`, `subscriber` | Lowercase letters, digits, `.`, `-`, `_` | The namespace of the file manager on the bus: the routing keys of its events and of the orders sent to it. Must equal its `EVENT_NAMESPACE` |
 | `TRANSCRIPTION_EVENT_NAMESPACE` | `transcription` | `api`, `worker`, `subscriber` | Same | The namespace of the transcription service. Also the namespace whose recipient key seals `media.url` |
 | `TRANSLATION_EVENT_NAMESPACE` | `translation` | `api`, `worker`, `subscriber` | Same | The namespace of the translation service |
@@ -115,9 +115,9 @@ The worker checks these when it starts, together with the transports and `EVENTS
 
 | Variable | Default | Read by | Values | What it does |
 |---|---|---|---|---|
-| `FILE_MANAGER_URL` | None | `worker` | An `http://` or `https://` address | The API of the file manager. Required with `FILE_MANAGER_TRANSPORT=api`; unused with `bus` |
-| `FILE_MANAGER_KEY_FILE` | None | `worker` | Path of a file | File with the service key the file manager gave this service, with `files:read`, `grants:create` and `attachments:write`. Read only with `FILE_MANAGER_TRANSPORT=api`, when the worker starts |
-| `FILE_MANAGER_KEY` | None | `worker` | Text | The key itself, read only with `FILE_MANAGER_TRANSPORT=api` and when `FILE_MANAGER_KEY_FILE` is not set. Prefer the file |
+| `FILE_MANAGER_URL` | None | `worker` | An `http://` or `https://` address | The API of the file manager. Required with `FILE_MANAGER_TRANSPORT=api`; with `bus` it is used only to revoke grants while `FILE_MANAGER_REVOKES_BY_BUS` is `false` |
+| `FILE_MANAGER_KEY_FILE` | None | `worker` | Path of a file | File with the service key the file manager gave this service, with `files:read`, `grants:create` and `attachments:write`. Read when the worker starts, whenever `FILE_MANAGER_URL` is set |
+| `FILE_MANAGER_KEY` | None | `worker` | Text | The key itself, read when `FILE_MANAGER_URL` is set and `FILE_MANAGER_KEY_FILE` is not. Prefer the file |
 | `TRANSCRIPTION_URL` | None | `worker` | An `http://` or `https://` address | The API of the transcription service. Required with `SERVICES_TRANSPORT` `api` or `both` |
 | `TRANSCRIPTION_KEY_FILE` | None | `worker` | Path of a file | File with the key of the transcription service, with `transcriptions:read` and `transcriptions:write`. Read only with `SERVICES_TRANSPORT` `api` or `both` |
 | `TRANSCRIPTION_KEY` | None | `worker` | Text | The key itself, read only with `api` or `both` and when `TRANSCRIPTION_KEY_FILE` is not set |
@@ -128,7 +128,7 @@ The worker checks these when it starts, together with the transports and `EVENTS
 | `POLL_INTERVAL_MS` | `15000` | `worker` | Whole number, at least 100 | With `api` and `both`: how often a transcription or translation is read, plus up to half of it at random. Lower gives results sooner and more calls. A remote request older than ten times this is read every tenth of its age |
 | `POLL_MAX_INTERVAL_MS` | `600000` | `worker` | Whole number, at least 100 | The longest wait between two reads of a remote request, however old it is |
 | `POLL_FALLBACK_MS` | `600000` | `worker` | Whole number, at least 1000 | With `both`: how long the events have before the API is polled. Set it above the time most transcriptions take, so that the poll only recovers lost messages |
-| `MEDIA_GRANT_SECONDS` | `3600` | `worker` | 60 to 604800 | Life of a read grant of the audio, six hours by default. It must cover the time a transcription may wait in the queue of the transcription service before it reads the audio. Lower it to shorten the life of the address |
+| `MEDIA_GRANT_SECONDS` | `3600` | `worker` | 60 to 604800 | Life of a read grant of the audio, one hour by default. It must cover the time a transcription may wait in the queue of the transcription service before it reads the audio. Lower it to shorten the life of the address |
 | `TRANSCRIPTION_MEDIA_ON_DEMAND` | `true` | `worker` | `true`, `false` | By the bus, `transcribe_media` goes without the address of the medium; the transcription service asks for it with `media_requested` when its turn comes, and a read grant of `MEDIA_GRANT_SECONDS` is made then and given with `provide_media`. Only a few grants are ever open. `false`: the grant is made first and sent with the order (for a transcription service without `provide_media`) |
 | `DELETED_RECORD_RETENTION_MS` | `86400000` | `api`, `worker`, `subscriber` | 60000 or more | How long the mark of a file deleted from the mirror of the file manager is kept after the `fired_at` of `file_deleted`, a day by default: an older event of the file that arrives meanwhile is discarded, and a captioning of the file fails at its start with `file_manager_file_deleted`. The retention of the `worker` sweeps the marks that expired |
 
@@ -180,8 +180,8 @@ Every variable here is validated by `api`, `worker` and `subscriber`, which load
 | `WORKER_POLL_MIN_MS` | `500` | `worker` | Whole number, at least 50 | The first wait after the queue empties |
 | `WORKER_POLL_MAX_MS` | `5000` | `worker` | Whole number, at least 100 | The longest wait between looks at an empty queue; the wait doubles from the minimum up to it |
 | `WORKER_MAX_ATTEMPTS` | `10` | `worker` | 1 to 50 | Attempts a job gets; the attempt that reaches it ends the job `FAILED`. With 10, the random waits between attempts go up to 2, 4, 8 … 512 seconds, about 8.5 minutes in all on average and 17 at most. Raise it to ride out longer outages of the other services |
-| `WORKER_CONCURRENCY` | `8` | `worker` | 1 to 256 | Polls of transcriptions, polls of translations, publications of tracks and remote cancellations that one worker runs at once, each kind on its own |
-| `WORKER_PLAN_CONCURRENCY` | `2` | `worker` | 1 to 64 | Start jobs (`CAPTIONING_START`) one worker runs at once |
+| `WORKER_CONCURRENCY` | `8` | `worker` | 1 to 256 | Polls of transcriptions, polls of translations, publications of tracks, retranslations and remote cancellations that one worker runs at once, each kind on its own |
+| `WORKER_PLAN_CONCURRENCY` | `2` | `worker` | 1 to 64 | Start jobs (`CAPTIONING_START`) and media provision jobs (`MEDIA_PROVISION`) one worker runs at once, each kind on its own |
 | `SWEEP_INTERVAL_MS` | `60000` | `worker` | 1000 or more | How often the worker looks for captionings past their deadline, results whose parts are complete and orders nobody took |
 
 ## Retention

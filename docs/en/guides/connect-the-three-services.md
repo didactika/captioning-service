@@ -49,11 +49,11 @@ When the subscriber starts, it binds its queue to every routing key it takes, on
 
 ```bash
 FILE_MANAGER_TRANSPORT=bus
-MEDIA_GRANT_SECONDS=21600
+MEDIA_GRANT_SECONDS=3600
 MEDIA_GRANT_RENEWALS=2
 ```
 
-The worker sends `file-manager.issue_read_grant`, `file-manager.read_attachment` and `file-manager.store_attachment` (and `file-manager.revoke_read_grant` with `FILE_MANAGER_REVOKES_BY_BUS=true`) with `requester: "captioning"`, as the contract of the file manager defines them; the file manager answers with its events, and the subscriber takes those whose `requester` is `captioning` and matches them by `request.reference`. Nothing else is needed: no address and no key; `FILE_MANAGER_KEY_FILE` is not read with this transport. The file manager must take those orders from this service; if it checks signatures, it must trust the signing key of this service (step 5).
+The worker sends `file-manager.issue_read_grant`, `file-manager.read_attachment` and `file-manager.store_attachment` (and `file-manager.revoke_read_grant` with `FILE_MANAGER_REVOKES_BY_BUS=true`) with `requester: "captioning"`, as the contract of the file manager defines them; the file manager answers with its events, and the subscriber takes those whose `requester` is `captioning` and matches them by `request.reference`. No address or key is needed. Set `FILE_MANAGER_URL` and `FILE_MANAGER_KEY_FILE` only to revoke grants through the API while `FILE_MANAGER_REVOKES_BY_BUS` is `false`: the key file is read whenever the address is set. The file manager must take those orders from this service; if it checks signatures, it must trust the signing key of this service (step 5).
 
 ### Through its API
 
@@ -69,7 +69,7 @@ FILE_MANAGER_KEY_FILE=/run/secrets/captioning-service/file-manager-key
 
 ### The read grant
 
-The grant is what lets the transcription service read the audio. `MEDIA_GRANT_SECONDS` (six hours by default, from 60 seconds to seven days) must cover the time a transcription may wait in the queue of the transcription service before it reads the audio. If it is too short, the transcription fails with `media_access_denied` and the captioning gets a new grant, up to `MEDIA_GRANT_RENEWALS` times, before failing.
+The grant is what lets the transcription service read the audio. `MEDIA_GRANT_SECONDS` is how long it works (one hour by default, from 60 seconds to seven days). With the medium given on demand (the default by the bus), it must cover the time the transcription service takes to read the audio; otherwise, the time a transcription may wait in the queue of that service before it reads it. If it is too short, the transcription fails with `media_access_denied` and the captioning gets a new grant, up to `MEDIA_GRANT_RENEWALS` times, before failing.
 
 ## 3. The transcription service
 
@@ -148,7 +148,7 @@ Optional, and off by default. Turn them on when the bus is shared with systems y
    | From | What | Where it goes here |
    |---|---|---|
    | File manager, transcription, translation | The entry of their signing key | `EVENT_TRUSTED_KEYS_FILE`, so that their events can be checked |
-   | Transcription | The entry of its encryption key (`namespace: transcription`) | `EVENT_RECIPIENT_KEYS_FILE`, so that `media.url` of `transcribe_media` is sealed for it |
+| Transcription | The entry of its encryption key (`namespace: transcription`) | `EVENT_RECIPIENT_KEYS_FILE`, so that `media.url` of `transcribe_media` and `provide_media` is sealed for it |
    | Requesters that send `caption_file` | The entry of their signing key, with `types` set to `["captioning.caption_file", "captioning.cancel_captioning"]` | `EVENT_TRUSTED_KEYS_FILE` |
 
 4. Set the variables of `api`, `worker` and `subscriber`, and restart them:
@@ -170,7 +170,7 @@ Optional, and off by default. Turn them on when the bus is shared with systems y
 
    `EVENT_ENCRYPTION_CHECK=require` rejects a `read_grant_issued` whose `grant.url` comes in clear.
 
-[Events and orders](page:guides/events-and-orders) shows the files in full.
+[Sign and seal the messages](page:guides/sign-and-seal-messages) shows the files in full.
 
 ## 6. Check the chain
 
@@ -194,8 +194,9 @@ Optional, and off by default. Turn them on when the bus is shared with systems y
 
    | Stops at | Look at |
    |---|---|
-   | `waiting`, with no `transcription.uuid` | The publisher is not sending, the file manager does not answer `issue_read_grant`, its answer is rejected or not bound, or `FILE_MANAGER_URL` and its key are wrong |
-   | `transcribing` for a long time | The transcription service did not get the order, cannot read the address, or its events do not reach this service |
+| `waiting`, with no `transcription.uuid` | The worker is not running, the file is not available yet (`waiting_on: file_manager.file`), or, when the grant is asked before the order, the file manager does not answer `issue_read_grant`, its answer is rejected or not bound, or `FILE_MANAGER_URL` and its key are wrong |
+| `transcription_requested` for a long time | The publisher is not sending, the transcription service did not get the order, or its queue is long |
+| `transcribing` for a long time | The transcription service cannot read the address, or its events do not reach this service |
    | `translating` with tracks `pending` | The translation service did not get the order, or its events do not reach this service |
    | Tracks `ready` | The file manager does not answer `store_attachment` |
    | `needs_review` with tracks `held` | Not a broken link: the transcription or a translation reported stretches to check. See [Review a captioning](page:guides/review-a-captioning) |

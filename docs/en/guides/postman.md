@@ -12,7 +12,7 @@ Postman is a desktop and web application for sending HTTP requests by hand. The 
 |---|---|
 | The collection | [Postman collection](asset:postman/captioning-service.postman_collection.json), or `docs/_assets/postman/captioning-service.postman_collection.json` in the repository |
 | The address of the service | For a local installation, `http://localhost:3000` |
-| A service key | See [Authentication](page:guides/authentication). For every request of this guide it needs `captionings:read`, `captionings:write` and `operations:read`; the three requests of a review also need `captionings:review` |
+| A service key | See [Authentication](page:guides/authentication). For every request of this guide it needs `captionings:read`, `captionings:write` and `operations:read`; the requests of a review also need `captionings:review` |
 | The `uuid` of a file | An audio or video of the file manager the service is connected to |
 
 The collection is written by `tools/build-postman.mjs` from `docs/api/openapi.yaml`. It holds one folder per group of operations of the contract, one request per operation and per example body, and every example answer of the contract saved with its request.
@@ -50,6 +50,7 @@ The collection already uses **Bearer Token** authorization with `{{key}}` as the
 | `captionings` | Ask again for a failed language of a captioning | `POST /v1/captionings/:uuid/languages/:language/retry` | `captionings:write` |
 | `captionings` | Approve a captioning that waits for a review: its held tracks are stored | `POST /v1/captionings/:uuid/approve` | `captionings:review` |
 | `captionings` | Send a captioning that waits for a review back to the transcription | `POST /v1/captionings/:uuid/retranscribe` | `captionings:review` |
+| `captionings` | Send a captioning that waits for a review back to the transcription (Transcribe again without the repetitions, in regions of at most 30 seconds) | `POST /v1/captionings/:uuid/retranscribe`, with `transcript_mode` and `region_max_seconds` | `captionings:review` |
 | `captionings` | Reject a captioning that waits for a review: its held languages fail and nothing more is stored | `POST /v1/captionings/:uuid/reject` | `captionings:review` |
 | `contracts` | The contract of this HTTP API, as JSON | `GET /v1/openapi.json` | `captionings:read` |
 | `contracts` | The contract of this HTTP API, as YAML | `GET /v1/openapi.yaml` | `captionings:read` |
@@ -105,7 +106,7 @@ The answer shows `transcription.uuid` and `translation.uuid`, the requests sent 
 
 ## 7. List, cancel and look at the service
 
-**List captionings, newest first** has eight query parameters, `limit`, `cursor`, `status`, `reference`, `reference_prefix`, `file_uuid`, `language` and `language_status`, all disabled, with example values. Tick only the ones you use and set their values: an example value left ticked filters the list by that value, or starts it at the wrong place.
+**List captionings, newest first** has nine query parameters, `page`, `limit`, `cursor`, `status`, `reference`, `reference_prefix`, `file_uuid`, `language` and `language_status`, all disabled, with example values. Tick only the ones you use and set their values: an example value left ticked filters the list by that value, or starts it at the wrong place.
 
 **Cancel a captioning…** answers `202` with the captioning in the status `canceled`, or unchanged when it had already ended.
 

@@ -55,7 +55,7 @@ A problem never carries a stack trace or internal data.
 | 404 | `not_found` | The captioning does not exist, or belongs to another requester (to cancel or retry, whatever the scopes); the captioning has no such language; or the route does not exist | No | Check the `uuid` and the language, or use a key with `captionings:read_all` |
 | 404 | `content_not_kept` | `GET .../languages/{language}/content` for a language whose text is no longer kept: it was stored or failed and no retry can need it (`content_kept: false`) | No | Read the caption from the file manager |
 | 405 | `method_not_allowed` | The route does not take that method | No | Correct the method |
-| 409 | `request_uuid_taken` | Another requester already used this `request.uuid` | No | Use another uuid |
+| 409 | `request_uuid_taken` | Another requester already used this `request.uuid`, or it belonged to a captioning that retention removed | No | Use another uuid |
 | 409 | `captioning_in_progress` | The file already has a captioning that has not ended, from `waiting` to `publishing`, or in `needs_review`; `detail` says `The file already has a captioning in progress; cancel it or wait for it to end.` A retry answers it too when reopening its captioning would give the file two in progress | Yes, once it has ended | Wait for it to end, or cancel it |
 | 409 | `language_not_failed` | `POST .../languages/{language}/retry` for a language that is not `failed`, also the second of two retries sent at the same time | No | Read the language; only a failed one is retried |
 | 409 | `language_not_retryable` | The language is failed but cannot be retried: a review rejected it or its original, the text of the speech is no longer kept, or the captioning failed before that text existed (its transcription failed) | No | Ask for the captioning of the file again, with a new `request.uuid` |
@@ -121,7 +121,7 @@ When no language was stored or kept, the captioning fails with the reason of its
 
 ## Reasons a language fails
 
-A language that fails has its own `failure`, the object above with `cause`: `track` when it failed by itself and the captioning went on with the others, `captioning` when the captioning failed or was canceled while the language was open. It appears in `languages[].failure`, in the event `caption_failed` and, as `reason_code`, in the language list of `captioning_completed`. Its `retryable` is always `false`, since it speaks of asking again for the whole captioning: a failed language is asked for again on its own with `POST /v1/captionings/{uuid}/languages/{language}/retry` (see [Follow and cancel](page:guides/follow-and-cancel)), whatever its reason, except `review_rejected`.
+A language that fails has its own `failure`, the object above with `cause`: `track` when it failed by itself and the captioning went on with the others, `captioning` when the captioning failed or was canceled while the language was open. It appears in `languages[].failure`, in the event `caption_failed` and, as `reason_code`, in the language list of `captioning_completed`. Its `retryable` is always `false`, since it speaks of asking again for the whole captioning: a failed language is asked for again on its own with `POST /v1/captionings/{uuid}/languages/{language}/retry` (see [Retry a language](page:guides/retry-a-language)), whatever its reason, except `review_rejected`.
 
 | `reason_code` | Meaning | What to do |
 |---|---|---|

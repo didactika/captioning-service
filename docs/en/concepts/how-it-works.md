@@ -11,7 +11,8 @@ This page follows one captioning from the moment it is asked for until it ends, 
 ```text
 requester / file manager ──POST /v1/captionings, caption_file or file_available──► api / subscriber
         captioning waiting + CAPTIONING_START                                            ──► captioning_started
-worker ──CAPTIONING_START──► read grant of the audio, transcribe_media ──► transcribing
+worker ──CAPTIONING_START──► transcribe_media ──► transcription_requested ──► transcribing
+transcription service asks for the medium ──► MEDIA_PROVISION: read grant, provide_media
 transcription result (events or polling) ──► subscriber / worker ──► TRANSCRIPT_READY
 worker ──TRANSCRIPT_READY──► original track ready; translate_content ──► translating
 translation results (per language) ──► subscriber / worker ──► TRANSLATION_READY per language
@@ -57,9 +58,9 @@ The transcript arrives as the event `transcription_completed`, perhaps in severa
 1. joins the parts in order and checks their fingerprint; a mismatch fails the captioning with `transcription_result_mismatch`;
 2. completes the captioning with no tracks when the transcript has no segments, because the medium holds no speech;
 3. otherwise takes the language of the speech, writes the original track as WebVTT in the status `ready` and queues its `TRACK_PUBLICATION`;
-4. if there are target languages other than that of the speech, asks the translation service for them at once (`translation_requested`, then `translating` when it publishes `translation_started`), creates one `pending` track per language,
+4. if there are target languages other than that of the speech, asks the translation service for them at once (`translation_requested`, then `translating` when it publishes `translation_started`) and creates one `pending` track per language.
 
-A captioning with no other language to translate into stays `transcribing` until its original track is stored, and then completes.
+A captioning with no other language to translate into moves to `publishing` until its original track is stored, and then completes.
 
 ### 4. Translations
 
@@ -121,7 +122,8 @@ A captioning ends with exactly one of these three events. A failed language may 
 
 | Job | What it does | At once per worker |
 |---|---|---|
-| `CAPTIONING_START` | Gets the read grant and asks for the transcription | `WORKER_PLAN_CONCURRENCY` (2) |
+| `CAPTIONING_START` | Asks for the transcription, after getting a read grant when the medium is not given on demand | `WORKER_PLAN_CONCURRENCY` (2) |
+| `MEDIA_PROVISION` | Gets the read grant the transcription service asked for and sends its address with `provide_media` | `WORKER_PLAN_CONCURRENCY` (2) |
 | `TRANSCRIPTION_POLL` | Reads the transcription through the API of the transcription service, with `SERVICES_TRANSPORT` `api` or `both` | `WORKER_CONCURRENCY` (8) |
 | `TRANSCRIPT_READY` | Joins the transcript, writes the original track, asks for the translations | 2 |
 | `TRANSLATION_POLL` | Reads the translation through the API of the translation service, with `api` or `both` | `WORKER_CONCURRENCY` (8) |
@@ -141,7 +143,7 @@ A job ends in one of three ways besides success:
 
 | Outcome | When | Attempt spent? | Comes back |
 |---|---|---|---|
-| Wait | The in-flight limit is reached; another service answers `429` or `503`; a polled transcription or translation has not ended | No | After 5 to 7.5 seconds, or after `POLL_INTERVAL_MS` to 1.5 times it for a poll. As often as needed |
+| Wait | Another service is busy (`408`, `425`, `429`, `503`) or refuses the key of this one (`401`, `403`); the file is not available yet; a polled transcription or translation has not ended | No | After 5 to 7.5 seconds when busy, a minute when the key is refused, 30 seconds for the file, or `POLL_INTERVAL_MS` to 1.5 times it for a poll. As often as needed |
 | Retry | Another service does not answer, takes longer than `SERVICE_TIMEOUT_MS`, or answers `5xx`, `409` or `412`; a caption changed while it was being stored; any other error inside the job, such as a database error | Yes | After a random wait: up to 2 seconds after the first attempt, up to 4 after the second, up to 8 after the third, doubling each time |
 | Fail the work | Another service answers that the file or request does not exist (`404`, `410`) or refuses the call (another `4xx`) | No | Never: the captioning fails with `<service>_not_found` or `<service>_rejected` |
 
@@ -168,7 +170,7 @@ An order `cancel_captioning` may arrive before the order `caption_file` it cance
 
 | What fails | What happens |
 |---|---|
-| Another service is busy | It answers `429` or `503`; the job waits 5 to 7.5 seconds without spending an attempt |
+| Another service is busy | It answers `408`, `425`, `429` or `503`; the job waits 5 to 7.5 seconds without spending an attempt |
 | Another service is down, slow or failing | The attempt is spent and the job is tried again after the growing wait above |
 | The file does not exist | The captioning fails with `file_manager_not_found`, or `file_manager_<code>` when the file manager refuses an order |
 | The read grant stopped working | The transcription service fails with `media_access_denied`; the captioning goes back to `waiting` and gets a new grant, up to `MEDIA_GRANT_RENEWALS` times (2) |
@@ -177,14 +179,14 @@ An order `cancel_captioning` may arrive before the order `caption_file` it cance
 | A result arrives twice, or out of order | Each message is applied once through the inbox, and each part once by its index; the same state is reached in any order |
 | A result arrives for a captioning that moved on | It is ignored |
 | A worker dies | Its jobs stay reserved until their *lease* (the reservation, five minutes with the default settings) expires; another worker then takes them, and the lost run counts as an attempt, so a job that keeps stopping its worker fails at `WORKER_MAX_ATTEMPTS`. A late result of the dead worker is discarded: only the worker that holds the lease can write it |
-| A job keeps waiting | Every wait is counted from the first one; after six hours of waits the job fails and says what it was waiting for |
+| A captioning waits too long | Its jobs wait as often as needed; the deadline of its stage sends the order again once and then fails it with `<stage>_timeout` |
 | A worker is stopped | It gives the jobs in flight ten seconds to finish and hands the rest back to the queue |
 | Two tracks end at the same moment | The row of the captioning is locked before it is closed, so exactly one closes it |
 | The message bus is down | Events and orders wait in the outbox; messages for this service wait in the broker. Nothing is lost |
 | The API restarts | Captionings are already stored; nothing is lost |
 
 > [!NOTE]
-> When the other services are reached only by the bus, nothing ends a captioning but their answer or a cancellation: there is no time limit. If an answer is lost, the captioning stays where it is. `SERVICES_TRANSPORT=both` adds a poll of their API after `POLL_FALLBACK_MS` for that case; see [Transports](page:concepts/transports).
+> When the other services are reached only by the bus and an answer is lost, the deadline of the stage sends the order again once and then fails the captioning with `<stage>_timeout`. `SERVICES_TRANSPORT=both` also polls their API after `POLL_FALLBACK_MS`; see [Transports](page:concepts/transports).
 
 ## What the service keeps and for how long
 

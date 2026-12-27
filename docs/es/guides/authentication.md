@@ -6,14 +6,24 @@ order: 10
 
 Cada llamada a la API, salvo las dos rutas de estado de salud, lleva una credencial en la cabecera `Authorization: Bearer <credential>`. La credencial es una clave de servicio creada por el operador o un token (JWT) de un proveedor de identidad. Esta guía crea y gestiona ambos. [Seguridad](page:concepts/security) explica cómo se comprueban.
 
+## Qué necesita
+
+| Qué | Por qué |
+|---|---|
+| La imagen del servicio, o los archivos de Compose del repositorio | Para ejecutar el comando `keys` |
+| Permiso de escritura en el archivo que indica `AUTH_KEYS_FILE` | Las claves se aceptan desde ese archivo |
+| Para los tokens, un proveedor de identidad y acceso a la configuración de la `api` | Para aceptar sus tokens |
+
 ## Crear una clave de servicio
 
 La imagen contiene un comando, `keys`, que crea una clave y la muestra. No escribe nada en ningún sitio.
 
-```bash
-docker run --rm ghcr.io/didactika/captioning-service:1.0.0 \
-  node dist/main.keys.js --id ingest --scopes captionings:read,captionings:write
-```
+1. Cree la clave con el comando `keys`:
+
+   ```bash
+   docker run --rm ghcr.io/didactika/captioning-service:1.0.0 \
+     node dist/main.keys.js --id ingest --scopes captionings:read,captionings:write
+   ```
 
 Con Docker Compose, desde `etc/compose`:
 
@@ -43,18 +53,21 @@ Entry for AUTH_KEYS_FILE:
 }
 ```
 
-Entregue la clave a quien vaya a usarla y añada la entrada a la lista `keys` del archivo que indica `AUTH_KEYS_FILE`:
+2. Entregue la clave a quien vaya a usarla.
+3. Añada la entrada a la lista `keys` del archivo que indica `AUTH_KEYS_FILE`:
 
-```json
-{
-  "keys": [
-    { "id": "admin", "hash": "$argon2id$…", "scopes": ["captionings:read", "captionings:write", "operations:read"] },
-    { "id": "ingest", "hash": "$argon2id$…", "scopes": ["captionings:read", "captionings:write"], "expires_at": "2027-12-31T00:00:00.000Z" }
-  ]
-}
-```
+   ```json
+   {
+     "keys": [
+       { "id": "admin", "hash": "$argon2id$…", "scopes": ["captionings:read", "captionings:write", "operations:read"] },
+       { "id": "ingest", "hash": "$argon2id$…", "scopes": ["captionings:read", "captionings:write"], "expires_at": "2027-12-31T00:00:00.000Z" }
+     ]
+   }
+   ```
 
 La API vuelve a leer el archivo cuando cambia, como máximo cada `AUTH_KEYS_RELOAD_SECONDS` (30 segundos). No hace falta reiniciar. Cada entrada admite exactamente los campos `id`, `hash`, `scopes` y, de forma opcional, `expires_at` y `disabled`; un archivo con cualquier otro campo, o que no es JSON válido, se rechaza entero y se mantienen las claves anteriores, con un error en el registro de la API.
+
+Resultado esperado: dentro de `AUTH_KEYS_RELOAD_SECONDS` la clave se acepta; véase [Comprobar una credencial](#comprobar-una-credencial).
 
 ### Elegir los ámbitos
 
@@ -78,19 +91,25 @@ Los subtitulados pertenecen a la identidad que los pidió. Tras una rotación, u
 
 ## Revocar una clave
 
-Retire su entrada del archivo o añádale `"disabled": true`. La API deja de aceptarla en la siguiente lectura del archivo, dentro de `AUTH_KEYS_RELOAD_SECONDS`, porque al leer el archivo también se olvidan las claves recordadas.
+1. Retire del archivo la entrada de la clave o añádale `"disabled": true`.
+
+Resultado esperado: la API deja de aceptarla en la siguiente lectura del archivo, dentro de `AUTH_KEYS_RELOAD_SECONDS`, porque al leer el archivo también se olvidan las claves recordadas.
 
 ## Aceptar tokens de un proveedor de identidad
 
-Configure, en la configuración de la `api`:
+1. Configure, en la configuración de la `api`:
 
-```bash
-AUTH_JWT_ISSUER=https://identity.example.org
-AUTH_JWT_AUDIENCE=captioning-service
-AUTH_JWT_JWKS_URL=https://identity.example.org/.well-known/jwks.json
-AUTH_JWT_ALGORITHMS=RS256
-AUTH_JWT_SCOPE_CLAIM=scope
-```
+   ```bash
+   AUTH_JWT_ISSUER=https://identity.example.org
+   AUTH_JWT_AUDIENCE=captioning-service
+   AUTH_JWT_JWKS_URL=https://identity.example.org/.well-known/jwks.json
+   AUTH_JWT_ALGORITHMS=RS256
+   AUTH_JWT_SCOPE_CLAIM=scope
+   ```
+
+2. Reinicie la `api`.
+
+Resultado esperado: una llamada con un token del emisor recibe respuesta; véase [Comprobar una credencial](#comprobar-una-credencial).
 
 | Variable | Significado |
 |---|---|
@@ -104,9 +123,13 @@ El token necesita `sub` y `exp`. Su identidad es `token:<sub>`, a la que pertene
 
 ## Comprobar una credencial
 
-```bash
-curl -i -H "authorization: Bearer svk_ingest.…" http://localhost:3000/v1/captionings?limit=1
-```
+1. Llame a la API con la credencial:
+
+   ```bash
+   curl -i -H "authorization: Bearer svk_ingest.…" http://localhost:3000/v1/captionings?limit=1
+   ```
+
+Resultado esperado: `200`. Cualquier otra respuesta indica qué falla:
 
 | Respuesta | Significado |
 |---|---|

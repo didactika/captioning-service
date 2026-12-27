@@ -35,7 +35,7 @@ It needs `operations:read`.
 | Field | Meaning |
 |---|---|
 | `type` | The job type: `CAPTIONING_START`, `MEDIA_PROVISION`, `TRANSCRIPTION_POLL`, `TRANSCRIPT_READY`, `TRANSLATION_POLL`, `TRANSLATION_READY`, `TRACK_PUBLICATION`, `RETRANSLATION`, `REMOTE_CANCELLATION`, `RETENTION_CLEANUP` |
-| `pending` | Waiting for a worker, including jobs that wait for the in-flight limits or for the next poll |
+| `pending` | Waiting for a worker, including jobs that wait for the next poll or for another service |
 | `processing` | Being run now |
 | `retrying` | Failed at least once and waiting for their next attempt |
 | `failed` | Ran out of attempts, still within `RETENTION_FAILED_JOB_DAYS` |
@@ -44,7 +44,7 @@ It needs `operations:read`.
 How to read it:
 
 - Many captionings in `transcription_requested` or `translation_requested`: they are in the queue of the transcription or translation service, which works at the pace of its engine. Their `/v1/operations/queue` and engine capacity tell how fast.
-- Many `TRANSCRIPT_READY` pending: the in-flight limit of translation is reached.
+- Many `TRANSCRIPT_READY` or `TRANSLATION_READY` pending: results arrive faster than the worker takes them; check that it runs and that its database answers.
 - Many `TRANSCRIPTION_POLL` or `TRANSLATION_POLL` pending: normal with `api` or `both`; each captioning in flight has one, due at its next interval.
 - `retrying` growing: another service fails or does not answer. The metrics say which.
 - `REMOTE_CANCELLATION` retrying or failed: with `SERVICES_TRANSPORT=api`, the transcription or translation service could not be told that a canceled captioning no longer needs its work. The captioning is canceled anyway; the other service finishes that work for nothing.
@@ -94,7 +94,7 @@ service_messages_reconnections_last_hour 0
 service_queue_pending 18
 service_queue_processing 6
 service_queue_failed 0
-service_calls_last_hour{service=\"file-manager\"} 64
+service_calls_last_hour{service="file-manager"} 64
 service_calls_failed_last_hour{service="file-manager"} 2
 service_call_average_ms{service="file-manager"} 120
 ```
@@ -118,7 +118,7 @@ The calls to other services are also logged in the database (`operations.service
 
 ## Audit
 
-The API writes an audit line for every new captioning asked for through it (`request_captioning`), every cancellation through it (`cancel_captioning`) and every refused call (`unauthorized`, `forbidden`), with the identity, the route or captioning and the result. The lines are kept in `operations.audit_log` for `RETENTION_AUDIT_DAYS` (365).
+The API writes an audit line for every new captioning asked for through it (`request_captioning`), every retry of a language (`retry_language`), every cancellation (`cancel_captioning`), every review decision (`approve_captioning`, `retranscribe_captioning`, `reject_captioning`) and every refused call (`unauthorized`, `forbidden`), with the identity, the route or captioning and the result. The lines are kept in `operations.audit_log` for `RETENTION_AUDIT_DAYS` (365).
 
 ## What is kept and for how long
 
@@ -133,6 +133,8 @@ The worker deletes what has passed its retention once every `RETENTION_INTERVAL_
 | Audit lines | `operations.audit_log` | 365 days | `RETENTION_AUDIT_DAYS` |
 | Messages sent, and messages received and handled | `resilientmq.outbox_events`, `resilientmq.inbox_events` | 7 days | `RETENTION_MESSAGE_DAYS` |
 | Messaging metrics | `resilientmq.metric_events` | 30 days | `RETENTION_METRIC_DAYS` |
+| Identifiers of the captionings that retention removed, so that they are not accepted again | `captioning.captioning_tombstone` | 365 days | `RETENTION_TOMBSTONE_DAYS` |
+| Marks of deleted files and media, for a deletion that arrives before what it deletes | `operations.deleted_record` | 24 hours | `DELETED_RECORD_RETENTION_MS` |
 
 With `EXISTING_AUTO_CAPTIONS=keep`, the memory of which files were captioned lives in the captionings: once a captioning is deleted by retention, its file may be captioned again.
 

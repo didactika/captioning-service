@@ -55,7 +55,7 @@ Un problema nunca lleva una traza de pila ni datos internos.
 | 404 | `not_found` | El subtitulado no existe o pertenece a otro solicitante (para cancelar o reintentar, tenga los ámbitos que tenga); el subtitulado no tiene ese idioma; o la ruta no existe | No | Compruebe el `uuid` y el idioma, o use una clave con `captionings:read_all` |
 | 404 | `content_not_kept` | `GET .../languages/{language}/content` para un idioma cuyo texto ya no se conserva: se guardó o falló y ningún reintento puede necesitarlo (`content_kept: false`) | No | Lea el subtítulo en el gestor de archivos |
 | 405 | `method_not_allowed` | La ruta no admite ese método | No | Corrija el método |
-| 409 | `request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid` | No | Use otro uuid |
+| 409 | `request_uuid_taken` | Otro solicitante ya usó este `request.uuid`, o era de un subtitulado que borró la retención | No | Use otro uuid |
 | 409 | `captioning_in_progress` | El archivo ya tiene un subtitulado sin terminar, de `waiting` a `publishing`, o en `needs_review`; `detail` indica `The file already has a captioning in progress; cancel it or wait for it to end.` También lo responde un reintento cuando reabrir su subtitulado dejaría al archivo con dos en curso | Sí, cuando haya terminado | Espere a que termine o cancélelo |
 | 409 | `language_not_failed` | `POST .../languages/{language}/retry` para un idioma que no está `failed`, también el segundo de dos reintentos enviados a la vez | No | Lea el idioma; solo se reintenta uno fallido |
 | 409 | `language_not_retryable` | El idioma está fallido pero no se puede reintentar: una revisión lo rechazó a él o a su original, el texto de la voz ya no se conserva, o el subtitulado falló antes de que existiera ese texto (falló su transcripción) | No | Pida de nuevo el subtitulado del archivo, con un `request.uuid` nuevo |
@@ -121,7 +121,7 @@ Cuando no se guardó ni se conservó ningún idioma, el subtitulado falla con el
 
 ## Motivos de fallo de un idioma
 
-Un idioma que falla tiene su propio `failure`, el objeto de arriba con `cause`: `track` cuando falló por sí mismo y el subtitulado siguió con los demás, `captioning` cuando el subtitulado falló o se canceló con el idioma abierto. Aparece en `languages[].failure`, en el evento `caption_failed` y, como `reason_code`, en la lista de idiomas de `captioning_completed`. Su `retryable` es siempre `false`, porque habla de volver a pedir el subtitulado entero: un idioma fallido se vuelve a pedir por separado con `POST /v1/captionings/{uuid}/languages/{language}/retry` (véase [Seguir y cancelar](page:guides/follow-and-cancel)), sea cual sea su motivo, salvo `review_rejected`.
+Un idioma que falla tiene su propio `failure`, el objeto de arriba con `cause`: `track` cuando falló por sí mismo y el subtitulado siguió con los demás, `captioning` cuando el subtitulado falló o se canceló con el idioma abierto. Aparece en `languages[].failure`, en el evento `caption_failed` y, como `reason_code`, en la lista de idiomas de `captioning_completed`. Su `retryable` es siempre `false`, porque habla de volver a pedir el subtitulado entero: un idioma fallido se vuelve a pedir por separado con `POST /v1/captionings/{uuid}/languages/{language}/retry` (véase [Reintentar un idioma](page:guides/retry-a-language)), sea cual sea su motivo, salvo `review_rejected`.
 
 | `reason_code` | Significado | Qué hacer |
 |---|---|---|

@@ -13,8 +13,8 @@ The three services are documented on this portal: the file manager service, the 
 | Step | This service | The other service | Captioning status |
 |---|---|---|---|
 | 1. A medium is available | Stores a captioning and queues its start | The file manager publishes `file_available`, or someone asks through the API or the order `caption_file` | `waiting` |
-| 2. Read grant | Asks for a read grant of the audio | The file manager makes an address that reads the lightest rendition with audio for `MEDIA_GRANT_SECONDS` | `waiting` |
-| 3. Transcription | Sends that address to the transcription service | The transcription service queues it, reads the audio and writes the speech as segments | `transcription_requested`, then `transcribing`, then `transcribed` |
+| 2. Read grant | Asks for a read grant of the audio: before the transcription, or when the transcription service asks for the medium (the default by the bus) | The file manager makes an address that reads the lightest rendition with audio for `MEDIA_GRANT_SECONDS` | `waiting`, or `transcription_requested` on demand |
+| 3. Transcription | Sends the request to the transcription service, with that address or without it (on demand) | The transcription service queues it, reads the audio and writes the speech as segments | `transcription_requested`, then `transcribing`, then `transcribed` |
 | 4. Original track | Writes the transcript as WebVTT and stores it | The file manager stores the caption `es-auto` (for Spanish speech) | `translation_requested`, or `publishing` when there is nothing to translate |
 | 5. Translation | Sends the segments for every other target language | The translation service queues them and translates them, keeping their times | `translation_requested`, then `translating` |
 | 6. Translated tracks | Writes each language as WebVTT and stores it | The file manager stores `en-auto`, `pt-auto`… | `translating`, then `publishing` once every text is ready |
@@ -39,13 +39,13 @@ Before anything is sent for it, its start checks that the file is available. The
 
 ## 2. Read grant: how the audio reaches transcription
 
-The captioning service never reads, copies or passes on the media. It hands the transcription service one address, a *read grant*, which the file manager makes for one rendition of one file and which works only until it expires. The grant is made just before the transcription is asked for, never when the captioning is stored, so it does not expire while the captioning waits in the queue.
+The captioning service never reads, copies or passes on the media. It hands the transcription service one address, a *read grant*, which the file manager makes for one rendition of one file and which works only until it expires. The grant is made only when it is needed, never when the captioning is stored: on demand, when the transcription service asks for the medium; otherwise just before the transcription is asked for.
 
-The `worker` asks at once, whatever how many captionings the transcription service already has: that service keeps the queue, with the API requests ahead of the orders. By the bus the medium is given on demand (`media_requested`, then `provide_media` with a read grant of one hour).
+The `worker` asks for the transcription at once, however many captionings the transcription service already has: that service keeps the queue, with the API requests ahead of the orders. By the bus the medium is given on demand (`media_requested`, then `provide_media` with a read grant of one hour). The two sections below describe how the grant is obtained.
 
 ### With `FILE_MANAGER_TRANSPORT=bus` (the default)
 
-1. The worker sends the order `issue_read_grant` to the file manager, with the file, the rendition and `expires_in_seconds` set to `MEDIA_GRANT_SECONDS` (21600, six hours, by default). The rendition is always `audio`, which lets the file manager choose its lightest rendition with audio, for the first grant and for every renewal: the key a grant named belongs to the provider of the file manager and is never asked for. The order carries `requester: "captioning"` (the `EVENT_NAMESPACE` of this service) and, in `request.reference`, the `uuid` of the captioning.
+1. The worker sends the order `issue_read_grant` to the file manager, with the file, the rendition and `expires_in_seconds` set to `MEDIA_GRANT_SECONDS` (3600, one hour, by default). The rendition is always `audio`, which lets the file manager choose its lightest rendition with audio, for the first grant and for every renewal: the key a grant named belongs to the provider of the file manager and is never asked for. The order carries `requester: "captioning"` (the `EVENT_NAMESPACE` of this service) and, in `request.reference`, the `uuid` of the captioning.
 2. The file manager answers with the event `read_grant_issued`, whose `grant.url` is the address and `grant.rendition` the rendition it reads. When the file manager has the public key of this service, `grant.url` travels sealed, so that only this service can read it; every service bound to `read_grant_issued` sees the event.
 3. The `subscriber` takes only answers whose `requester` is its own `EVENT_NAMESPACE`; answers to other services are ignored. It matches the answer to the captioning by `request.reference` and, if the captioning is still `waiting`, queues the start again with the grant. That second run sends the transcription.
 
@@ -55,18 +55,18 @@ If the file manager answers `read_grant_refused`:
 - with a refusal it marks as retryable (`retries_exhausted`), the grant is asked for again one minute later, up to `MEDIA_GRANT_RENEWALS` times; an order for a file whose content has not arrived is not refused, its contract says: it waits;
 - with any other refusal, the captioning fails with `file_manager_<reason_code>`.
 
-No address or key of the file manager is needed.
+No address or key of the file manager is needed, unless grants are revoked through its API (see [Transports](page:concepts/transports)).
 
 ### With `FILE_MANAGER_TRANSPORT=api`
 
-1. The worker asks for the grant with `POST /v1/files/{uuid}/grants` and `rendition: audio`: the file manager chooses the lightest rendition with audio and names it in its answer, which the captioning only keeps to trace it: every later grant asks for `audio` again. When the library of the file is not known yet, the worker first reads it with `GET /v1/files/{uuid}`. A file without audio (`422 no_audio`) fails the captioning with `file_manager_no_audio`.
-2. It asks for the grant with `POST /v1/files/{uuid}/grants`, giving `rendition: audio` and `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), and takes the `url` of the answer.
+1. When the library of the file is not known yet, the worker reads it with `GET /v1/files/{uuid}`.
+2. It asks for the grant with `POST /v1/files/{uuid}/grants`, giving `rendition: audio` and `expires_in_seconds` (`MEDIA_GRANT_SECONDS`), and takes the `url` of the answer. The file manager chooses the lightest rendition with audio and names it in its answer, which the captioning only keeps to trace it: every later grant asks for `audio` again. A file without audio (`422 no_audio`) fails the captioning with `file_manager_no_audio`.
 
 Both calls use the key of `FILE_MANAGER_KEY_FILE`, which needs the scopes `files:read` and `grants:create` of the file manager.
 
 ### What the address is and who reads it
 
-The address of a grant belongs to the file manager. When the transcription service fetches it, the file manager answers by redirecting it to the storage provider where the content is kept, and the transcription service reads the content from there. The transcription service is given only that address, in `media.url` of its request, and reads only the audio of the rendition the grant names.
+The address of a grant belongs to the file manager. When the transcription service fetches it, the file manager answers by redirecting it to the storage provider where the content is kept, and the transcription service reads the content from there. The transcription service is given only that address, in `media.url` of `transcribe_media` or `provide_media` (or of its request through the API), and reads only the audio of the rendition the grant names.
 
 The transcription service checks every address it is given against its own list of allowed media hosts. That list must include the host of the file manager and the host of the storage provider the file manager redirects to; otherwise the transcription service refuses the address.
 
@@ -165,13 +165,13 @@ When the last language ends, the captioning closes: `completed` when at least on
 
 ## 8. Retry
 
-A failed language is asked for again with `POST /v1/captionings/{uuid}/languages/{language}/retry` (see [Follow and cancel](page:guides/follow-and-cancel)):
+A failed language is asked for again with `POST /v1/captionings/{uuid}/languages/{language}/retry` (see [Retry a language](page:guides/retry-a-language)):
 
 - A translation is translated again from the text of the original, kept for that: a job `RETRANSLATION` sends a request of its own, with a new `request.uuid` derived from the captioning, the language and its attempt, and that one language as target. Its answers change only that language.
 - The original is stored again, when its store failed.
 - A captioning that had ended moves back to `translation_requested` or `publishing`, with the reason in its history, and closes again by the same rules once its languages end, with a new `captioning_completed` or `captioning_failed`.
 
-A captioning whose transcription failed has no text to retry from: it is asked for again as a whole. The parts of results still kept are deleted, and the read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set.
+A captioning whose transcription failed has no text to retry from: it is asked for again as a whole. The parts of results still kept are deleted, and the read grants of the captioning are revoked: with the order `revoke_read_grant` when the file manager is reached by the bus and `FILE_MANAGER_REVOKES_BY_BUS` is `true`, otherwise through its API when `FILE_MANAGER_URL` is set.
 
 ## When a service is down
 
@@ -198,4 +198,4 @@ Every captioning is sent at once: the queues are those of the transcription and 
 
 ## Cancellation
 
-A captioning canceled, or whose file the file manager deleted (`file_deleted`), tells the service working on it: the transcription service while it is transcribing, the translation service while it is translating. With orders on the bus it sends `cancel_transcription` or `cancel_translation`; with `SERVICES_TRANSPORT=api` a `REMOTE_CANCELLATION` job calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A call through their API that was on its way when the captioning was canceled is canceled as soon as it returns. The read grants of the captioning are revoked through the API of the file manager when `FILE_MANAGER_URL` is set. A `REMOTE_CANCELLATION` that fails waits longer each round, up to twelve hours, and after the last the operators get `notification_generated` with `remote_cancel_undelivered`. Each language that had not ended is canceled, with `caption_canceled`. Whatever the other services still produce for it is discarded when it arrives, except a caption the file manager stored meanwhile: the attachment exists, so the language is recorded `stored` and `caption_published` says `after_end`. See [Follow and cancel](page:guides/follow-and-cancel).
+A captioning canceled, or whose file the file manager deleted (`file_deleted`), tells the service working on it: the transcription service while it is transcribing, the translation service while it is translating. With orders on the bus it sends `cancel_transcription` or `cancel_translation`; with `SERVICES_TRANSPORT=api` a `REMOTE_CANCELLATION` job calls `DELETE /v1/transcriptions/{uuid}` or `DELETE /v1/translations/{uuid}`. A call through their API that was on its way when the captioning was canceled is canceled as soon as it returns. The read grants of the captioning are revoked: with the order `revoke_read_grant` when the file manager is reached by the bus and `FILE_MANAGER_REVOKES_BY_BUS` is `true`, otherwise through its API when `FILE_MANAGER_URL` is set. A `REMOTE_CANCELLATION` that fails waits longer each round, up to twelve hours, and after the last the operators get `notification_generated` with `remote_cancel_undelivered`. Each language that had not ended is canceled, with `caption_canceled`. Whatever the other services still produce for it is discarded when it arrives, except a caption the file manager stored meanwhile: the attachment exists, so the language is recorded `stored` and `caption_published` says `after_end`. See [Follow and cancel](page:guides/follow-and-cancel).

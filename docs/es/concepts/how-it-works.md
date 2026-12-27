@@ -11,7 +11,8 @@ Esta página sigue un subtitulado desde que se pide hasta que termina, desde el 
 ```text
 requester / file manager ──POST /v1/captionings, caption_file or file_available──► api / subscriber
         captioning waiting + CAPTIONING_START                                            ──► captioning_started
-worker ──CAPTIONING_START──► read grant of the audio, transcribe_media ──► transcribing
+worker ──CAPTIONING_START──► transcribe_media ──► transcription_requested ──► transcribing
+transcription service asks for the medium ──► MEDIA_PROVISION: read grant, provide_media
 transcription result (events or polling) ──► subscriber / worker ──► TRANSCRIPT_READY
 worker ──TRANSCRIPT_READY──► original track ready; translate_content ──► translating
 translation results (per language) ──► subscriber / worker ──► TRANSLATION_READY per language
@@ -57,9 +58,9 @@ La transcripción llega como el evento `transcription_completed`, a veces en var
 1. une las partes en orden y comprueba su huella; si no coincide, el subtitulado falla con `transcription_result_mismatch`;
 2. completa el subtitulado sin pistas cuando la transcripción no tiene segmentos, porque el medio no contiene voz;
 3. si los tiene, toma el idioma de la voz, escribe la pista original como WebVTT en el estado `ready` y pone en cola su `TRACK_PUBLICATION`;
-4. si hay idiomas de destino distintos del de la voz, los pide al servicio de traducción enseguida (`translation_requested`, y `translating` cuando publica `translation_started`), crea una pista `pending` por idioma,
+4. si hay idiomas de destino distintos del de la voz, los pide enseguida al servicio de traducción (`translation_requested`, y después `translating` cuando este publica `translation_started`) y crea una pista `pending` por idioma.
 
-Un subtitulado sin ningún otro idioma al que traducir se queda en `transcribing` hasta que se guarda su pista original, y después se completa.
+Un subtitulado sin ningún otro idioma al que traducir pasa a `publishing` hasta que se guarda su pista original, y entonces se completa.
 
 ### 4. Traducciones
 
@@ -121,7 +122,8 @@ Un subtitulado termina exactamente con uno de estos tres eventos. Un idioma fall
 
 | Trabajo | Qué hace | A la vez por worker |
 |---|---|---|
-| `CAPTIONING_START` | Obtiene el permiso de lectura y pide la transcripción | `WORKER_PLAN_CONCURRENCY` (2) |
+| `CAPTIONING_START` | Pide la transcripción, tras obtener un permiso de lectura cuando el medio no se entrega cuando se pide | `WORKER_PLAN_CONCURRENCY` (2) |
+| `MEDIA_PROVISION` | Obtiene el permiso de lectura que pidió el servicio de transcripción y envía su dirección con `provide_media` | `WORKER_PLAN_CONCURRENCY` (2) |
 | `TRANSCRIPTION_POLL` | Lee la transcripción a través de la API del servicio de transcripción, con `SERVICES_TRANSPORT` `api` o `both` | `WORKER_CONCURRENCY` (8) |
 | `TRANSCRIPT_READY` | Une la transcripción, escribe la pista original y pide las traducciones | 2 |
 | `TRANSLATION_POLL` | Lee la traducción a través de la API del servicio de traducción, con `api` o `both` | `WORKER_CONCURRENCY` (8) |
@@ -141,7 +143,7 @@ Además de terminar con éxito, un trabajo termina de una de estas tres formas:
 
 | Resultado | Cuándo | Gasta un intento | Vuelve |
 |---|---|---|---|
-| Espera | Se ha alcanzado el límite de trabajos en curso; otro servicio responde `429` o `503`; una transcripción o una traducción consultada periódicamente no ha terminado | No | Tras 5 a 7.5 segundos, o tras entre `POLL_INTERVAL_MS` y 1.5 veces ese valor en una consulta periódica. Tantas veces como haga falta |
+| Espera | Otro servicio está ocupado (`408`, `425`, `429`, `503`) o rechaza la clave de este (`401`, `403`); el archivo todavía no está disponible; una transcripción o traducción consultada no ha terminado | No | Tras 5 a 7.5 segundos si está ocupado, un minuto si se rechaza la clave, 30 segundos por el archivo, o `POLL_INTERVAL_MS` a 1.5 veces ese valor en una consulta. Las veces que haga falta |
 | Reintento | Otro servicio no responde, tarda más de `SERVICE_TIMEOUT_MS` o responde `5xx`, `409` o `412`; un subtítulo cambió mientras se guardaba; cualquier otro error dentro del trabajo, como un error de la base de datos | Sí | Tras una espera aleatoria: hasta 2 segundos después del primer intento, hasta 4 después del segundo, hasta 8 después del tercero, duplicándose cada vez |
 | Fallo del trabajo | Otro servicio responde que el archivo o la solicitud no existe (`404`, `410`) o rechaza la llamada (otro `4xx`) | No | Nunca: el subtitulado falla con `<service>_not_found` o `<service>_rejected` |
 
@@ -168,7 +170,7 @@ Una orden `cancel_captioning` puede llegar antes que la orden `caption_file` que
 
 | Qué falla | Qué ocurre |
 |---|---|
-| Otro servicio está ocupado | Responde `429` o `503`; el trabajo espera de 5 a 7.5 segundos sin gastar un intento |
+| Otro servicio está ocupado | Responde `408`, `425`, `429` o `503`; el trabajo espera de 5 a 7.5 segundos sin gastar un intento |
 | Otro servicio está caído, lento o fallando | Se gasta el intento y el trabajo se vuelve a intentar tras la espera creciente descrita arriba |
 | El archivo no existe | El subtitulado falla con `file_manager_not_found`, o con `file_manager_<code>` cuando el gestor de archivos rechaza una orden |
 | El permiso de lectura dejó de funcionar | El servicio de transcripción falla con `media_access_denied`; el subtitulado vuelve a `waiting` y obtiene un permiso nuevo, hasta `MEDIA_GRANT_RENEWALS` veces (2) |
@@ -177,14 +179,14 @@ Una orden `cancel_captioning` puede llegar antes que la orden `caption_file` que
 | Un resultado llega dos veces o desordenado | Cada mensaje se aplica una sola vez a través de la bandeja de entrada, y cada parte una sola vez por su índice; se llega al mismo estado en cualquier orden |
 | Llega un resultado para un subtitulado que ya ha avanzado | Se ignora |
 | Un worker muere | Sus trabajos siguen reservados hasta que caduca su *reserva* (cinco minutos con los ajustes predeterminados); entonces los toma otro worker, y la ejecución perdida cuenta como intento, así que un trabajo que tumba una y otra vez a su worker falla al llegar a `WORKER_MAX_ATTEMPTS`. Un resultado tardío del worker muerto se descarta: solo puede escribirlo el worker que tiene la reserva |
-| Un trabajo no deja de esperar | Cada espera cuenta desde la primera; tras seis horas esperando el trabajo falla y dice qué esperaba |
+| Un subtitulado espera demasiado | Sus trabajos esperan las veces que haga falta; al vencer el plazo de su etapa se reenvía una vez la orden y después falla con `<etapa>_timeout` |
 | Se detiene un worker | Da diez segundos a los trabajos en curso para terminar y devuelve el resto a la cola |
 | Dos pistas terminan en el mismo instante | La fila del subtitulado se bloquea antes de cerrarlo, así que exactamente una de las dos lo cierra |
 | El bus de mensajes no está disponible | Los eventos y las órdenes esperan en la bandeja de salida; los mensajes para este servicio esperan en el broker de mensajes. No se pierde nada |
 | La API se reinicia | Los subtitulados ya están guardados; no se pierde nada |
 
 > [!NOTE]
-> Cuando a los otros servicios solo se llega por el bus, nada termina un subtitulado salvo su respuesta o una cancelación: no hay límite de tiempo. Si se pierde una respuesta, el subtitulado se queda donde está. `SERVICES_TRANSPORT=both` añade para ese caso una consulta periódica a su API tras `POLL_FALLBACK_MS`; véase [Transportes](page:concepts/transports).
+> Cuando a los otros servicios se llega solo por el bus y se pierde una respuesta, al vencer el plazo de la etapa se reenvía una vez la orden y después el subtitulado falla con `<etapa>_timeout`. `SERVICES_TRANSPORT=both` además consulta su API pasado `POLL_FALLBACK_MS`; véase [Transportes](page:concepts/transports).
 
 ## Qué guarda el servicio y durante cuánto tiempo
 

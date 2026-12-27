@@ -31,13 +31,13 @@ Because the models did no real work, the figures are what the four services add 
 
 - Around the models, the chain takes a few seconds per captioning: 3.9 seconds for one audio, and 12.7 seconds for ten at once. With real models, the time of a captioning is that of the transcription and the translation of its audio; the services add little to it.
 - Ten captionings started at once by new files completed together, every track stored, on the same machine as everything else.
-- Each process of the captioning service stayed under 100 MiB after the run, which fits the requests and limits of the Kubernetes base (128 to 256 MiB requested, 256 to 768 MiB allowed).
+- Each process of the captioning service stayed under 100 MiB after the run, which fits the requests and limits of the Kubernetes base (128 to 256 MiB requested, 512 to 768 MiB allowed).
 
 ## What they do not say
 
 - They do not measure the transcription or translation engines with real models, whose time and memory are measured in the studies of those services.
 - They come from one machine with every service on it, so they include no network latency between machines.
-- They cover at most ten captionings at once; the sources do not say which in-flight limits were set for the run.
+- They cover at most ten captionings at once.
 
 ## Recommended configuration
 
@@ -94,7 +94,7 @@ The time of one captioning in this run is that of the queue it waits in, not of 
 ### Recommended configuration
 
 - `DB_CONNECTION_LIMIT`: 10 is enough for the `subscriber` and the `publisher`; give the `worker` 20 when `WORKER_CONCURRENCY` stays at 8.
-- Memory: under a bulk the `subscriber` and the `publisher` reached 300 to 400 MiB on this machine, above the 256 MiB limit of the Kubernetes base; give them 512 MiB.
+- Memory: under a bulk the `subscriber` and the `publisher` reached 300 to 400 MiB on this machine, above the 256 MiB limit the Kubernetes base had when this was measured; the base now gives them 512 MiB.
 - `WORKER_PLAN_CONCURRENCY` 8 instead of 2 shortened the run of 450 by 8 % only: the queues of the other services and the commits are what bound it, so the default stays.
 
 ### How to repeat it

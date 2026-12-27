@@ -26,6 +26,9 @@ Esta página instala el servicio desde su repositorio. La primera parte usa Dock
 
 Ambas se ejecutan con el usuario `node`, no como root. La imagen de ejecución arranca la API de forma predeterminada (`node dist/main.api.js`); cada proceso se elige mediante su comando.
 
+> [!IMPORTANT]
+> Esta documentación describe la rama `main` del repositorio, que tiene cambios que las imágenes publicadas `1.0.0` no incluyen. Para ejecutar lo que aquí se describe, construya las imágenes desde el repositorio: añada `--build` a los comandos `docker compose up` de más abajo. Véase [Compatibilidad](page:reference/compatibility).
+
 ## Docker Compose
 
 ### 1. Preparar la configuración
@@ -45,7 +48,8 @@ cp captioning-service.env.example captioning-service.env
 | `EVENTS_ENABLED`, `EVENT_NAMESPACE` | `true`, `captioning` | Eventos y órdenes en el bus |
 | `RABBITMQ_URL` | `amqp://captioning:change-me@rabbitmq:5672` | El contenedor de RabbitMQ del archivo de Compose |
 | `SERVICES_TRANSPORT`, `FILE_MANAGER_TRANSPORT` | `bus`, `bus` | A todos los demás servicios se llega mediante órdenes en el bus |
-| `FILE_MANAGER_URL`, `TRANSCRIPTION_URL`, `TRANSLATION_URL` | `https://files.example.org`, etc. | Las API de los otros servicios. No se usan con `bus`; sustitúyalas por sus direcciones si usa `api` o `both` |
+| `FILE_MANAGER_REVOKES_BY_BUS` | `true` | Revocar con la orden `revoke_read_grant` los permisos de lectura de un subtitulado terminado. Póngala en `false` mientras el gestor de archivos no acepte esa orden |
+| `FILE_MANAGER_URL`, `TRANSCRIPTION_URL`, `TRANSLATION_URL` | `https://files.example.org` y similares | Las API de los otros servicios. Las dos últimas no se usan con `bus`; la primera sirve solo para revocar permisos cuando `FILE_MANAGER_REVOKES_BY_BUS` es `false`. Sustitúyalas por sus direcciones |
 | `FILE_MANAGER_KEY_FILE`, `TRANSCRIPTION_KEY_FILE`, `TRANSLATION_KEY_FILE` | Archivos dentro de `/run/secrets/captioning-service/` | Las claves que le dieron los otros servicios |
 | `DEFAULT_TARGET_LANGUAGES` | `en,fr,pt` | Cada archivo se subtitula al inglés, al francés y al portugués, además del idioma de su voz |
 
@@ -62,7 +66,7 @@ echo "svk_captioning.…" > secrets/translation-key
 
 La carpeta `secrets` se monta en solo lectura en cada contenedor, en `/run/secrets/captioning-service`. Cada archivo contiene la clave de servicio que el gestor de archivos, el servicio de transcripción y el servicio de traducción crearon para el servicio de subtitulado.
 
-El `worker` solo lee una clave cuando el transporte de su servicio usa la API: la del gestor de archivos con `FILE_MANAGER_TRANSPORT=api`, y las de transcripción y traducción con `SERVICES_TRANSPORT` `api` o `both`. Si todo va por el bus, los tres archivos no se leen y pueden omitirse.
+El `worker` lee las claves de transcripción y de traducción solo cuando `SERVICES_TRANSPORT` es `api` o `both`. La clave del gestor de archivos la lee siempre que `FILE_MANAGER_URL` tiene valor, como en el ejemplo, así que conserve ese archivo o quite `FILE_MANAGER_URL` y `FILE_MANAGER_KEY_FILE` de la configuración.
 
 ### 3. Crear una clave de servicio para la API
 
@@ -222,6 +226,6 @@ El overlay de ejemplo configura `TRUST_PROXY=true`, porque a la API se llega a t
 
 ## Actualización
 
-1. Lea `CHANGELOG.md` para la versión.
+1. Lea `CHANGELOG.md` para la versión y [Compatibilidad](page:reference/compatibility).
 2. Ejecute la imagen de migración de la versión nueva antes de que arranquen los procesos de la versión nueva. Con Docker Compose, `docker compose pull` y `docker compose --profile events up -d` hacen ambas cosas, porque todos los procesos esperan a `migrate`. Con Kubernetes, cambie las etiquetas de las imágenes en el overlay; el job de migración tiene el mismo nombre en todas las versiones, así que borre el job terminado de la versión anterior antes de aplicar.
 3. Los procesos se detienen de forma ordenada con `SIGTERM`: el `worker` termina o devuelve sus trabajos en diez segundos, y el `subscriber` y el `publisher` terminan los mensajes que tienen. No se pierde nada de lo que está en cola: los trabajos y los mensajes viven en la base de datos.

@@ -38,10 +38,10 @@ The scopes come from the claim named by `AUTH_JWT_SCOPE_CLAIM` (`scope`), as a l
 
 | Scope | Allows |
 |---|---|
-| `captionings:read` | List and read the own captionings |
-| `captionings:write` | Ask for and cancel captionings |
-| `captionings:review` | Approve, transcribe again or reject the captionings of every requester that wait for a review |
-| `captionings:read_all` | Read and cancel the captionings of every requester, also those started by orders or by new files |
+| `captionings:read` | List and read the own captionings and the text of their languages, and read the contracts of the service |
+| `captionings:write` | Ask for and cancel captionings, and retry their failed languages |
+| `captionings:review` | Approve, transcribe again or reject the captionings of every requester that wait for a review, and read the text of their languages |
+| `captionings:read_all` | Read the captionings of every requester, also those started by orders or by new files. It does not allow canceling or retrying them |
 | `operations:read` | Read the queue and the metrics |
 
 A credential without the scope of a route gets `403 insufficient_scope`, and `detail` names the scope. A route that forgot to name its scope is closed, not open.
@@ -52,8 +52,8 @@ Every captioning belongs to the identity that started it: `key:<id>` for a servi
 
 - A requester sees, lists, reads and cancels only its own captionings.
 - A captioning of another requester answers `404`, as if it did not exist, so that nobody learns what exists by asking.
-- With `captionings:read_all`, a requester sees every captioning, and may cancel any of them with `captionings:write` as well.
-- A `request.uuid` already used by another requester answers `409 request_uuid_taken`, unless the caller has `captionings:read_all`, in which case it answers that captioning.
+- With `captionings:read_all`, a requester sees every captioning; it still cancels and retries only its own.
+- A `request.uuid` already used by another requester, or by a captioning that retention removed, answers `409 request_uuid_taken`, with or without `captionings:read_all`.
 
 ## Limits on requests
 
@@ -97,19 +97,19 @@ With the transports that use their APIs, the `worker` calls the file manager, th
 
 | Service | Scopes | Needed with |
 |---|---|---|
-| File manager | `files:read`, `grants:create`, `attachments:write` | `FILE_MANAGER_TRANSPORT=api` |
+| File manager | `files:read`, `grants:create`, `attachments:write` | `FILE_MANAGER_TRANSPORT=api`, or `bus` with `FILE_MANAGER_URL` set to revoke grants through the API |
 | Transcription | `transcriptions:read`, `transcriptions:write` | `SERVICES_TRANSPORT` `api` or `both` |
 | Translation | `translations:read`, `translations:write` | `SERVICES_TRANSPORT` `api` or `both` |
 
-Keep each key in a file of its own from a secret of the platform and point `FILE_MANAGER_KEY_FILE`, `TRANSCRIPTION_KEY_FILE` and `TRANSLATION_KEY_FILE` at them. The variables `FILE_MANAGER_KEY`, `TRANSCRIPTION_KEY` and `TRANSLATION_KEY` take the key itself and are read only when the file variable is not set; prefer the files, which keep secrets out of the environment. Each key is read only when its transport uses it, once, when the worker starts: after changing one, restart the worker.
+Keep each key in a file of its own from a secret of the platform and point `FILE_MANAGER_KEY_FILE`, `TRANSCRIPTION_KEY_FILE` and `TRANSLATION_KEY_FILE` at them. The variables `FILE_MANAGER_KEY`, `TRANSCRIPTION_KEY` and `TRANSLATION_KEY` take the key itself and are read only when the file variable is not set; prefer the files, which keep secrets out of the environment. The transcription and translation keys are read only when `SERVICES_TRANSPORT` uses their APIs, and the file manager key whenever `FILE_MANAGER_URL` is set; each is read once, when the worker starts: after changing one, restart the worker.
 
 ## The address of the media
 
 The address of a read grant lets whoever holds it read the media of a file until it expires. The service handles it with care:
 
-- it is made just before the transcription is asked for, valid for `MEDIA_GRANT_SECONDS` (six hours by default), never earlier;
+- it is made when it is needed, never earlier: when the transcription service asks for the medium (the default by the bus), or just before the transcription is asked for; it is valid for `MEDIA_GRANT_SECONDS` (one hour by default);
 - it names one rendition, the lightest one with audio, so the transcription service can read only that;
-- on the bus, it can travel sealed both ways: from the file manager to this service in `grant.url` of `read_grant_issued`, and from this service to the transcription service in `media.url` of `transcribe_media`. Every service bound to `read_grant_issued` sees that event, which is why the address should be sealed;
+- on the bus, it can travel sealed both ways: from the file manager to this service in `grant.url` of `read_grant_issued`, and from this service to the transcription service in `media.url` of `transcribe_media` or `provide_media`. Every service bound to `read_grant_issued` sees that event, which is why the address should be sealed;
 - with `EVENT_ENCRYPTION_CHECK=require`, a `read_grant_issued` whose `grant.url` arrives in clear is rejected.
 
 Lower `MEDIA_GRANT_SECONDS` to shorten the life of an address; the service renews a grant that stops working before it is read, up to `MEDIA_GRANT_RENEWALS` times.
@@ -119,11 +119,11 @@ Lower `MEDIA_GRANT_SECONDS` to shorten the life of an address; the service renew
 | Data | Kept |
 |---|---|
 | The captioning: file, languages, status, history, failure, the identifiers sent to the other services | `RETENTION_REQUEST_DAYS` after it ended (30 days) |
-| The content of a track | Until it is stored, kept, failed or canceled; then only its fingerprint |
+| The content of a track | Until it is stored, kept, failed or canceled; then only its fingerprint. The original keeps its text while a language is failed |
 | The parts of a result | Until they are joined, or the captioning ends |
-| Jobs, with their details; a start job that received a grant holds its address | `RETENTION_FINISHED_JOB_DAYS` (7) or `RETENTION_FAILED_JOB_DAYS` (30) |
+| Jobs, with their details; a job that carries a grant holds its address sealed until it ends | `RETENTION_FINISHED_JOB_DAYS` (7) or `RETENTION_FAILED_JOB_DAYS` (30) |
 | Messages sent and received, as they were written or arrived | `RETENTION_MESSAGE_DAYS` (7) |
-| The audit log: who asked for or canceled which captioning, and every refused call | `RETENTION_AUDIT_DAYS` (365 days) |
+| The audit log: who asked for, retried, canceled or reviewed which captioning, and every refused call | `RETENTION_AUDIT_DAYS` (365 days) |
 | The log of the calls to other services: name, path without identifiers, result and duration | `RETENTION_SERVICE_CALL_DAYS` (30 days) |
 
 ## Network
@@ -176,7 +176,7 @@ A sealed field is readable only by its receiver: a text of the form `sealed:v1:<
 | Field | Sealed by | For | When |
 |---|---|---|---|
 | `grant.url` of `file-manager.read_grant_issued` | The file manager | This service | The file manager has the public key of this service in its recipient keys |
-| `media.url` of `transcription.transcribe_media` | This service (the `worker`) | The transcription service | `EVENT_RECIPIENT_KEYS_FILE` of this service has an entry for the namespace of the transcription service |
+| `media.url` of `transcription.transcribe_media` and `transcription.provide_media` | This service (the `worker`) | The transcription service | `EVENT_RECIPIENT_KEYS_FILE` of this service has an entry for the namespace of the transcription service |
 
 The `subscriber` opens every sealed field it finds with the keys of `EVENT_ENCRYPTION_KEY_FILE`; if none of them opens it, the message is rejected. With `EVENT_ENCRYPTION_CHECK=require`, a `read_grant_issued` whose `grant.url` came in clear is rejected too.
 
@@ -190,11 +190,11 @@ Every key is named by its *fingerprint*: the first 16 bytes of the SHA-256 of it
 | The encryption key of this service | Add the new private key to `EVENT_ENCRYPTION_KEY_FILE`, next to the old one, and restart the `subscriber`. Then replace the public key of `captioning` in the recipient keys of the file manager and restart it. Remove the old private key once no message sealed with it is left in the queues |
 | The key of another service | That service rotates its own; this service lists its new public key next to the old one in `EVENT_TRUSTED_KEYS_FILE`, or replaces its entry in `EVENT_RECIPIENT_KEYS_FILE` |
 
-[Events and orders](page:guides/events-and-orders) shows how to create the keys and where each part goes.
+[Sign and seal the messages](page:guides/sign-and-seal-messages) shows how to create the keys and where each part goes.
 
 ### A rejected message
 
-A message refused by any of these checks is acknowledged, written to the log of the subscriber as a warning (`Rejected the message <type> <id>: <reason>`) and never retried: trying again would not make it trustworthy. It does not go to the queue `ORDER_DEAD_LETTER_QUEUE`, and nothing is stored for it. A rejected `read_grant_issued` leaves its captioning `waiting`; a rejected answer of the transcription or translation service leaves it where it was. [Troubleshooting](page:guides/troubleshooting) lists every reason.
+A message refused by any of these checks is acknowledged, written to the log of the subscriber as a warning (`Rejected the message <type> <id>: <reason>`) and never retried: trying again would not make it trustworthy. It does not go to the queue `ORDER_DEAD_LETTER_QUEUE`, and nothing is stored for it. A rejected answer leaves its captioning where it was until the deadline of its stage. [Troubleshooting](page:guides/troubleshooting) lists every reason.
 
 ### Users on RabbitMQ
 
@@ -213,7 +213,7 @@ For example, with the default names:
 rabbitmqctl add_user captioning '<password>'
 rabbitmqctl set_permissions -p <vhost> captioning '^(events|captioning\.inbox.*)$' '^(events|captioning\.inbox.*)$' '^(events|captioning\.inbox.*)$'
 rabbitmqctl set_topic_permissions -p <vhost> captioning events \
-  '^(captioning\..*|transcription\.(transcribe_media|cancel_transcription)|translation\.(translate_content|cancel_translation)|file-manager\.(issue_read_grant|store_attachment))$' \
+  '^(captioning\..*|transcription\.(transcribe_media|provide_media|cancel_transcription)|translation\.(translate_content|cancel_translation)|file-manager\.(issue_read_grant|read_attachment|store_attachment|revoke_read_grant))$' \
   '^(captioning|file-manager|transcription|translation)\..*$'
 ```
 

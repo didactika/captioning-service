@@ -49,11 +49,11 @@ Cuando arranca, el `subscriber` vincula su cola a cada clave de enrutamiento que
 
 ```bash
 FILE_MANAGER_TRANSPORT=bus
-MEDIA_GRANT_SECONDS=21600
+MEDIA_GRANT_SECONDS=3600
 MEDIA_GRANT_RENEWALS=2
 ```
 
-El `worker` envía `file-manager.issue_read_grant`, `file-manager.read_attachment` y `file-manager.store_attachment` (y `file-manager.revoke_read_grant` con `FILE_MANAGER_REVOKES_BY_BUS=true`) con `requester: "captioning"`, como los define el contrato del gestor de archivos; el gestor de archivos responde con sus eventos, y el `subscriber` toma aquellos cuyo `requester` es `captioning` y los asocia mediante `request.reference`. No hace falta nada más: ni dirección ni clave; `FILE_MANAGER_KEY_FILE` no se lee con este transporte. El gestor de archivos debe aceptar esas órdenes de este servicio; si comprueba firmas, debe confiar en la clave de firma de este servicio (paso 5).
+El `worker` envía `file-manager.issue_read_grant`, `file-manager.read_attachment` y `file-manager.store_attachment` (y `file-manager.revoke_read_grant` con `FILE_MANAGER_REVOKES_BY_BUS=true`) con `requester: "captioning"`, como los define el contrato del gestor de archivos; el gestor de archivos responde con sus eventos, y el `subscriber` toma aquellos cuyo `requester` es `captioning` y los asocia mediante `request.reference`. No hace falta dirección ni clave. Configure `FILE_MANAGER_URL` y `FILE_MANAGER_KEY_FILE` solo para revocar los permisos a través de la API mientras `FILE_MANAGER_REVOKES_BY_BUS` sea `false`: el archivo de la clave se lee siempre que hay una dirección. El gestor de archivos debe aceptar esas órdenes de este servicio; si comprueba firmas, debe confiar en la clave de firma de este servicio (paso 5).
 
 ### A través de su API
 
@@ -69,7 +69,7 @@ FILE_MANAGER_KEY_FILE=/run/secrets/captioning-service/file-manager-key
 
 ### El permiso de lectura
 
-El permiso es lo que permite al servicio de transcripción leer el audio. `MEDIA_GRANT_SECONDS` (seis horas por defecto, de 60 segundos a siete días) debe cubrir el tiempo que una transcripción puede esperar en la cola del servicio de transcripción antes de leer el audio. Si es demasiado corto, la transcripción falla con `media_access_denied` y el subtitulado obtiene un permiso nuevo, hasta `MEDIA_GRANT_RENEWALS` veces, antes de fallar.
+El permiso es lo que permite al servicio de transcripción leer el audio. `MEDIA_GRANT_SECONDS` es el tiempo que funciona (una hora por defecto, de 60 segundos a siete días). Con el medio entregado cuando se pide (lo predeterminado por el bus), debe cubrir lo que tarda el servicio de transcripción en leer el audio; si no, el tiempo que una transcripción puede esperar en la cola de ese servicio antes de leerlo. Si es demasiado corto, la transcripción falla con `media_access_denied` y el subtitulado obtiene un permiso nuevo, hasta `MEDIA_GRANT_RENEWALS` veces, antes de fallar.
 
 ## 3. El servicio de transcripción
 
@@ -148,7 +148,7 @@ Opcionales y desactivados por defecto. Actívelos cuando el bus se comparta con 
    | De | Qué | Dónde va aquí |
    |---|---|---|
    | Gestor de archivos, transcripción, traducción | La entrada de su clave de firma | `EVENT_TRUSTED_KEYS_FILE`, para poder comprobar sus eventos |
-   | Transcripción | La entrada de su clave de cifrado (`namespace: transcription`) | `EVENT_RECIPIENT_KEYS_FILE`, para que `media.url` de `transcribe_media` se selle para él |
+| Transcripción | La entrada de su clave de cifrado (`namespace: transcription`) | `EVENT_RECIPIENT_KEYS_FILE`, para que `media.url` de `transcribe_media` y de `provide_media` se selle para él |
    | Solicitantes que envían `caption_file` | La entrada de su clave de firma, con `types` fijado en `["captioning.caption_file", "captioning.cancel_captioning"]` | `EVENT_TRUSTED_KEYS_FILE` |
 
 4. Configure las variables de `api`, `worker` y `subscriber`, y reinícielos:
@@ -170,7 +170,7 @@ Opcionales y desactivados por defecto. Actívelos cuando el bus se comparta con 
 
    `EVENT_ENCRYPTION_CHECK=require` rechaza un `read_grant_issued` cuyo `grant.url` llega en claro.
 
-[Eventos y órdenes](page:guides/events-and-orders) muestra los archivos completos.
+[Firmar y sellar los mensajes](page:guides/sign-and-seal-messages) muestra los archivos completos.
 
 ## 6. Comprobar la cadena
 
@@ -194,8 +194,9 @@ Opcionales y desactivados por defecto. Actívelos cuando el bus se comparta con 
 
    | Se detiene en | Qué revisar |
    |---|---|
-   | `waiting`, sin `transcription.uuid` | El `publisher` no envía, el gestor de archivos no responde a `issue_read_grant`, su respuesta se rechaza o no está vinculada, o `FILE_MANAGER_URL` y su clave son incorrectas |
-   | `transcribing` durante mucho tiempo | El servicio de transcripción no recibió la orden, no puede leer la dirección o sus eventos no llegan a este servicio |
+| `waiting`, sin `transcription.uuid` | El `worker` no está en marcha, el archivo todavía no está disponible (`waiting_on: file_manager.file`) o, cuando el permiso se pide antes que la orden, el gestor de archivos no responde a `issue_read_grant`, su respuesta se rechaza o no está vinculada, o `FILE_MANAGER_URL` y su clave son incorrectas |
+| `transcription_requested` durante mucho tiempo | El `publisher` no está enviando, el servicio de transcripción no recibió la orden o su cola es larga |
+| `transcribing` durante mucho tiempo | El servicio de transcripción no puede leer la dirección o sus eventos no llegan a este servicio |
    | `translating` con pistas `pending` | El servicio de traducción no recibió la orden, o sus eventos no llegan a este servicio |
    | Pistas `ready` | El gestor de archivos no responde a `store_attachment` |
    | `needs_review` con pistas `held` | No es un eslabón roto: la transcripción o una traducción informó de tramos que comprobar. Véase [Revisar un subtitulado](page:guides/review-a-captioning) |

@@ -40,10 +40,13 @@ De los mensajes de los otros servicios, aquí solo se describen los campos que l
 | `file-manager.attachment_read` | Evento | Se toma, con `bus` | Respuesta a `read_attachment` |
 | `file-manager.attachment_read_refused` | Evento | Se toma, con `bus` | Respuesta a `read_attachment` |
 | `file-manager.attachment_refused` | Evento | Se toma, con `bus` | Respuesta a `store_attachment` |
+| `transcription.media_requested` | Evento | Se toma | El servicio de transcripción pide el medio |
+| `transcription.transcription_started` | Evento | Se toma | El servicio de transcripción ha empezado |
 | `transcription.language_detected` | Evento | Se toma | Se ha encontrado el idioma de la voz |
 | `transcription.transcription_completed` | Evento | Se toma | La transcripción, completa o en partes |
 | `transcription.transcription_failed` | Evento | Se toma | La transcripción ha fallado |
 | `transcription.transcription_canceled` | Evento | Se toma | El servicio de transcripción canceló una transcripción |
+| `translation.translation_started` | Evento | Se toma | El servicio de traducción ha empezado |
 | `translation.translation_completed` | Evento | Se toma | Un idioma de destino, completo o en partes |
 | `translation.translation_failed` | Evento | Se toma | Ha fallado un idioma de destino, o toda la traducción |
 | `translation.translation_request_completed` | Evento | Se toma | Han terminado todos los idiomas de destino |
@@ -52,6 +55,7 @@ De los mensajes de los otros servicios, aquí solo se describen los campos que l
 | `file-manager.read_attachment` | Orden | Se envía, con `bus` y `EXISTING_MANUAL_CAPTIONS=use` | Se necesita el subtítulo que una persona escribió en el idioma de la voz |
 | `file-manager.store_attachment` | Orden | Se envía, con `bus` | Una pista está lista para guardarse |
 | `transcription.transcribe_media` | Orden | Se envía, con `SERVICES_TRANSPORT` `bus` o `both` | Hay que transcribir un medio |
+| `transcription.provide_media` | Orden | Se envía, con `bus` o `both` y `TRANSCRIPTION_MEDIA_ON_DEMAND` | El servicio de transcripción pidió el medio |
 | `transcription.cancel_transcription` | Orden | Se envía, con `bus` o `both` | Un subtitulado que se estaba transcribiendo terminó o se canceló |
 | `translation.translate_content` | Orden | Se envía, con `bus` o `both` | Hay que traducir una transcripción |
 | `translation.cancel_translation` | Orden | Se envía, con `bus` o `both` | Un subtitulado que se estaba traduciendo terminó o se canceló |
@@ -139,6 +143,10 @@ El estado de cada archivo se refleja desde estos eventos, y desde `file_availabl
 
 Fallan en lugar de cancelarse: nadie pidió parar, y `captioning_failed` le dice al solicitante por qué. Un archivo que el espejo no conoce (anterior a esta versión, o cuyos eventos se perdieron) puede empezar como antes; el gestor de archivos responde por él al pedir el permiso.
 
+```json
+{ "uuid": "2f4a6c8e-0b1d-4e3f-a5b7-c9d1e3f5a7b9", "fired_at": "2026-12-11T09:20:00.000Z", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e", "library": { "provider": "local", "external_id": "media" }, "name": "Lesson 01", "media_type": "video/mp4", "size_bytes": 734003200, "metadata": {} }, "failure": { "reason_code": "provider_processing_failed", "message": "The provider could not prepare the content." } }
+```
+
 ### `file-manager.read_grant_issued`
 
 Con `FILE_MANAGER_TRANSPORT=bus`. Cuando `requester` es el `EVENT_NAMESPACE` de este servicio, el subtitulado de `request.reference`, si sigue en `waiting`, se inicia de nuevo con el permiso y se pide su transcripción. Las respuestas a otros solicitantes se ignoran.
@@ -155,7 +163,7 @@ Con `FILE_MANAGER_TRANSPORT=bus`. Cuando `requester` es el `EVENT_NAMESPACE` de 
 ```
 
 ### `file-manager.read_grant_refused`
-
+{ "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "grant": { "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "rendition": "audio", "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8", "expires_at": "2026-12-11T10:00:01.000Z" } }
 Con `bus`, y solo cuando `requester` es el `EVENT_NAMESPACE` de este servicio. Un rechazo con `retryable: true` vuelve a pedir el permiso un minuto después, hasta `MEDIA_GRANT_RENEWALS` veces; cualquier otra cosa hace fallar el subtitulado con `file_manager_<reason_code>` (`file_manager_no_audio` para `no_audio`). El `grant.uuid` de `read_grant_issued` se guarda para revocar el permiso cuando el subtitulado termine; su dirección solo se guarda mientras el trabajo que la usa puede ejecutarse, sellada para este servicio cuando tiene un `EVENT_ENCRYPTION_KEY_FILE`.
 
 | Campo que se lee | Significado |
@@ -215,9 +223,25 @@ Con `bus`. `manual_exists` termina la pista en `kept`, porque un subtítulo de u
 
 Se asocian por `request.uuid`, el `transcription.uuid` de un subtitulado que está en `transcription_requested` o en `transcribing`. Cada uno de ellos es un avance: vuelve a empezar el plazo de la etapa.
 
+### `transcription.media_requested`
+
+Ha llegado el turno de la transcripción y el servicio pide el medio. Un trabajo `MEDIA_PROVISION` obtiene un permiso de lectura y responde con `provide_media`. `attempt` es el número de intento del servicio de transcripción.
+
+```json
+{ "uuid": "4a1b2c3d-5e6f-4a7b-9c8d-9e0f1a2b3c4d", "fired_at": "2026-12-11T12:00:00.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "attempt": 1 }
+```
+
+### `transcription.transcription_started`
+
+El subtitulado pasa a `transcribing`.
+
+```json
+{ "uuid": "5b2c3d4e-6f7a-4b8c-8d9e-0f1a2b3c4d5e", "fired_at": "2026-12-11T12:01:00.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
+```
+
 ### `transcription.language_detected`
 
-Anota el idioma de la voz en `language`, cuando aún no se había anotado ninguno.
+Anota el idioma de la voz en `language`. De varios eventos de una misma transcripción, cuenta el más reciente según `fired_at`.
 
 ```json
 { "uuid": "e2e7c064-c934-4ee5-b6b1-ab8a54eb4d5b", "fired_at": "2026-12-11T09:00:39.800Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "language": "es" }
@@ -244,6 +268,10 @@ La transcripción, o una de sus partes ordenadas. Cada parte se guarda; cuando h
 
 `media_access_denied` renueva el permiso de lectura, hasta `MEDIA_GRANT_RENEWALS` veces; cualquier otro código, o la última renovación, hace fallar el subtitulado con `transcription_<reason_code>`. `failure.side` decide `retryable`: con `requester` (el servicio de transcripción rechazó el medio, su dirección o sus idiomas) vale lo que diga el servicio de transcripción, porque una petición nueva envía el mismo archivo; con `service` (no pudo terminar) una causa pasajera, como `retries_exhausted` o `engine_unavailable`, también es reintentable. Una transcripción que el sondeo encuentra en `rejected` se trata igual.
 
+```json
+{ "uuid": "f9ed19a0-bdc1-4eb9-8ce7-6583539182ca", "fired_at": "2026-12-11T09:00:07.300Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "failure": { "reason_code": "media_access_denied", "message": "The address no longer gives access", "retryable": true } }
+```
+
 ### `transcription.transcription_canceled`
 
 Una cancelación que pidió este servicio encuentra el subtitulado terminado y no cambia nada; cualquier otra hace fallar el subtitulado con `transcription_canceled`.
@@ -252,13 +280,17 @@ Una cancelación que pidió este servicio encuentra el subtitulado terminado y n
 { "uuid": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c", "fired_at": "2026-12-11T09:03:10.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
 ```
 
-```json
-{ "uuid": "f9ed19a0-bdc1-4eb9-8ce7-6583539182ca", "fired_at": "2026-12-11T09:00:07.300Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "failure": { "reason_code": "media_access_denied", "message": "The address no longer gives access", "retryable": true } }
-```
-
 ## Eventos que se toman del servicio de traducción
 
 Se asocian por `request.uuid`, el `translation.uuid` de un subtitulado que está en `translation_requested` o en `translating`. Cada uno de ellos es un avance.
+
+### `translation.translation_started`
+
+El subtitulado pasa a `translating`.
+
+```json
+{ "uuid": "6c3d4e5f-7a8b-4c9d-9e0f-1a2b3c4d5e6f", "fired_at": "2026-12-11T12:20:00.000Z", "request": { "uuid": "8f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
+```
 
 ### `translation.translation_completed`
 
@@ -306,7 +338,7 @@ Una orden cuyo plazo de etapa venció se envía una vez más, el mismo cuerpo co
 
 ### `file-manager.issue_read_grant`
 
-Con `FILE_MANAGER_TRANSPORT=bus`. Pide un permiso de lectura del audio de un archivo, justo antes de pedir la transcripción.
+Con `FILE_MANAGER_TRANSPORT=bus`. Pide un permiso de lectura del audio de un archivo cuando hace falta: cuando el servicio de transcripción pide el medio, o justo antes de pedir la transcripción.
 
 | Campo | Significado |
 |---|---|
@@ -318,7 +350,7 @@ Con `FILE_MANAGER_TRANSPORT=bus`. Pide un permiso de lectura del audio de un arc
 | `expires_in_seconds` | `MEDIA_GRANT_SECONDS` |
 
 ```json
-{ "uuid": "2f1e0d9c-8b7a-4c6d-9e5f-1a2b3c4d5e6f", "fired_at": "2026-12-11T09:00:00.500Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "rendition": "audio", "expires_in_seconds": 21600 }
+{ "uuid": "2f1e0d9c-8b7a-4c6d-9e5f-1a2b3c4d5e6f", "fired_at": "2026-12-11T09:00:00.500Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "rendition": "audio", "expires_in_seconds": 3600 }
 ```
 
 ### `file-manager.read_attachment`
@@ -358,12 +390,20 @@ Con `SERVICES_TRANSPORT` `bus` o `both`. Con `api`, el mismo cuerpo se envía a 
 | `request.uuid` | Un uuid nuevo; se guarda como `transcription.uuid` del subtitulado |
 | `request.reference` | El `uuid` del subtitulado |
 | `request.priority` | La prioridad del subtitulado |
-| `media.url` | La dirección del permiso, sellada (`sealed:v1:…`) para el servicio de transcripción cuando `EVENT_RECIPIENT_KEYS_FILE` tiene su clave |
+| `media.url` | La dirección del permiso, sellada (`sealed:v1:…`) para el servicio de transcripción cuando `EVENT_RECIPIENT_KEYS_FILE` tiene su clave. Con el medio entregado cuando se pide, `media` va vacío y la dirección llega después en `provide_media` |
 | `options.languages` | El idioma de la voz cuando se conoce, o una lista vacía para detectarlo |
 | `options.transcript_mode`, `options.region_max_seconds` | Solo cuando una revisión los pidió al devolver el subtitulado a la transcripción, y desde entonces en cada transcripción posterior: `verbatim` o `clean`, y la región más larga en segundos. Un modelo que no puede cumplirlos falla con `option_unsupported` |
 
 ```json
 { "uuid": "6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f", "fired_at": "2026-12-11T09:00:00.900Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "priority": "high" }, "media": { "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8" }, "options": { "languages": ["es"] } }
+```
+
+### `transcription.provide_media`
+
+Envía la dirección del medio tras `media_requested`. `request.uuid` es el de la transcripción; `media.url` se sella como en `transcribe_media`.
+
+```json
+{ "uuid": "3f0a1b2c-4d5e-4f6a-8b7c-8d9e0f1a2b3c", "fired_at": "2026-12-11T12:00:02.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "media": { "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8" } }
 ```
 
 ### `transcription.cancel_transcription`
@@ -439,7 +479,7 @@ Se ha guardado un idioma en el gestor de archivos (`status: stored`), o se ha co
 
 ### `captioning.caption_failed`
 
-Ha fallado un idioma, por sí mismo o junto con su subtitulado. Se puede volver a pedir con `POST /v1/captionings/{uuid}/languages/{language}/retry`; véase [Seguir y cancelar](page:guides/follow-and-cancel).
+Ha fallado un idioma, por sí mismo o junto con su subtitulado. Se puede volver a pedir con `POST /v1/captionings/{uuid}/languages/{language}/retry`; véase [Reintentar un idioma](page:guides/retry-a-language).
 
 | Campo | Significado |
 |---|---|

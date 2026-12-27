@@ -52,7 +52,7 @@ El servicio está escrito en TypeScript con NestJS. Es una sola imagen de conten
 
 | Pieza | Qué hace |
 |---|---|
-| `api` | Atiende la API HTTP: pide, lista, lee y cancela subtitulados, y muestra la cola y las métricas. No guarda estado propio, así que pueden ejecutarse varias copias en paralelo |
+| `api` | Responde a la API HTTP: pide, lista, lee, reintenta y cancela subtitulados, recibe las decisiones de una revisión y muestra la cola y las métricas. No guarda estado propio, así que pueden ejecutarse varias copias en paralelo |
 | `worker` | Toma trabajo de la cola: inicios, consultas periódicas, resultados, el guardado de cada pista y el borrado de los datos antiguos. Es el único proceso que llama a los otros servicios |
 | `subscriber` | Lee del bus de mensajes las órdenes del servicio, los eventos del gestor de archivos y los eventos de los servicios de transcripción y de traducción. Nunca llama a la red: guarda lo que llega y pone trabajos en cola |
 | `publisher` | Envía al bus de mensajes los eventos del servicio y las órdenes que envía a los otros servicios |

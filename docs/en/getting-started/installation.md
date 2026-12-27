@@ -26,6 +26,9 @@ This page installs the service from its repository. The first part uses Docker C
 
 Both run as the user `node`, not as root. The runtime image starts the API by default (`node dist/main.api.js`); each process is chosen by its command.
 
+> [!IMPORTANT]
+> This documentation describes the `main` branch of the repository, which holds changes that the published `1.0.0` images do not have. To run what is described here, build the images from the repository: add `--build` to the `docker compose up` commands below. See [Compatibility](page:reference/compatibility).
+
 ## Docker Compose
 
 ### 1. Prepare the configuration
@@ -45,7 +48,8 @@ cp captioning-service.env.example captioning-service.env
 | `EVENTS_ENABLED`, `EVENT_NAMESPACE` | `true`, `captioning` | Events and orders on the bus |
 | `RABBITMQ_URL` | `amqp://captioning:change-me@rabbitmq:5672` | The RabbitMQ container of the Compose file |
 | `SERVICES_TRANSPORT`, `FILE_MANAGER_TRANSPORT` | `bus`, `bus` | Every other service is reached by orders on the bus |
-| `FILE_MANAGER_URL`, `TRANSCRIPTION_URL`, `TRANSLATION_URL` | `https://files.example.org` and so on | The APIs of the other services. Not used with `bus`; replace them with your addresses if you use `api` or `both` |
+| `FILE_MANAGER_REVOKES_BY_BUS` | `true` | Revoke the read grants of an ended captioning by the order `revoke_read_grant`. Set it to `false` while the file manager does not take that order |
+| `FILE_MANAGER_URL`, `TRANSCRIPTION_URL`, `TRANSLATION_URL` | `https://files.example.org` and so on | The APIs of the other services. The last two are not used with `bus`; the first serves only to revoke grants when `FILE_MANAGER_REVOKES_BY_BUS` is `false`. Replace them with your addresses |
 | `FILE_MANAGER_KEY_FILE`, `TRANSCRIPTION_KEY_FILE`, `TRANSLATION_KEY_FILE` | Files under `/run/secrets/captioning-service/` | The keys the other services gave you |
 | `DEFAULT_TARGET_LANGUAGES` | `en,fr,pt` | Every file is captioned into English, French and Portuguese besides the language of its speech |
 
@@ -62,7 +66,7 @@ echo "svk_captioning.…" > secrets/translation-key
 
 The folder `secrets` is mounted read-only into every container at `/run/secrets/captioning-service`. Each file holds the service key that the file manager, the transcription service and the translation service created for the captioning service.
 
-The worker reads a key only when the transport of its service uses the API: the key of the file manager with `FILE_MANAGER_TRANSPORT=api`, those of transcription and translation with `SERVICES_TRANSPORT` `api` or `both`. With the bus for everything, the three files are not read and may be left out.
+The worker reads the keys of transcription and translation only when `SERVICES_TRANSPORT` is `api` or `both`. It reads the key of the file manager whenever `FILE_MANAGER_URL` is set, as in the example, so keep that file or remove `FILE_MANAGER_URL` and `FILE_MANAGER_KEY_FILE` from the configuration.
 
 ### 3. Create a service key for the API
 
@@ -222,6 +226,6 @@ The example overlay sets `TRUST_PROXY=true`, because the API is reached through 
 
 ## Updating
 
-1. Read `CHANGELOG.md` for the version.
+1. Read `CHANGELOG.md` for the version and [Compatibility](page:reference/compatibility).
 2. Run the migration image of the new version before the processes of the new version start. With Docker Compose, `docker compose pull` and `docker compose --profile events up -d` do both, because every process waits for `migrate`. With Kubernetes, change the image tags in the overlay; the migration job has the same name in every version, so delete the finished job of the previous version before applying.
 3. The processes stop cleanly on `SIGTERM`: the worker finishes or hands back its jobs within ten seconds, and the subscriber and publisher finish the messages they hold. Nothing that is queued is lost: jobs and messages live in the database.
