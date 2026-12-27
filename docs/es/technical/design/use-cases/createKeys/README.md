@@ -32,7 +32,7 @@ Análisis: [README](../../../analysis/use-cases/createKeys/README.md)
 | Operación | Entrada | Salida | Errores |
 | --- | --- | --- | --- |
 | `keys --id --scopes [--expires]` | id, permisos, caducidad | clave y entrada del fichero | id no válido, permiso desconocido, fecha no válida |
-| `keys --event-keys --namespace [--types]` | namespace, tipos de mensaje | claves de firma y cifrado, entradas para otros servicios | falta el namespace |
+| `keys --event-keys --namespace [--types]` | namespace, tipos de mensaje | claves de firma y cifrado, entradas para otros servicios | falta el namespace, ningún tipo en `--types` |
 
 ## Datos que toca
 

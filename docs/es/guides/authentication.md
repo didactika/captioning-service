@@ -26,7 +26,7 @@ docker compose run --rm --no-deps --entrypoint node api dist/main.keys.js \
 |---|---|
 | `--id` | El nombre de la clave: letras, dígitos, `_` y `-`, hasta 64 caracteres, empezando por una letra o un dígito. Pasa a ser la identidad `key:<id>` a la que pertenecen los subtitulados pedidos con ella |
 | `--scopes` | Lo que puede hacer la clave, separado por comas. Al menos uno |
-| `--expires` | Opcional. Una fecha en ISO 8601 a partir de la cual la clave deja de funcionar |
+| `--expires` | Opcional. Una fecha, o una fecha y hora con `Z` o un desfase, en ISO 8601, a partir de la cual la clave deja de funcionar |
 
 El comando muestra la clave una sola vez, y la entrada para el archivo de claves:
 
