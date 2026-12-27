@@ -33,6 +33,8 @@ EXISTING_AUTO_CAPTIONS=replace
 
 El `subscriber`, el `worker` y la `api` leen estas variables; deles los mismos valores. Reinícielos después de un cambio.
 
+Resultado esperado: el registro del `subscriber` muestra `Taking orders and events from captioning.inbox on the exchange events`.
+
 ## 2. Subir un archivo
 
 Suba un audio o un vídeo al gestor de archivos como de costumbre. Cuando sus variantes están listas, el gestor de archivos publica `file_available`:
@@ -61,7 +63,7 @@ El `subscriber` inicia un subtitulado cuando se cumplen todas las condiciones si
 | `AUTO_CAPTION` es `true` | No se hace nada |
 | El tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES` | No se hace nada |
 | Al menos una variante tiene `has_audio: true` | No se hace nada |
-| El archivo no tiene ningún subtitulado en curso (de `waiting` a `publishing`) | No se hace nada: un anuncio repetido mientras se subtitula el archivo no inicia nada |
+| El archivo no tiene ningún subtitulado en curso (de `waiting` a `publishing`, o `needs_review`) | No se hace nada: un anuncio repetido mientras se subtitula el archivo no inicia nada |
 | Con `EXISTING_AUTO_CAPTIONS=keep`, este servicio no ha guardado subtítulos automáticos del archivo | No se hace nada |
 
 El subtitulado se crea con:
@@ -79,6 +81,8 @@ El subtitulado se crea con:
 
 Se publica `captioning_started` y el subtitulado continúa como cualquier otro; véase [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning).
 
+Resultado esperado: un subtitulado con `source: event` para el archivo, que se ve como en el paso 3.
+
 Un archivo que se ignora no deja ningún subtitulado ni ningún evento; el servicio no indica por qué se ignoró.
 
 ## 3. Ver los subtitulados automáticos
@@ -91,6 +95,8 @@ curl -H "authorization: Bearer svk_dashboard.…" \
 ```
 
 Cada uno tiene `"source": "event"`. En el bus, escuche `captioning.captioning_completed` y `captioning.captioning_failed` para saber cuándo termina cada uno; véase [Eventos y órdenes](page:guides/events-and-orders).
+
+Resultado esperado: `200` con los subtitulados del archivo.
 
 ## Cuando se borra un archivo
 

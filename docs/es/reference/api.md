@@ -183,6 +183,9 @@ Vuelve a pedir un idioma fallido. Solo puede hacerlo el solicitante del subtitul
 | `languages` | lista | Los idiomas, primero el original y después por código; vacía hasta que se conoce el texto de la voz. Se llamaba `tracks` hasta esta versión |
 | `review` | lista | Lo que la transcripción y las traducciones indicaron para revisar: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) o `translation` (`broken`, en los tiempos del segmento que nombra); vacía cuando no hubo nada |
 | `failure` | objeto o `null` | `reason_code`, `message`, `retryable`, cuando falló |
+| `waiting_on` | texto | Qué espera además de su estado: `none`, `file_manager.file`, `file_manager.read_grant`, `file_manager.attachment`, `transcription.queue`, `transcription.media`, `translation.queue`, `file_manager.store`, `captioning.job` o `captioning.review` |
+| `deadline_at` | fecha o `null` | Cuándo se da por perdido si nada lo mueve antes; `null` cuando terminó |
+| `last_progress_at` | fecha o `null` | Cuándo se movió o supo de un avance de otro servicio por última vez |
 | `history` | lista | `{status, at, reason?}` por cada estado por el que pasó |
 | `created_at` | tiempo | Cuándo se guardó |
 | `started_at` | tiempo o `null` | Cuándo se pidió la transcripción por primera vez |
@@ -190,9 +193,13 @@ Vuelve a pedir un idioma fallido. Solo puede hacerlo el solicitante del subtitul
 
 | `status` | Significado |
 |---|---|
-| `waiting` | Hasta que puede enviarse al servicio de transcripción |
-| `transcribing` | Hasta que la pista original está lista, y mientras se guarda cuando no hay nada que traducir |
-| `translating` | Hasta que han terminado todas las pistas traducidas |
+| `waiting` | Guardado, todavía sin enviar al servicio de transcripción |
+| `transcription_requested` | Enviado al servicio de transcripción, en su cola |
+| `transcribing` | El servicio de transcripción está transcribiendo |
+| `transcribed` | Llegó la transcripción; se está pidiendo la traducción |
+| `translation_requested` | Enviado al servicio de traducción, en su cola |
+| `translating` | El servicio de traducción está traduciendo |
+| `publishing` | Todos los textos están listos o han fallado; las pistas se están guardando |
 | `completed` | Todos los idiomas terminaron y al menos uno se guardó o se conservó, o un medio sin voz. Cada idioma mantiene su propio resultado |
 | `failed` | No se guardó ni se conservó ningún idioma, o no pudo continuar |
 | `needs_review` | Todos los textos están listos y se indicó algo que revisar; espera una decisión |

@@ -1,10 +1,10 @@
 ---
 title: Deployment and sizing
-summary: How many processes of each kind to run, the cores and memory they take, how the in-flight limits, the concurrency of the worker and the database connections relate, and what to know about Docker Compose, Kubernetes, network policies and updates.
+summary: How many processes of each kind to run, the cores and memory they take, how the concurrency of the worker and the database connections relate, and what to know about Docker Compose, Kubernetes, network policies and updates.
 order: 80
 ---
 
-The captioning service does little work of its own: it stores captionings, sends a few orders or calls, joins results and writes WebVTT. The heavy work happens in the transcription and translation services. Sizing it is mostly about how much work it lets through to them, and about the database.
+The captioning service does little work of its own: it stores captionings, sends a few orders or calls, joins results and writes WebVTT. The heavy work happens in the transcription and translation services. Sizing it is mostly about the worker and the database.
 
 ## How many processes
 
@@ -24,32 +24,26 @@ Without a message bus (both transports `api`, `EVENTS_ENABLED=false`), run only 
 |---|---|---|---|
 | `api` | 100m cores, 192 MiB | 512 MiB | 78 to 96 MiB per process |
 | `worker` | 100m cores, 256 MiB | 768 MiB | |
-| `subscriber` | 50m cores, 128 MiB | 256 MiB | |
-| `publisher` | 50m cores, 128 MiB | 256 MiB | |
+| `subscriber` | 50m cores, 128 MiB | 512 MiB | |
+| `publisher` | 50m cores, 128 MiB | 512 MiB | |
 | Migration | 50m cores, 128 MiB | 512 MiB | |
 
 The measured figure comes from a study in which the four services captioned ten audios of 192 seconds at once on one workstation with 32 cores, with models without weights in the engines: after the run, each process of the captioning service held 78 to 96 MiB. See [Performance](page:studies/performance). The processor is used only for short bursts: validating messages, joining results, writing WebVTT.
 
 ## How the settings relate
 
-### Work let through to the other services
+### Work sent to the other services
 
-| Setting | Default | What it limits |
-|---|---|---|
-| `TRANSCRIPTION_MEDIA_ON_DEMAND` | true | By the bus, the medium is given when the transcription service asks for it; turn it off only while the transcription service does not have `provide_media` |
+The service holds no captioning back: each one is sent to the transcription and translation services at once and waits in their queues, and its priority travels with the order.
 
-Each limit is checked by counting captionings in the database just before a new one is sent, so it holds across workers; two workers checking at the same moment may let one or two more through. When a limit is reached, the job waits 5 to 7.5 seconds and checks again, without spending an attempt. The rest wait here, in the queue, where changing a priority or canceling costs nothing.
-
-Set each limit to what the other service can take at once without queueing much: roughly the number of transcriptions or translations it runs in parallel, a little more to keep it busy. Raise them as those services grow. A limit higher than the other service can take only moves the queue there, where a grant may expire while it waits.
-
-The limits count captionings, not tracks: one captioning `translating` is one request to the translation service, whatever its number of languages.
+By the bus, the medium is given to the transcription service when that service asks for it (`TRANSCRIPTION_MEDIA_ON_DEMAND`, `true` by default). Turn it off only while the transcription service does not have `provide_media`.
 
 ### The worker
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `WORKER_PLAN_CONCURRENCY` | 2 | Start jobs run at once by one worker |
-| `WORKER_CONCURRENCY` | 8 | Polls, publications of tracks and remote cancellations run at once by one worker, for each of those four kinds |
+| `WORKER_PLAN_CONCURRENCY` | 2 | Start jobs and media provision jobs run at once by one worker, for each of those two kinds |
+| `WORKER_CONCURRENCY` | 8 | Polls, publications of tracks, retranslations and remote cancellations run at once by one worker, for each of those five kinds |
 | Fixed | 2 | `TRANSCRIPT_READY` and `TRANSLATION_READY` at once |
 | `WORKER_POLL_MIN_MS`, `WORKER_POLL_MAX_MS` | 500, 5000 | How often an idle worker looks for work: from 0.5 seconds, doubling to 5 seconds while it finds none |
 
@@ -57,13 +51,13 @@ A start job is short: with the file manager on the bus it writes one order; thro
 
 ### The database
 
-Each process opens up to `DB_CONNECTION_LIMIT` connections (10), or else the `connection_limit` of `DATABASE_URL`, and a query waits up to `DB_POOL_TIMEOUT` seconds (20) for a free one before it fails. A transaction never needs a second connection, so a pool smaller than the work at once makes work wait, never stall. With the defaults one worker may run up to 39 jobs at once (2 starts, 8 of each of the two polls, of the publications and of the remote cancellations, 2 of each of the two result jobs, and 1 retention), and each of them uses the database. Raise the connection limit of the worker when you raise `WORKER_CONCURRENCY`, and check that the server accepts the connections of every process together.
+Each process opens up to `DB_CONNECTION_LIMIT` connections (10), or else the `connection_limit` of `DATABASE_URL`, and a query waits up to `DB_POOL_TIMEOUT` seconds (20) for a free one before it fails. A transaction never needs a second connection, so a pool smaller than the work at once makes work wait, never stall. With the defaults one worker may run up to 49 jobs at once (2 starts, 2 media provisions, 8 of each of the two polls, of the publications, of the retranslations and of the remote cancellations, 2 of each of the two result jobs, and 1 retention), and each of them uses the database. Raise the connection limit of the worker when you raise `WORKER_CONCURRENCY`, and check that the server accepts the connections of every process together.
 
 ### Grants and polling
 
 | Setting | Default | Relation |
 |---|---|---|
-| `MEDIA_GRANT_SECONDS` | 21600 (6 hours) | Longer than the time a transcription may wait in the queue of the transcription service before it reads the audio |
+| `MEDIA_GRANT_SECONDS` | 3600 (1 hour) | With the medium given on demand, long enough for the transcription service to read the audio; otherwise longer than the time a transcription may wait in the queue of the transcription service |
 | `MEDIA_GRANT_RENEWALS` | 2 | How many times a grant that stopped working, or a retryable refusal of the file manager, is tried again |
 | `POLL_INTERVAL_MS` | 15000 | With `api` or `both`: how often a transcription or translation is read. Each captioning in flight makes one call per interval |
 | `POLL_FALLBACK_MS` | 600000 (10 minutes) | With `both`: how long the events have before the API is polled |
@@ -75,7 +69,7 @@ With `api`, the calls per minute to each service are about the captionings in fl
 
 | Setting | Default | Relation |
 |---|---|---|
-| `EVENT_MAX_BYTES` | 1 MiB | The largest message the service writes. The order `translate_content` carries every segment of the transcript, and `store_attachment` the whole WebVTT of a track; a message over the limit cannot be written, and its job fails and is tried again until it runs out of attempts. Raise it for very long media, together with the limits of the broker |
+| `EVENT_MAX_BYTES` | 1 MiB | The largest message the service writes. The order `translate_content` carries every segment of the transcript, and `store_attachment` the whole WebVTT of a track; a message over the limit cannot be written. A transcript too large fails the languages to translate (`translation_content_too_large`) and a WebVTT too large fails its track (`publication_caption_too_large`), without further attempts. Raise it for very long media, together with the limits of the broker |
 | `ORDER_PREFETCH` | 16 | Messages the subscriber holds at once |
 | `PUBLISH_INTERVAL_MS`, `PUBLISH_BATCH_SIZE` | 2000, 100 | How often the publisher reads the outbox and how many messages it sends each time |
 

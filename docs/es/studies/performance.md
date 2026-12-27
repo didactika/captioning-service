@@ -31,13 +31,13 @@ Como los modelos no hacían un trabajo real, las cifras son lo que añaden los c
 
 - Alrededor de los modelos, la cadena tarda unos pocos segundos por subtitulado: 3.9 segundos para un audio y 12.7 segundos para diez a la vez. Con modelos reales, el tiempo de un subtitulado es el de la transcripción y la traducción de su audio; los servicios le añaden poco.
 - Diez subtitulados iniciados a la vez por archivos nuevos se completaron juntos, con todas las pistas guardadas, en la misma máquina que todo lo demás.
-- Cada proceso del servicio de subtitulado se mantuvo por debajo de 100 MiB tras la ejecución, lo que encaja con las peticiones y los límites de la base de Kubernetes (de 128 a 256 MiB pedidos, de 256 a 768 MiB permitidos).
+- Cada proceso del servicio de subtitulado se mantuvo por debajo de 100 MiB tras la ejecución, lo que encaja con las peticiones y los límites de la base de Kubernetes (de 128 a 256 MiB pedidos, de 512 a 768 MiB permitidos).
 
 ## Lo que no dicen
 
 - No miden los motores de transcripción ni de traducción con modelos reales, cuyo tiempo y cuya memoria se miden en los estudios de esos servicios.
 - Proceden de una sola máquina con todos los servicios en ella, así que no incluyen latencia de red entre máquinas.
-- Cubren como máximo diez subtitulados a la vez; las fuentes no indican qué límites de trabajos en curso se fijaron para la ejecución.
+- Cubren como máximo diez subtitulados a la vez.
 
 ## Configuración recomendada
 
@@ -94,7 +94,7 @@ El tiempo de un subtitulado en esta ejecución es el de la cola en que espera, n
 ### Configuración recomendada
 
 - `DB_CONNECTION_LIMIT`: 10 basta para el `subscriber` y el `publisher`; dé 20 al `worker` cuando `WORKER_CONCURRENCY` siga en 8.
-- Memoria: con un lote, el `subscriber` y el `publisher` llegaron a 300-400 MiB en esta máquina, por encima del límite de 256 MiB de la base de Kubernetes; deles 512 MiB.
+- Memoria: con un lote, el `subscriber` y el `publisher` llegaron a ocupar de 300 a 400 MiB en esta máquina, por encima del límite de 256 MiB que tenía la base de Kubernetes cuando se midió; la base ahora les da 512 MiB.
 - `WORKER_PLAN_CONCURRENCY` 8 en lugar de 2 acortó la ejecución de 450 solo un 8 %: la limitan las colas de los otros servicios y los commits, así que el valor predeterminado se mantiene.
 
 ### Cómo repetirlo

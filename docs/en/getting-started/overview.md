@@ -52,7 +52,7 @@ The service is written in TypeScript with NestJS. It is one container image that
 
 | Piece | What it does |
 |---|---|
-| `api` | Answers the HTTP API: asks for, lists, reads and cancels captionings, and shows the queue and metrics. It keeps no state of its own, so several copies can run side by side |
+| `api` | Answers the HTTP API: asks for, lists, reads, retries and cancels captionings, takes the decisions of a review, and shows the queue and metrics. It keeps no state of its own, so several copies can run side by side |
 | `worker` | Takes work from the queue: starts, polls, results, the storing of each track and the deletion of old data. It is the only process that calls the other services |
 | `subscriber` | Reads from the message bus the orders of the service, the events of the file manager and the events of the transcription and translation services. It never calls the network: it stores what arrives and queues jobs |
 | `publisher` | Sends to the message bus the events of the service and the orders it sends to the other services |

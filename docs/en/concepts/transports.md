@@ -17,7 +17,7 @@ Whatever the transports, the events `file_available` and `file_deleted` of the f
 
 ### `bus`
 
-The worker writes the orders `transcribe_media`, `translate_content`, `cancel_transcription` and `cancel_translation` to the outbox, and the `publisher` sends them on the exchange with the routing keys `<TRANSCRIPTION_EVENT_NAMESPACE>.<name>` and `<TRANSLATION_EVENT_NAMESPACE>.<name>`. The answers (`language_detected`, `transcription_completed`, `transcription_failed`, `translation_completed`, `translation_failed`, `translation_request_completed`) arrive as events, which the `subscriber` keeps and turns into jobs.
+The worker writes the orders `transcribe_media`, `provide_media` (the address of the medium, when the transcription service asks for it), `translate_content`, `cancel_transcription` and `cancel_translation` to the outbox, and the `publisher` sends them on the exchange with the routing keys `<TRANSCRIPTION_EVENT_NAMESPACE>.<name>` and `<TRANSLATION_EVENT_NAMESPACE>.<name>`. The answers (`media_requested`, `transcription_started`, `language_detected`, `transcription_completed`, `transcription_failed`, `transcription_canceled`, `translation_started`, `translation_completed`, `translation_failed`, `translation_request_completed`, `translation_canceled`) arrive as events, which the `subscriber` keeps and turns into jobs.
 
 | Needs | Does not need |
 |---|---|
@@ -26,7 +26,7 @@ The worker writes the orders `transcribe_media`, `translate_content`, `cancel_tr
 - Results arrive as soon as they exist, with no polling.
 - Large results arrive in ordered parts, which this service joins and checks against their fingerprint.
 - A cancellation tells the other services, which stop their work.
-- An answer that is lost leaves the captioning where it is, without a time limit.
+- An answer that is lost leaves the captioning where it is until the deadline of its stage, which sends the order again once and then fails it.
 
 Use it when the four services share a broker you trust. It is the default.
 
@@ -58,7 +58,7 @@ The worker sends the orders on the bus, as with `bus`, and also queues a poll th
 - A cancellation sends the cancel orders, as with `bus`.
 - A long transcription or translation is polled once its first `POLL_FALLBACK_MS` have passed, even if its events would have come.
 
-Use it when the bus is shared but you do not want a lost message to leave a captioning waiting.
+Use it when the bus is shared but you want a lost answer recovered before the deadline of the stage.
 
 ### Choosing
 
@@ -69,17 +69,17 @@ Use it when the bus is shared but you do not want a lost message to leave a capt
 | Keys of the other services | No | Yes | Yes |
 | Shared broker with them | Yes | No | Yes |
 | Cancels their work by | Order | `DELETE` call (`REMOTE_CANCELLATION`) | Order |
-| A lost message | Waits for ever | Not applicable | Recovered by the poll |
+| A lost message | Order sent again at the deadline, then the stage fails | Not applicable | Recovered by the poll |
 
 ## File manager: `FILE_MANAGER_TRANSPORT`
 
 ### `bus`
 
-The worker sends the orders `issue_read_grant` (a read grant of the audio) and `store_attachment` (one caption track), each with `requester` set to `EVENT_NAMESPACE` and the captioning in `request.reference`. The file manager answers with `read_grant_issued` or `read_grant_refused`, and with `attachment_stored` or `attachment_refused`; the `subscriber` binds these four events only with this transport, and ignores those whose `requester` is another service. A start or a publication job ends as soon as its order is written; the answer moves the captioning on.
+The worker sends the orders `issue_read_grant` (a read grant of the audio), `read_attachment` (the caption a person wrote), `store_attachment` (one caption track) and, with `FILE_MANAGER_REVOKES_BY_BUS`, `revoke_read_grant`, each with `requester` set to `EVENT_NAMESPACE`. The file manager answers with `read_grant_issued` or `read_grant_refused`, `attachment_read` or `attachment_read_refused`, and `attachment_stored` or `attachment_refused`; the `subscriber` binds these six events only with this transport, and ignores those whose `requester` is another service. A start or a publication job ends as soon as its order is written; the answer moves the captioning on.
 
 | Needs | Does not need |
 |---|---|
-| The same broker and exchange as the file manager; `EVENTS_ENABLED=true`; the `publisher` and the `subscriber` running | `FILE_MANAGER_URL` or a key of the file manager |
+| The same broker and exchange as the file manager; `EVENTS_ENABLED=true`; the `publisher` and the `subscriber` running | `FILE_MANAGER_URL` or a key, unless grants are revoked through the API (`FILE_MANAGER_REVOKES_BY_BUS=false`) |
 
 The address of the grant travels sealed for this service when the file manager has its public key, and this service can refuse it in clear with `EVENT_ENCRYPTION_CHECK=require`; see [Security](page:concepts/security).
 
@@ -96,7 +96,7 @@ The worker calls the API of the file manager:
 
 | Needs |
 |---|
-| `FILE_MANAGER_URL` (the worker does not start without it) and `FILE_MANAGER_KEY_FILE` or `FILE_MANAGER_KEY`, read only with this transport |
+| `FILE_MANAGER_URL` (the worker does not start without it) and `FILE_MANAGER_KEY_FILE` or `FILE_MANAGER_KEY`, read whenever the address is set |
 
 With this transport, a captioning asked for through the API also learns the library and name of its file, which appear in `file.library` and `file.name`.
 

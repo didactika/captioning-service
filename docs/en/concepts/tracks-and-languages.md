@@ -38,7 +38,7 @@ A captioning ends `completed` once every language ended and at least one was sto
 
 ## Retrying a language
 
-`POST /v1/captionings/{uuid}/languages/{language}/retry` asks again for a failed language; see [Follow and cancel](page:guides/follow-and-cancel).
+`POST /v1/captionings/{uuid}/languages/{language}/retry` asks again for a failed language; see [Retry a language](page:guides/retry-a-language).
 
 - A translation is translated again from the text of the original, with a new `request.uuid` (`translation.uuid`) that counts the attempts; sending the same retry twice translates once.
 - The original is stored again, when its store failed.
@@ -69,7 +69,7 @@ The language of the speech is the language of the original track and the languag
 
 1. the language the transcription service gives in its transcript;
 2. the language it announced with `language_detected`;
-3. the language asked for: `source_language` of the request, or, for automatic captioning, the only language the file manager lists for the file;
+3. the language asked for: `source_language` of the request;
 4. `und`, the code for an undetermined language, when none of these is known.
 
 When the language is asked for, it is passed to the transcription service in `options.languages`, which then transcribes in that language instead of detecting it. When it is not, the list is empty and the transcription service detects it. Automatic captioning never asks for a language: a file says nothing of the language it is spoken in, so it is always detected.

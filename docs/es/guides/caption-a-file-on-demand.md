@@ -21,14 +21,16 @@ export AUTH="authorization: Bearer svk_ingest.…"
 
 ## Pedir con los idiomas predeterminados
 
-La solicitud mínima indica solo el archivo:
+1. Envíe la solicitud mínima, que indica solo el archivo:
 
-```bash
-curl -H "$AUTH" -H "content-type: application/json" -X POST $CP/v1/captionings \
-  -d '{ "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" } }'
-```
+   ```bash
+   curl -H "$AUTH" -H "content-type: application/json" -X POST $CP/v1/captionings \
+     -d '{ "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" } }'
+   ```
 
-El servicio crea un `uuid` para el subtitulado, hace que se detecte el idioma de la voz y subtitula el archivo a los idiomas de `DEFAULT_TARGET_LANGUAGES`.
+2. Guarde el `uuid` de la respuesta para seguir el subtitulado.
+
+Resultado esperado: `201 Created` con el subtitulado en el estado `waiting`. El servicio crea un `uuid` para el subtitulado, hace que se detecte el idioma de la voz y subtitula el archivo a los idiomas de `DEFAULT_TARGET_LANGUAGES`.
 
 ## Pedir con todas las opciones
 
@@ -61,8 +63,8 @@ Cualquier otro campo se rechaza con `400 invalid_request`. Los códigos de idiom
 | `201 Created` | Un subtitulado nuevo, en el estado `waiting` |
 | `200 OK` | El `request.uuid` ya existía: el subtitulado tal como está ahora. No se ha creado nada nuevo, aunque el resto del cuerpo sea distinto |
 | `400 invalid_request` | El cuerpo no se ajusta al contrato; `detail` indica el primer problema, como `file.uuid: Invalid UUID` |
-| `409 request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid` |
-| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`); espere a que termine o cancélelo |
+| `409 request_uuid_taken` | Otro solicitante ya ha usado este `request.uuid`, o era de un subtitulado que borró la retención |
+| `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`, o `needs_review`); espere a que termine o cancélelo |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y este servicio ya guardó subtítulos automáticos del archivo; envíe `"force": true` para subtitularlo de nuevo |
 | `422 too_many_languages` | Más idiomas de destino que `MAX_TARGETS` (20), contados tras quitar los repetidos; también cuando proceden de `DEFAULT_TARGET_LANGUAGES` |
 
@@ -79,10 +81,14 @@ El cuerpo de `201` y `200` es el subtitulado:
   "source_language": "es",
   "language": null,
   "target_languages": ["en", "pt"],
-  "transcription": { "uuid": null },
+  "transcription": { "uuid": null, "finished_at": null, "mode": null, "region_max_seconds": null },
   "translation": { "uuid": null },
   "languages": [],
+  "review": [],
   "failure": null,
+  "waiting_on": "captioning.job",
+  "deadline_at": "2026-12-11T15:00:00.100Z",
+  "last_progress_at": "2026-12-11T09:00:00.100Z",
   "history": [{ "status": "waiting", "at": "2026-12-11T09:00:00.100Z" }],
   "created_at": "2026-12-11T09:00:00.100Z",
   "started_at": null,
@@ -97,9 +103,9 @@ El subtitulado se guarda y su inicio se pone en cola en una sola transacción, y
 1. El `worker` pide la transcripción enseguida: `transcription_requested`; el servicio de transcripción le da turno y pide el medio (`media_requested`), que obtiene un permiso de lectura de una hora; después `transcribing`.
 2. La transcripción pasa a ser la pista original; los demás idiomas se piden al servicio de traducción: `translating`.
 3. Cada pista se guarda en el gestor de archivos a medida que está lista.
-4. El subtitulado termina en `completed` cuando todos los idiomas terminaron y al menos uno se guardó o se conservó, y en `failed` cuando ninguno; cada idioma mantiene su propio resultado, y uno fallido se puede reintentar por separado (véase [Seguir y cancelar](page:guides/follow-and-cancel)). Cuando la transcripción o una traducción informaron de tramos que comprobar, espera en `needs_review` hasta que una persona decide: véase [Revisar un subtitulado](page:guides/review-a-captioning).
+4. El subtitulado termina en `completed` cuando todos los idiomas terminaron y al menos uno se guardó o se conservó, y en `failed` cuando ninguno; cada idioma mantiene su propio resultado, y uno fallido se puede reintentar por separado (véase [Reintentar un idioma](page:guides/retry-a-language)). Cuando la transcripción o una traducción informaron de tramos que comprobar, espera en `needs_review` hasta que una persona decide: véase [Revisar un subtitulado](page:guides/review-a-captioning).
 
-[Seguir y cancelar](page:guides/follow-and-cancel) muestra cómo seguirlo; [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) explica cada paso.
+[Seguir un subtitulado](page:guides/follow-and-cancel) muestra cómo seguirlo; [El recorrido de un subtitulado](page:concepts/the-flow-of-a-captioning) explica cada paso.
 
 ## Subtitular de nuevo un archivo
 
@@ -111,7 +117,7 @@ Un archivo puede subtitularse de nuevo, por ejemplo a idiomas nuevos. Con `EXIST
 
 Use un `request.uuid` nuevo, u omítalo: repetir el de un subtitulado anterior responde con ese subtitulado anterior.
 
-Un archivo nunca tiene dos subtitulados en curso: mientras uno está en curso (de `waiting` a `publishing`), una solicitud nueva responde `409 captioning_in_progress`, con o sin `force`. Espere a que termine, o cancélelo, antes de pedirlo de nuevo.
+Un archivo nunca tiene dos subtitulados en curso: mientras uno está en curso (de `waiting` a `publishing`, o `needs_review`), una solicitud nueva responde `409 captioning_in_progress`, con o sin `force`. Espere a que termine, o cancélelo, antes de pedirlo de nuevo.
 
 ## Pedir mediante una orden
 

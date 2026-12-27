@@ -38,10 +38,10 @@ Los ámbitos proceden del claim que indica `AUTH_JWT_SCOPE_CLAIM` (`scope`), com
 
 | Ámbito | Permite |
 |---|---|
-| `captionings:read` | Listar y leer los subtitulados propios |
-| `captionings:write` | Pedir y cancelar subtitulados |
-| `captionings:review` | Aprobar, transcribir de nuevo o rechazar los subtitulados de todos los solicitantes que esperan una revisión |
-| `captionings:read_all` | Leer y cancelar los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos |
+| `captionings:read` | Listar y leer los subtitulados propios y el texto de sus idiomas, y leer los contratos del servicio |
+| `captionings:write` | Pedir y cancelar subtitulados, y reintentar sus idiomas fallidos |
+| `captionings:review` | Aprobar, transcribir de nuevo o rechazar los subtitulados de todos los solicitantes que esperan una revisión, y leer el texto de sus idiomas |
+| `captionings:read_all` | Leer los subtitulados de todos los solicitantes, también los iniciados por órdenes o por archivos nuevos. No permite cancelarlos ni reintentarlos |
 | `operations:read` | Leer la cola y las métricas |
 
 Una credencial sin el ámbito de una ruta recibe `403 insufficient_scope`, y `detail` indica el ámbito. Una ruta a la que se le olvidó indicar su ámbito queda cerrada, no abierta.
@@ -52,8 +52,8 @@ Cada subtitulado pertenece a la identidad que lo inició: `key:<id>` para una cl
 
 - Un solicitante ve, lista, lee y cancela solo sus propios subtitulados.
 - Un subtitulado de otro solicitante responde `404`, como si no existiera, para que nadie averigüe qué existe preguntando.
-- Con `captionings:read_all`, un solicitante ve todos los subtitulados, y puede cancelar cualquiera de ellos si además tiene `captionings:write`.
-- Un `request.uuid` ya usado por otro solicitante responde `409 request_uuid_taken`, salvo que quien llama tenga `captionings:read_all`, en cuyo caso responde con ese subtitulado.
+- Con `captionings:read_all`, un solicitante ve todos los subtitulados; sigue cancelando y reintentando solo los suyos.
+- Un `request.uuid` que ya usó otro solicitante, o un subtitulado que borró la retención, responde `409 request_uuid_taken`, con o sin `captionings:read_all`.
 
 ## Límites de peticiones
 
@@ -97,19 +97,19 @@ Con los transportes que usan sus API, el `worker` llama al gestor de archivos, a
 
 | Servicio | Ámbitos | Necesaria con |
 |---|---|---|
-| Gestor de archivos | `files:read`, `grants:create`, `attachments:write` | `FILE_MANAGER_TRANSPORT=api` |
+| Gestor de archivos | `files:read`, `grants:create`, `attachments:write` | `FILE_MANAGER_TRANSPORT=api`, o `bus` con `FILE_MANAGER_URL` para revocar permisos a través de la API |
 | Transcripción | `transcriptions:read`, `transcriptions:write` | `SERVICES_TRANSPORT` `api` o `both` |
 | Traducción | `translations:read`, `translations:write` | `SERVICES_TRANSPORT` `api` o `both` |
 
-Guarde cada clave en un archivo propio a partir de un secreto de la plataforma y apunte `FILE_MANAGER_KEY_FILE`, `TRANSCRIPTION_KEY_FILE` y `TRANSLATION_KEY_FILE` a ellos. Las variables `FILE_MANAGER_KEY`, `TRANSCRIPTION_KEY` y `TRANSLATION_KEY` reciben la propia clave y solo se leen cuando no está configurada la variable del archivo; es preferible usar los archivos, que mantienen los secretos fuera del entorno. Cada clave solo se lee cuando la usa su transporte, una vez, al arrancar el `worker`: después de cambiar una, reinicie el `worker`.
+Guarde cada clave en un archivo propio a partir de un secreto de la plataforma y apunte `FILE_MANAGER_KEY_FILE`, `TRANSCRIPTION_KEY_FILE` y `TRANSLATION_KEY_FILE` a ellos. Las variables `FILE_MANAGER_KEY`, `TRANSCRIPTION_KEY` y `TRANSLATION_KEY` reciben la propia clave y solo se leen cuando la variable del archivo no tiene valor; prefiera los archivos, que mantienen los secretos fuera del entorno. Las claves de transcripción y de traducción solo se leen cuando `SERVICES_TRANSPORT` usa sus API, y la del gestor de archivos siempre que `FILE_MANAGER_URL` tiene valor; cada una se lee una vez, al arrancar el `worker`: después de cambiar una, reinícielo.
 
 ## La dirección de los medios
 
 La dirección de un permiso de lectura permite a quien la tenga leer los medios de un archivo hasta que caduca. El servicio la trata con cuidado:
 
-- se crea justo antes de pedir la transcripción, válida durante `MEDIA_GRANT_SECONDS` (seis horas por defecto), nunca antes;
+- se crea cuando hace falta, nunca antes: cuando el servicio de transcripción pide el medio (lo predeterminado por el bus) o justo antes de pedir la transcripción; vale durante `MEDIA_GRANT_SECONDS` (una hora por defecto);
 - indica una sola variante, la más ligera con audio, de modo que el servicio de transcripción solo puede leer esa;
-- en el bus, puede viajar sellada en ambos sentidos: del gestor de archivos a este servicio en `grant.url` de `read_grant_issued`, y de este servicio al servicio de transcripción en `media.url` de `transcribe_media`. Todos los servicios suscritos a `read_grant_issued` ven ese evento, y por eso conviene sellar la dirección;
+- en el bus, puede viajar sellada en ambos sentidos: del gestor de archivos a este servicio en `grant.url` de `read_grant_issued`, y de este servicio al de transcripción en `media.url` de `transcribe_media` o de `provide_media`. Todos los servicios vinculados a `read_grant_issued` ven ese evento, por eso conviene que la dirección vaya sellada;
 - con `EVENT_ENCRYPTION_CHECK=require`, se rechaza un `read_grant_issued` cuyo `grant.url` llega en claro.
 
 Reduzca `MEDIA_GRANT_SECONDS` para acortar la vida de una dirección; el servicio renueva un permiso que deja de funcionar antes de leerse, hasta `MEDIA_GRANT_RENEWALS` veces.
@@ -119,11 +119,11 @@ Reduzca `MEDIA_GRANT_SECONDS` para acortar la vida de una dirección; el servici
 | Dato | Se conserva |
 |---|---|
 | El subtitulado: archivo, idiomas, estado, historial, fallo, los identificadores enviados a los otros servicios | `RETENTION_REQUEST_DAYS` después de terminar (30 días) |
-| El contenido de una pista | Hasta que se guarda, se conserva, falla o se cancela; después, solo su huella |
+| El contenido de una pista | Hasta que se guarda, se conserva, falla o se cancela; después, solo su huella. El original conserva su texto mientras haya un idioma fallido |
 | Las partes de un resultado | Hasta que se unen o termina el subtitulado |
-| Los trabajos, con sus detalles; un trabajo de inicio que recibió un permiso contiene su dirección | `RETENTION_FINISHED_JOB_DAYS` (7) o `RETENTION_FAILED_JOB_DAYS` (30) |
+| Trabajos, con sus detalles; un trabajo que lleva un permiso guarda su dirección sellada hasta que termina | `RETENTION_FINISHED_JOB_DAYS` (7) o `RETENTION_FAILED_JOB_DAYS` (30) |
 | Los mensajes enviados y recibidos, tal como se escribieron o llegaron | `RETENTION_MESSAGE_DAYS` (7) |
-| El registro de auditoría: quién pidió o canceló cada subtitulado, y cada llamada rechazada | `RETENTION_AUDIT_DAYS` (365 días) |
+| El registro de auditoría: quién pidió, reintentó, canceló o revisó qué subtitulado, y cada llamada rechazada | `RETENTION_AUDIT_DAYS` (365 días) |
 | El registro de las llamadas a otros servicios: nombre, ruta sin identificadores, resultado y duración | `RETENTION_SERVICE_CALL_DAYS` (30 días) |
 
 ## Red
@@ -176,7 +176,7 @@ Un campo sellado solo puede leerlo su receptor: un texto de la forma `sealed:v1:
 | Campo | Lo sella | Para | Cuándo |
 |---|---|---|---|
 | `grant.url` de `file-manager.read_grant_issued` | El gestor de archivos | Este servicio | El gestor de archivos tiene la clave pública de este servicio entre sus claves de destinatarios |
-| `media.url` de `transcription.transcribe_media` | Este servicio (el `worker`) | El servicio de transcripción | `EVENT_RECIPIENT_KEYS_FILE` de este servicio tiene una entrada para el espacio de nombres del servicio de transcripción |
+| `media.url` de `transcription.transcribe_media` y de `transcription.provide_media` | Este servicio (el `worker`) | El servicio de transcripción | El `EVENT_RECIPIENT_KEYS_FILE` de este servicio tiene una entrada para el espacio de nombres del servicio de transcripción |
 
 El `subscriber` abre cada campo sellado que encuentra con las claves de `EVENT_ENCRYPTION_KEY_FILE`; si ninguna lo abre, el mensaje se rechaza. Con `EVENT_ENCRYPTION_CHECK=require`, también se rechaza un `read_grant_issued` cuyo `grant.url` llegó en claro.
 
@@ -190,11 +190,11 @@ Cada clave se identifica por su *huella*: los primeros 16 bytes del SHA-256 de s
 | La clave de cifrado de este servicio | Añada la nueva clave privada a `EVENT_ENCRYPTION_KEY_FILE`, junto a la anterior, y reinicie el `subscriber`. Después, sustituya la clave pública de `captioning` en las claves de destinatarios del gestor de archivos y reinícielo. Retire la clave privada anterior cuando no quede en las colas ningún mensaje sellado con ella |
 | La clave de otro servicio | Ese servicio rota la suya; este servicio incluye su nueva clave pública junto a la anterior en `EVENT_TRUSTED_KEYS_FILE`, o sustituye su entrada en `EVENT_RECIPIENT_KEYS_FILE` |
 
-[Eventos y órdenes](page:guides/events-and-orders) muestra cómo crear las claves y dónde va cada parte.
+[Firmar y sellar los mensajes](page:guides/sign-and-seal-messages) muestra cómo crear las claves y dónde va cada parte.
 
 ### Un mensaje rechazado
 
-Un mensaje rechazado por cualquiera de estas comprobaciones se confirma, se escribe en el registro del `subscriber` como advertencia (`Rejected the message <type> <id>: <reason>`) y nunca se reintenta: volver a intentarlo no lo haría fiable. No va a la cola `ORDER_DEAD_LETTER_QUEUE` y no se guarda nada de él. Un `read_grant_issued` rechazado deja su subtitulado en `waiting`; una respuesta rechazada del servicio de transcripción o de traducción lo deja donde estaba. [Resolución de problemas](page:guides/troubleshooting) indica todos los motivos.
+Un mensaje que no supera alguna de estas comprobaciones se confirma, se escribe en el registro del `subscriber` como aviso (`Rejected the message <type> <id>: <reason>`) y nunca se reintenta: volver a intentarlo no lo haría de confianza. No va a la cola `ORDER_DEAD_LETTER_QUEUE`, y no se guarda nada de él. Una respuesta rechazada deja su subtitulado donde estaba hasta el plazo de su etapa. [Resolución de problemas](page:guides/troubleshooting) indica todos los motivos.
 
 ### Usuarios en RabbitMQ
 
@@ -213,7 +213,7 @@ Por ejemplo, con los nombres predeterminados:
 rabbitmqctl add_user captioning '<password>'
 rabbitmqctl set_permissions -p <vhost> captioning '^(events|captioning\.inbox.*)$' '^(events|captioning\.inbox.*)$' '^(events|captioning\.inbox.*)$'
 rabbitmqctl set_topic_permissions -p <vhost> captioning events \
-  '^(captioning\..*|transcription\.(transcribe_media|cancel_transcription)|translation\.(translate_content|cancel_translation)|file-manager\.(issue_read_grant|store_attachment))$' \
+  '^(captioning\..*|transcription\.(transcribe_media|provide_media|cancel_transcription)|translation\.(translate_content|cancel_translation)|file-manager\.(issue_read_grant|read_attachment|store_attachment|revoke_read_grant))$' \
   '^(captioning|file-manager|transcription|translation)\..*$'
 ```
 

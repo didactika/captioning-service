@@ -17,7 +17,7 @@ Sean cuales sean los transportes, los eventos `file_available` y `file_deleted` 
 
 ### `bus`
 
-El `worker` escribe las órdenes `transcribe_media`, `translate_content`, `cancel_transcription` y `cancel_translation` en la bandeja de salida, y el `publisher` las envía al exchange con las claves de enrutamiento `<TRANSCRIPTION_EVENT_NAMESPACE>.<name>` y `<TRANSLATION_EVENT_NAMESPACE>.<name>`. Las respuestas (`language_detected`, `transcription_completed`, `transcription_failed`, `translation_completed`, `translation_failed`, `translation_request_completed`) llegan como eventos, que el `subscriber` guarda y convierte en trabajos.
+El `worker` escribe las órdenes `transcribe_media`, `provide_media` (la dirección del medio, cuando el servicio de transcripción la pide), `translate_content`, `cancel_transcription` y `cancel_translation` en la bandeja de salida, y el `publisher` las envía por el exchange con las claves de enrutamiento `<TRANSCRIPTION_EVENT_NAMESPACE>.<name>` y `<TRANSLATION_EVENT_NAMESPACE>.<name>`. Las respuestas (`media_requested`, `transcription_started`, `language_detected`, `transcription_completed`, `transcription_failed`, `transcription_canceled`, `translation_started`, `translation_completed`, `translation_failed`, `translation_request_completed`, `translation_canceled`) llegan como eventos, que el `subscriber` guarda y convierte en trabajos.
 
 | Necesita | No necesita |
 |---|---|
@@ -26,7 +26,7 @@ El `worker` escribe las órdenes `transcribe_media`, `translate_content`, `cance
 - Los resultados llegan en cuanto existen, sin consulta periódica.
 - Los resultados grandes llegan en partes ordenadas, que este servicio une y comprueba con su huella.
 - Una cancelación avisa a los otros servicios, que detienen su trabajo.
-- Una respuesta que se pierde deja el subtitulado donde está, sin límite de tiempo.
+- Una respuesta que se pierde deja el subtitulado donde está hasta el plazo de su etapa, que reenvía una vez la orden y después lo hace fallar.
 
 Úselo cuando los cuatro servicios compartan un broker de mensajes de confianza. Es el valor predeterminado.
 
@@ -58,7 +58,7 @@ El `worker` envía las órdenes por el bus, como con `bus`, y además pone en co
 - Una cancelación envía las órdenes de cancelación, como con `bus`.
 - Una transcripción o una traducción larga se consulta en cuanto pasan sus primeros `POLL_FALLBACK_MS`, aunque sus eventos fueran a llegar.
 
-Úselo cuando el bus sea compartido pero no quiera que un mensaje perdido deje un subtitulado esperando.
+Úselo cuando el bus sea compartido pero quiera recuperar una respuesta perdida antes del plazo de la etapa.
 
 ### Cómo elegir
 
@@ -69,17 +69,17 @@ El `worker` envía las órdenes por el bus, como con `bus`, y además pone en co
 | Claves de los otros servicios | No | Sí | Sí |
 | Broker de mensajes compartido con ellos | Sí | No | Sí |
 | Cancela su trabajo mediante | Orden | Llamada `DELETE` (`REMOTE_CANCELLATION`) | Orden |
-| Un mensaje perdido | Espera indefinidamente | No aplicable | Lo recupera la consulta periódica |
+| Un mensaje perdido | La orden se reenvía al vencer el plazo, y después falla la etapa | No aplica | La consulta periódica lo recupera |
 
 ## Gestor de archivos: `FILE_MANAGER_TRANSPORT`
 
 ### `bus`
 
-El `worker` envía las órdenes `issue_read_grant` (un permiso de lectura del audio) y `store_attachment` (una pista de subtítulos), cada una con `requester` fijado en `EVENT_NAMESPACE` y el subtitulado en `request.reference`. El gestor de archivos responde con `read_grant_issued` o `read_grant_refused`, y con `attachment_stored` o `attachment_refused`; el `subscriber` solo se suscribe a estos cuatro eventos con este transporte, e ignora aquellos cuyo `requester` es otro servicio. Un trabajo de inicio o de publicación termina en cuanto escribe su orden; la respuesta hace avanzar el subtitulado.
+El `worker` envía las órdenes `issue_read_grant` (un permiso de lectura del audio), `read_attachment` (el subtítulo que escribió una persona), `store_attachment` (una pista de subtítulos) y, con `FILE_MANAGER_REVOKES_BY_BUS`, `revoke_read_grant`, cada una con `requester` fijado en `EVENT_NAMESPACE`. El gestor de archivos responde con `read_grant_issued` o `read_grant_refused`, `attachment_read` o `attachment_read_refused`, y `attachment_stored` o `attachment_refused`; el `subscriber` vincula estos seis eventos solo con este transporte, e ignora aquellos cuyo `requester` es otro servicio. Un trabajo de inicio o de publicación termina en cuanto se escribe su orden; la respuesta hace avanzar el subtitulado.
 
 | Necesita | No necesita |
 |---|---|
-| El mismo broker de mensajes y el mismo exchange que el gestor de archivos; `EVENTS_ENABLED=true`; el `publisher` y el `subscriber` en marcha | `FILE_MANAGER_URL` ni una clave del gestor de archivos |
+| El mismo broker de mensajes y el mismo exchange que el gestor de archivos; `EVENTS_ENABLED=true`; el `publisher` y el `subscriber` en marcha | `FILE_MANAGER_URL` ni una clave, salvo que los permisos se revoquen a través de la API (`FILE_MANAGER_REVOKES_BY_BUS=false`) |
 
 La dirección del permiso viaja sellada para este servicio cuando el gestor de archivos tiene su clave pública, y este servicio puede rechazarla en claro con `EVENT_ENCRYPTION_CHECK=require`; véase [Seguridad](page:concepts/security).
 
@@ -96,7 +96,7 @@ El `worker` llama a la API del gestor de archivos:
 
 | Necesita |
 |---|
-| `FILE_MANAGER_URL` (el `worker` no arranca sin ella) y `FILE_MANAGER_KEY_FILE` o `FILE_MANAGER_KEY`, que solo se leen con este transporte |
+| `FILE_MANAGER_URL` (el `worker` no arranca sin ella) y `FILE_MANAGER_KEY_FILE` o `FILE_MANAGER_KEY`, que se leen siempre que la dirección tiene valor |
 
 Con este transporte, un subtitulado pedido a través de la API también conoce la biblioteca y el nombre de su archivo, que aparecen en `file.library` y `file.name`.
 

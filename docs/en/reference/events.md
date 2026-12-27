@@ -40,10 +40,13 @@ For the messages of the other services, only the fields this service reads are d
 | `file-manager.attachment_read` | Event | Taken, with `bus` | Answer to `read_attachment` |
 | `file-manager.attachment_read_refused` | Event | Taken, with `bus` | Answer to `read_attachment` |
 | `file-manager.attachment_refused` | Event | Taken, with `bus` | Answer to `store_attachment` |
+| `transcription.media_requested` | Event | Taken | The transcription service asks for the medium |
+| `transcription.transcription_started` | Event | Taken | The transcription service started |
 | `transcription.language_detected` | Event | Taken | The language of the speech was found |
 | `transcription.transcription_completed` | Event | Taken | The transcript, whole or in parts |
 | `transcription.transcription_failed` | Event | Taken | The transcription failed |
 | `transcription.transcription_canceled` | Event | Taken | The transcription service canceled a transcription |
+| `translation.translation_started` | Event | Taken | The translation service started |
 | `translation.translation_completed` | Event | Taken | One target language, whole or in parts |
 | `translation.translation_failed` | Event | Taken | One target language, or the whole translation, failed |
 | `translation.translation_request_completed` | Event | Taken | Every target language has ended |
@@ -52,6 +55,7 @@ For the messages of the other services, only the fields this service reads are d
 | `file-manager.read_attachment` | Order | Sent, with `bus` and `EXISTING_MANUAL_CAPTIONS=use` | The caption a person wrote in the language of the speech is needed |
 | `file-manager.store_attachment` | Order | Sent, with `bus` | A track is ready to be stored |
 | `transcription.transcribe_media` | Order | Sent, with `SERVICES_TRANSPORT` `bus` or `both` | A medium is to be transcribed |
+| `transcription.provide_media` | Order | Sent, with `bus` or `both` and `TRANSCRIPTION_MEDIA_ON_DEMAND` | The transcription service asked for the medium |
 | `transcription.cancel_transcription` | Order | Sent, with `bus` or `both` | A captioning that was transcribing ended or was canceled |
 | `translation.translate_content` | Order | Sent, with `bus` or `both` | A transcript is to be translated |
 | `translation.cancel_translation` | Order | Sent, with `bus` or `both` | A captioning that was translating ended or was canceled |
@@ -155,7 +159,7 @@ With `FILE_MANAGER_TRANSPORT=bus`. When `requester` is this service's `EVENT_NAM
 | `grant.rendition` | The rendition the grant reads |
 
 ```json
-{ "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "grant": { "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "rendition": "audio", "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8", "expires_at": "2026-12-11T15:00:01.000Z" } }
+{ "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "fired_at": "2026-12-11T09:00:01.000Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "grant": { "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "rendition": "audio", "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8", "expires_at": "2026-12-11T10:00:01.000Z" } }
 ```
 
 ### `file-manager.read_grant_refused`
@@ -219,9 +223,25 @@ With `bus`. `manual_exists` ends the track as `kept`, because a caption of a per
 
 Matched by `request.uuid`, the `transcription.uuid` of a captioning that is `transcription_requested` or `transcribing`. Every one of them is progress: it starts the deadline of the stage again.
 
+### `transcription.media_requested`
+
+The turn of the transcription has come and the service asks for the medium. A `MEDIA_PROVISION` job gets a read grant and answers with `provide_media`. `attempt` is the number of the attempt of the transcription service.
+
+```json
+{ "uuid": "4a1b2c3d-5e6f-4a7b-9c8d-9e0f1a2b3c4d", "fired_at": "2026-12-11T12:00:00.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "attempt": 1 }
+```
+
+### `transcription.transcription_started`
+
+The captioning moves to `transcribing`.
+
+```json
+{ "uuid": "5b2c3d4e-6f7a-4b8c-8d9e-0f1a2b3c4d5e", "fired_at": "2026-12-11T12:01:00.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
+```
+
 ### `transcription.language_detected`
 
-Notes the language of the speech in `language`, when none was noted yet.
+Notes the language of the speech in `language`. Of several events for one transcription, the newest by `fired_at` counts.
 
 ```json
 { "uuid": "e2e7c064-c934-4ee5-b6b1-ab8a54eb4d5b", "fired_at": "2026-12-11T09:00:39.800Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "language": "es" }
@@ -248,6 +268,10 @@ The transcript, or one of its ordered parts. Each part is kept; when `part.count
 
 `media_access_denied` renews the read grant, up to `MEDIA_GRANT_RENEWALS` times; any other code, or the last renewal, fails the captioning with `transcription_<reason_code>`. `failure.side` decides `retryable`: with `requester` (the transcription service rejected the medium, its address or its languages) the word of the transcription service stands, since a new request sends the same file; with `service` (it could not finish) a cause that passes, such as `retries_exhausted` or `engine_unavailable`, is retryable too. A transcription found `rejected` by polling is taken the same way.
 
+```json
+{ "uuid": "f9ed19a0-bdc1-4eb9-8ce7-6583539182ca", "fired_at": "2026-12-11T09:00:07.300Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "failure": { "reason_code": "media_access_denied", "message": "The address no longer gives access", "retryable": true } }
+```
+
 ### `transcription.transcription_canceled`
 
 A cancellation this service asked for finds the captioning ended and changes nothing; any other fails the captioning with `transcription_canceled`.
@@ -256,13 +280,17 @@ A cancellation this service asked for finds the captioning ended and changes not
 { "uuid": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c", "fired_at": "2026-12-11T09:03:10.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
 ```
 
-```json
-{ "uuid": "f9ed19a0-bdc1-4eb9-8ce7-6583539182ca", "fired_at": "2026-12-11T09:00:07.300Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "failure": { "reason_code": "media_access_denied", "message": "The address no longer gives access", "retryable": true } }
-```
-
 ## Events taken from the translation service
 
 Matched by `request.uuid`, the `translation.uuid` of a captioning that is `translation_requested` or `translating`. Every one of them is progress.
+
+### `translation.translation_started`
+
+The captioning moves to `translating`.
+
+```json
+{ "uuid": "6c3d4e5f-7a8b-4c9d-9e0f-1a2b3c4d5e6f", "fired_at": "2026-12-11T12:20:00.000Z", "request": { "uuid": "8f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" } }
+```
 
 ### `translation.translation_completed`
 
@@ -310,7 +338,7 @@ An order past the deadline of its stage is sent once more, the same body with a 
 
 ### `file-manager.issue_read_grant`
 
-With `FILE_MANAGER_TRANSPORT=bus`. Asks for a read grant of the audio of a file, just before the transcription is asked for.
+With `FILE_MANAGER_TRANSPORT=bus`. Asks for a read grant of the audio of a file when it is needed: when the transcription service asks for the medium, or just before the transcription is asked for.
 
 | Field | Meaning |
 |---|---|
@@ -322,7 +350,7 @@ With `FILE_MANAGER_TRANSPORT=bus`. Asks for a read grant of the audio of a file,
 | `expires_in_seconds` | `MEDIA_GRANT_SECONDS` |
 
 ```json
-{ "uuid": "2f1e0d9c-8b7a-4c6d-9e5f-1a2b3c4d5e6f", "fired_at": "2026-12-11T09:00:00.500Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "rendition": "audio", "expires_in_seconds": 21600 }
+{ "uuid": "2f1e0d9c-8b7a-4c6d-9e5f-1a2b3c4d5e6f", "fired_at": "2026-12-11T09:00:00.500Z", "request": { "uuid": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11" }, "requester": "captioning", "file": { "uuid": "0d0f4a8e-3c55-4a43-9d57-6f6a1b2c3d4e" }, "rendition": "audio", "expires_in_seconds": 3600 }
 ```
 
 ### `file-manager.read_attachment`
@@ -362,12 +390,20 @@ With `SERVICES_TRANSPORT` `bus` or `both`. With `api`, the same body is sent to 
 | `request.uuid` | A new uuid; kept as `transcription.uuid` of the captioning |
 | `request.reference` | The `uuid` of the captioning |
 | `request.priority` | The priority of the captioning |
-| `media.url` | The address of the grant, sealed (`sealed:v1:…`) for the transcription service when `EVENT_RECIPIENT_KEYS_FILE` has its key |
+| `media.url` | The address of the grant, sealed (`sealed:v1:…`) for the transcription service when `EVENT_RECIPIENT_KEYS_FILE` has its key. With the medium given on demand, `media` is empty and the address follows in `provide_media` |
 | `options.languages` | The language of the speech when known, or an empty list to detect it |
 | `options.transcript_mode`, `options.region_max_seconds` | Only when a review asked for them when it sent the captioning back to the transcription, and then in every later transcription of it: `verbatim` or `clean`, and the longest region in seconds. A model that cannot honour them fails with `option_unsupported` |
 
 ```json
 { "uuid": "6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f", "fired_at": "2026-12-11T09:00:00.900Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c", "reference": "5b0c9a52-7f1e-4c58-9d0a-2f6f3f1f8a11", "priority": "high" }, "media": { "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8" }, "options": { "languages": ["es"] } }
+```
+
+### `transcription.provide_media`
+
+Sends the address of the medium after `media_requested`. `request.uuid` is that of the transcription; `media.url` is sealed as in `transcribe_media`.
+
+```json
+{ "uuid": "3f0a1b2c-4d5e-4f6a-8b7c-8d9e0f1a2b3c", "fired_at": "2026-12-11T12:00:02.000Z", "request": { "uuid": "7e9da412-2210-4f4f-a9aa-9cb56ba79f0c" }, "media": { "url": "https://files.example.org/v1/content/l2ObDTyviJdVwMfE7qxNF0KI1PiZWx91X7ZySamEJu8" } }
 ```
 
 ### `transcription.cancel_transcription`
@@ -443,7 +479,7 @@ A language was stored in the file manager (`status: stored`), or a caption put t
 
 ### `captioning.caption_failed`
 
-A language failed, by itself or with its captioning. It can be asked for again with `POST /v1/captionings/{uuid}/languages/{language}/retry`; see [Follow and cancel](page:guides/follow-and-cancel).
+A language failed, by itself or with its captioning. It can be asked for again with `POST /v1/captionings/{uuid}/languages/{language}/retry`; see [Retry a language](page:guides/retry-a-language).
 
 | Field | Meaning |
 |---|---|

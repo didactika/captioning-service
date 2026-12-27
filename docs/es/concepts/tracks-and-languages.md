@@ -38,7 +38,7 @@ Un subtitulado termina en `completed` cuando todos sus idiomas han terminado y a
 
 ## Reintentar un idioma
 
-`POST /v1/captionings/{uuid}/languages/{language}/retry` vuelve a pedir un idioma fallido; véase [Seguir y cancelar](page:guides/follow-and-cancel).
+`POST /v1/captionings/{uuid}/languages/{language}/retry` vuelve a pedir un idioma fallido; véase [Reintentar un idioma](page:guides/retry-a-language).
 
 - Una traducción se traduce de nuevo a partir del texto del original, con un `request.uuid` nuevo (`translation.uuid`) que cuenta los intentos; enviar el mismo reintento dos veces traduce una sola vez.
 - El original se guarda de nuevo, cuando falló su guardado.
@@ -69,7 +69,7 @@ El idioma de la voz es el idioma de la pista original y el idioma desde el que p
 
 1. el idioma que indica el servicio de transcripción en su transcripción;
 2. el idioma que anunció con `language_detected`;
-3. el idioma pedido: `source_language` de la solicitud o, en el subtitulado automático, el único idioma que el gestor de archivos indica para el archivo;
+3. el idioma pedido: `source_language` de la solicitud;
 4. `und`, el código de un idioma indeterminado, cuando no se conoce ninguno de los anteriores.
 
 Cuando se pide el idioma, se pasa al servicio de transcripción en `options.languages`, que entonces transcribe en ese idioma en lugar de detectarlo. Cuando no se pide, la lista está vacía y el servicio de transcripción lo detecta. El subtitulado automático nunca pide un idioma: un archivo no dice en qué idioma se habla, así que siempre se detecta.

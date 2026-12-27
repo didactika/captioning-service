@@ -10,7 +10,7 @@ Busque el síntoma en la tabla y lea después la sección que indica. Los códig
 |---|---|---|
 | Un proceso se detiene justo después de arrancar | Falta una variable o es incorrecta, o falta un archivo de claves | Arranque |
 | `401` en todas las llamadas | La clave es incorrecta, se ha revocado, ha caducado o no se leyó el archivo de claves | API |
-| Los subtitulados se quedan en `waiting` | No hay `publisher`, no hay respuesta del gestor de archivos, se ha alcanzado el límite de trabajos en curso o se rechazó una respuesta | Atascado en `waiting` |
+| Los subtitulados se quedan en `waiting` | No hay `worker`, el archivo todavía no está disponible o no llega el permiso de lectura pedido durante la espera | Atascado en `waiting` |
 | Los subtitulados se quedan en `transcribing` | El servicio de transcripción va lento, no recibió la orden, no puede leer la dirección o sus eventos no llegan | Atascado en `transcribing` |
 | Los subtitulados se quedan en `translating` con pistas `pending` o `ready` | El servicio de traducción o el gestor de archivos no responden, o sus eventos no llegan | Atascado en `translating` |
 | Los subtitulados se quedan en `needs_review` | La transcripción o una traducción indicaron algo que revisar, y nadie ha decidido todavía | Revisión |
@@ -40,7 +40,8 @@ The worker environment is not usable:
 | `EVENT_… (<file>) could not be read: …` | Falta un archivo de claves de mensajes o está mal formado | Compruebe la ruta y el contenido: claves PEM, o `{"keys": [...]}` |
 | `SERVICES_TRANSPORT=api needs TRANSCRIPTION_URL`, `… needs TRANSLATION_URL` (también con `both`) | Un transporte por API sin la dirección de su servicio | Configure la dirección, o use `bus` |
 | `EVENTS_ENABLED=false stops every order on the bus: …` | Los eventos están desactivados mientras un transporte sigue usando órdenes | Active los eventos, o configure `SERVICES_TRANSPORT=api` y `FILE_MANAGER_TRANSPORT=api` |
-| `ENOENT … file-manager-key` (o transcription, translation) en el `worker` | El transporte de ese servicio usa su API y su `*_KEY_FILE` apunta a un archivo que no existe. Las claves solo se leen cuando las usa su transporte | Cree el archivo, o corrija la ruta |
+| `ENOENT … file-manager-key` (o transcription, translation) en el `worker` | Un `*_KEY_FILE` que se lee apunta a un archivo que no existe. Las claves de transcripción y de traducción se leen cuando `SERVICES_TRANSPORT` usa sus API; la del gestor de archivos, siempre que `FILE_MANAGER_URL` tiene valor | Cree el archivo, o corrija la ruta |
+| `FILE_MANAGER_REVOKES_BY_BUS needs FILE_MANAGER_TRANSPORT=bus: …` | La revocación por órdenes está activada mientras se llega al gestor de archivos por su API | Desactívela, o configure `FILE_MANAGER_TRANSPORT=bus` |
 | `DATABASE_URL: must be a PostgreSQL address` | La dirección no empieza por `postgres://` ni por `postgresql://` | Corríjala |
 | `RABBITMQ_URL: must be an amqp:// or amqps:// address` | El `subscriber` o el `publisher` no tienen broker de mensajes | Configúrelo, o no los ejecute |
 
@@ -52,7 +53,7 @@ The worker environment is not usable:
 | `401` para un token | Emisor, audiencia, algoritmo o clave incorrectos; caducado; sin `sub` | Compare el token con las variables `AUTH_JWT_*` |
 | `403 insufficient_scope` | A la credencial le falta el ámbito que indica `detail` | Use otra credencial |
 | `404 not_found` para un subtitulado que existe | Pertenece a otro solicitante: una orden (`order`), un archivo nuevo (`file-manager`) u otra clave | Use una clave con `captionings:read_all` |
-| `409 request_uuid_taken` | Otro solicitante usó ese `request.uuid` | Use otro uuid |
+| `409 request_uuid_taken` | Otro solicitante usó ese `request.uuid`, o era de un subtitulado que borró la retención | Use otro uuid |
 | `409 captioning_in_progress` | El archivo ya tiene un subtitulado en curso (de `waiting` a `publishing`, o `needs_review`) | Espere a que termine o cancélelo |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` y el archivo tiene subtítulos automáticos guardados por este servicio | Envíe `"force": true` |
 | `422 too_many_languages` | Más de `MAX_TARGETS` idiomas, contando `DEFAULT_TARGET_LANGUAGES` cuando no se indicó ninguno | Pida menos, o compruebe `DEFAULT_TARGET_LANGUAGES` |
@@ -61,28 +62,28 @@ The worker environment is not usable:
 
 ## Atascado en `waiting`
 
-Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripción. `transcription.uuid` es `null`.
+Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripción. `transcription.uuid` es `null`. Las filas sobre el permiso de lectura se aplican aquí cuando el permiso se pide antes que la orden (`TRANSCRIPTION_MEDIA_ON_DEMAND=false`, o el servicio de transcripción a través de su API); con el medio entregado cuando se pide, las mismas causas detienen el subtitulado en `transcription_requested`.
 
 | Causa | Cómo saberlo | Qué hacer |
 |---|---|---|
-| Espera en la cola del servicio de transcripción | `transcription_requested` durante mucho tiempo | Es normal con una cola larga; las solicitudes de la API de ese servicio van primero. Mire su cola y la capacidad de su motor |
+| El archivo todavía no está disponible: no ha terminado su subida o su procesamiento | `waiting_on` es `file_manager.file` | Espere; el `worker` vuelve a mirar cada 30 segundos, hasta el plazo de la etapa |
 | No hay ningún `worker` en marcha | `CAPTIONING_START` pendientes y ninguno en proceso | Arranque el `worker` |
 | No hay ningún `publisher` en marcha, con el gestor de archivos en el bus | La bandeja de salida crece; el gestor de archivos nunca recibe `issue_read_grant` | Arranque el `publisher` (en Compose, el perfil `events`) |
 | El gestor de archivos no acepta la orden | No le llega nada | Compruebe que ambos usan el mismo exchange, que `FILE_MANAGER_EVENT_NAMESPACE` es su espacio de nombres y que confía en la clave de firma de este servicio si comprueba firmas |
 | La respuesta `read_grant_issued` no llega aquí | El `subscriber` no está en marcha, `FILE_MANAGER_TRANSPORT` es distinto en el `worker` y en el `subscriber`, o la respuesta indica un `requester` distinto de `EVENT_NAMESPACE` y se ignora | Ejecute el `subscriber` con la misma configuración que el `worker` |
-| La respuesta se rechaza | El `subscriber` registra `Rejected the message file-manager.read_grant_issued …` | Una firma que no es de confianza, una dirección sellada que no abre ninguna clave de `EVENT_ENCRYPTION_KEY_FILE`, o una dirección en claro con `EVENT_ENCRYPTION_CHECK=require`. Corrija las claves; el subtitulado se queda en `waiting` y hay que cancelarlo y pedirlo de nuevo |
+| La respuesta se rechaza | El `subscriber` registra `Rejected the message file-manager.read_grant_issued …` | Una firma que no es de confianza, una dirección sellada que no abre ninguna clave de `EVENT_ENCRYPTION_KEY_FILE`, o una dirección en claro con `EVENT_ENCRYPTION_CHECK=require`. Corrija las claves y espere a que la orden se reenvíe al vencer el plazo, o cancele el subtitulado y pídalo de nuevo |
 | El gestor de archivos lo rechazó con un motivo reintentable | El historial no muestra cambios; el siguiente intento es un minuto después, hasta `MEDIA_GRANT_RENEWALS` veces | Espere; tras el último, falla con `file_manager_<code>` |
 | El gestor de archivos está ocupado o falla, a través de su API | `CAPTIONING_START` en reintento; llamadas fallidas a `file-manager` en las métricas | Corrija el gestor de archivos; el trabajo continúa por sí solo |
 
 ## Atascado en `transcribing`
 
-`transcription.uuid` tiene valor: lea esa solicitud en el servicio de transcripción.
+`transcription.uuid` tiene valor y el estado es `transcription_requested` o `transcribing`: lea esa solicitud en el servicio de transcripción.
 
 | Causa | Cómo saberlo | Qué hacer |
 |---|---|---|
-| La transcripción es larga o está en cola allí | El servicio de transcripción la muestra en curso | Espere. Los medios largos tardan lo que tarda su transcripción |
+| La transcripción es larga o está en cola allí | El servicio de transcripción la muestra en cola o en curso; `transcription_requested` durante mucho tiempo indica una cola larga | Espere. Los medios largos tardan lo que tarda su transcripción; mire su cola y la capacidad de su motor |
 | La orden no llegó al servicio de transcripción | No conoce el `uuid` | Compruebe el `publisher`, el exchange, `TRANSCRIPTION_EVENT_NAMESPACE` y que confía en la clave de este servicio si comprueba firmas |
-| Sus eventos no llegan a este servicio | Muestra la transcripción completada o fallida | Compruebe que el `subscriber` está en marcha y que los espacios de nombres coinciden; puede que el `subscriber` los haya rechazado (véase Mensajes). Con `SERVICES_TRANSPORT=bus`, nada recupera una respuesta perdida: cancele y pida de nuevo, o use `both` |
+| Sus eventos no llegan a este servicio | Muestra la transcripción completada o fallida | Compruebe que el `subscriber` está en marcha y que los espacios de nombres coinciden; puede que el `subscriber` los haya rechazado (véase Mensajes). Con `SERVICES_TRANSPORT=bus`, al vencer el plazo de la etapa la orden se reenvía una vez y después la etapa falla con `transcription_timeout`; con `both`, además se consulta la API |
 | No puede leer la dirección | Falló con un rechazo del host o del acceso | Añada los hosts del gestor de archivos y de su proveedor de almacenamiento a su lista de hosts de medios permitidos; véase [Conectar los tres servicios](page:guides/connect-the-three-services) |
 | La pista original espera a guardarse | `languages` contiene el original `ready` y ningún idioma que traducir | Véase Pistas |
 
@@ -124,7 +125,7 @@ Un subtitulado en `waiting` todavía no se ha enviado al servicio de transcripci
 | `request_auto_captions_exist` | Una orden sin `force` con `EXISTING_AUTO_CAPTIONS=keep` | Envíe la orden con `force: true` |
 | `request_captioning_in_progress` | Una orden para un archivo que ya tenía un subtitulado en curso | Espere a que termine ese, o cancélelo, y envíe de nuevo la orden con un `request.uuid` nuevo |
 | `request_too_many_languages` | Una orden con más idiomas de destino que `MAX_TARGETS` | Pida menos idiomas |
-| `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo siguió fallando por otro motivo, como un mensaje mayor que `EVENT_MAX_BYTES` o un error de la base de datos | Busque los errores de ese trabajo en el registro del `worker` |
+| `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo siguió fallando por otro motivo, como un error de la base de datos | Busque los errores de ese trabajo en el registro del `worker` |
 
 Cuando no se guardó ni se conservó ningún idioma, el subtitulado falla con el motivo de su idioma más fuerte, de la lista siguiente. Cuando al menos uno sí, termina en `completed` y cada idioma fallido mantiene su propio motivo.
 
@@ -166,11 +167,11 @@ Véase [Subtitular cada medio nuevo](page:guides/caption-every-new-medium) para 
 | `Ignored the order <type> <id>: <field>: <problem>` | El mensaje no sigue su esquema, o trae algo que el servicio no puede guardar: un carácter NUL o UTF-16 roto en cualquier parte, el uuid nulo como archivo, un nombre de archivo de más de 1024 caracteres, un proveedor de más de 40 o un `external_id` de más de 255, un idioma de más de 16, una parte cuyo `index` no es menor que su `count`, un tiempo negativo | Corrija el emisor. El mensaje no se reintenta |
 | `Rejected the message <type> <id>: it is not signed` | `EVENT_SIGNATURE_CHECK=require` y el mensaje no tiene firma | Haga que el emisor firme, o use `verify` mientras tanto |
 | `… it is signed by an unknown key (<fingerprint>)` | La clave no está en `EVENT_TRUSTED_KEYS_FILE` | Añada la entrada del emisor y reinicie el `subscriber` |
-| `… its signature by <name> does not hold` | El mensaje se cambió, o se firmó sobre otro cuerpo u otro tipo | Compruebe el emisor; véanse las reglas de firma en [Eventos y órdenes](page:guides/events-and-orders) |
+| `… its signature by <name> does not hold` | El mensaje se cambió, o se firmó sobre otro cuerpo u otro tipo | Compruebe el emisor; véanse las reglas de firma en [Firmar y sellar los mensajes](page:guides/sign-and-seal-messages) |
 | `… <name> may not sign <type>` | Los `types` de esa clave no incluyen este tipo | Añada el tipo a su entrada |
 | `… a sealed field could not be opened: …` | Ninguna clave de `EVENT_ENCRYPTION_KEY_FILE` abre el campo, o se selló para otro tipo u otra ruta | Dé al gestor de archivos la clave pública actual de este servicio |
 | `… fields expected sealed came in clear: grant.url` | `EVENT_ENCRYPTION_CHECK=require` y el gestor de archivos no selló la dirección | Dé al gestor de archivos la clave pública de este servicio, o use `off` mientras tanto |
 
-Un mensaje rechazado o ignorado se confirma y nunca se reintenta; no se guarda nada de él. Si era una respuesta a este servicio, el subtitulado al que se refería se queda donde estaba: cancélelo y pídalo de nuevo cuando se haya corregido la causa.
+Un mensaje rechazado o ignorado se confirma y nunca se reintenta; no se guarda nada de él. Si era una respuesta a este servicio, el subtitulado al que se refería se queda donde estaba hasta el plazo de su etapa: entonces la orden se reenvía una vez, y después la etapa falla con `<etapa>_timeout`. Corrija la causa, y cancele el subtitulado y pídalo de nuevo si no quiere esperar.
 
 Los mensajes que no pudieron guardarse van a `ORDER_RETRY_QUEUE` (`captioning.inbox.retry` por defecto) y, tras `ORDER_MAX_ATTEMPTS`, a `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` por defecto); véase [Operación](page:guides/operations).

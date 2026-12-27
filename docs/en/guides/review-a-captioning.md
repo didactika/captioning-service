@@ -11,6 +11,13 @@ export CP=https://captioning.example.org
 export AUTH="authorization: Bearer svk_review.…"
 ```
 
+## What you need
+
+| What | Where |
+|---|---|
+| A key with `captionings:review`, and `captionings:read` with `captionings:read_all` to list every captioning | [Authentication](page:guides/authentication) |
+| A captioning in `needs_review` | Step 1 below |
+
 ## When a captioning needs a review
 
 | Reported by | Tracks held | Tracks stored at once |
@@ -28,7 +35,7 @@ Once every text is ready and every track that is not held has ended, the caption
 
 A captioning with nothing reported goes on exactly as before. Messages of older versions of the other services, without `review`, have nothing to review.
 
-## Find the captionings to review
+## 1. Find the captionings to review
 
 ```bash
 curl -H "$AUTH" "$CP/v1/captionings?status=needs_review&limit=50"
@@ -51,7 +58,7 @@ Listing needs `captionings:read`, and `captionings:read_all` to see those of eve
 | `start_ms`, `end_ms` | Where to listen, in milliseconds from the start of the medium. A translation names a segment of the transcript; its times are those of that segment |
 | `reason` | `repetition`: words were left out of the transcript there. `broken`: that segment was left without translation |
 
-## Read the held text, then decide
+## 2. Read the held text
 
 The text of every held language is kept, and readable as WebVTT, so that the stretches reported can be read where they are before deciding:
 
@@ -68,7 +75,9 @@ Y entonces, como decíamos, el tema dos.
 
 It needs `captionings:review`, which reads the captioning of any requester, or `captionings:read` for the own captionings (every one with `captionings:read_all`). The answer is `text/vtt`; once the text is no longer kept (the language was stored or failed and no retry needs it), `404 content_not_kept`. `content_kept` in each language of the captioning says which can be read. Compare the times of `review` with the cues of the text: a translation names a segment of the transcript by its times.
 
-## Decide
+Expected result: `200` with the held text as `text/vtt`.
+
+## 3. Decide
 
 Every decision needs `captionings:review`, acts on the captioning of any requester, takes no body and answers the captioning.
 
@@ -81,6 +90,8 @@ Every decision needs `captionings:review`, acts on the captioning of any request
 ```bash
 curl -X POST -H "$AUTH" $CP/v1/captionings/3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c/approve
 ```
+
+Expected result: the status and code of the row you chose, with the captioning.
 
 ### Retranscribe in clean mode when a loop comes back
 

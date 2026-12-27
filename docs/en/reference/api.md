@@ -183,6 +183,9 @@ Ask again for a failed language. Only the requester of the captioning may, as wi
 | `languages` | list | The languages, original first, then by code; empty until the text of the speech is known. Called `tracks` until this version |
 | `review` | list | What the transcription and the translations reported for someone to check: `{stage, language, start_ms, end_ms, reason}`, `stage` `transcription` (`reason` `repetition`) or `translation` (`broken`, at the times of the segment it names); empty when nothing was |
 | `failure` | object or `null` | `reason_code`, `message`, `retryable`, when it failed |
+| `waiting_on` | text | What it waits for besides its status: `none`, `file_manager.file`, `file_manager.read_grant`, `file_manager.attachment`, `transcription.queue`, `transcription.media`, `translation.queue`, `file_manager.store`, `captioning.job` or `captioning.review` |
+| `deadline_at` | time or `null` | When it is given up on unless something moves it first; `null` once it ended |
+| `last_progress_at` | time or `null` | When it last moved or heard of progress from another service |
 | `history` | list | `{status, at, reason?}` for every status it went through |
 | `created_at` | time | When it was stored |
 | `started_at` | time or `null` | When the transcription was first asked for |
@@ -190,9 +193,13 @@ Ask again for a failed language. Only the requester of the captioning may, as wi
 
 | `status` | Meaning |
 |---|---|
-| `waiting` | Until it may be sent to the transcription service |
-| `transcribing` | Until the original track is ready, and while it is stored when there is nothing to translate |
-| `translating` | Until every translated track has ended |
+| `waiting` | Stored, not yet sent to the transcription service |
+| `transcription_requested` | Sent to the transcription service, in its queue |
+| `transcribing` | The transcription service is transcribing |
+| `transcribed` | The transcript arrived; the translation is being asked for |
+| `translation_requested` | Sent to the translation service, in its queue |
+| `translating` | The translation service is translating |
+| `publishing` | Every text is ready or failed; the tracks are being stored |
 | `completed` | Every language ended and at least one was stored or kept, or a medium without speech. Each language keeps its own outcome |
 | `failed` | No language was stored or kept, or it could not go on |
 | `needs_review` | Every text is ready and something was reported to check; it waits for a decision |

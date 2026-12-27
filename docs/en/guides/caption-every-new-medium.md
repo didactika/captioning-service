@@ -33,6 +33,8 @@ EXISTING_AUTO_CAPTIONS=replace
 
 The `subscriber`, the `worker` and the `api` read these variables; give them the same values. Restart them after a change.
 
+Expected result: the log of the subscriber shows `Taking orders and events from captioning.inbox on the exchange events`.
+
 ## 2. Upload a file
 
 Upload an audio or a video to the file manager as usual. When its renditions are ready, the file manager publishes `file_available`:
@@ -61,7 +63,7 @@ The `subscriber` starts a captioning when every condition below holds:
 | `AUTO_CAPTION` is `true` | Nothing is done |
 | The media type begins with one of `CAPTION_MEDIA_TYPES` | Nothing is done |
 | At least one rendition has `has_audio: true` | Nothing is done |
-| The file has no captioning in progress (`waiting` to `publishing`) | Nothing is done: an announcement repeated while the file is being captioned starts nothing |
+| The file has no captioning in progress (`waiting` to `publishing`, or `needs_review`) | Nothing is done: an announcement repeated while the file is being captioned starts nothing |
 | With `EXISTING_AUTO_CAPTIONS=keep`, this service has not stored automatic captions of the file | Nothing is done |
 
 The captioning is created with:
@@ -79,6 +81,8 @@ The captioning is created with:
 
 `captioning_started` is published, and the captioning goes on as any other; see [The flow of a captioning](page:concepts/the-flow-of-a-captioning).
 
+Expected result: a captioning with `source: event` for the file, seen as in step 3.
+
 A file that is ignored leaves no captioning and no event; the service does not say why it was ignored.
 
 ## 3. See the automatic captionings
@@ -91,6 +95,8 @@ curl -H "authorization: Bearer svk_dashboard.…" \
 ```
 
 Each one has `"source": "event"`. On the bus, listen to `captioning.captioning_completed` and `captioning.captioning_failed` to know when each ends; see [Events and orders](page:guides/events-and-orders).
+
+Expected result: `200` with the captionings of the file.
 
 ## When a file is deleted
 

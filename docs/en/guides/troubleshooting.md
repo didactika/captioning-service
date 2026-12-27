@@ -10,7 +10,7 @@ Find the symptom in the table, then read the section it points to. The codes are
 |---|---|---|
 | A process stops right after starting | A variable is missing or wrong, or a key file is missing | Start-up |
 | `401` on every call | The key is wrong, revoked, expired, or the keys file was not read | API |
-| Captionings stay `waiting` | No publisher, no answer from the file manager, the in-flight limit, or a rejected answer | Stuck in `waiting` |
+| Captionings stay `waiting` | No worker, the file is not available yet, or the read grant asked while waiting does not arrive | Stuck in `waiting` |
 | Captionings stay `transcribing` | The transcription service is slow, did not get the order, cannot read the address, or its events do not arrive | Stuck in `transcribing` |
 | Captionings stay `translating` with tracks `pending` or `ready` | The translation service or the file manager do not answer, or their events do not arrive | Stuck in `translating` |
 | Captionings stay `needs_review` | The transcription or a translation reported something to check, and nobody decided yet | Review |
@@ -40,7 +40,8 @@ The worker environment is not usable:
 | `EVENT_… (<file>) could not be read: …` | A file of message keys is missing or malformed | Check the path and the content: PEM keys, or `{"keys": [...]}` |
 | `SERVICES_TRANSPORT=api needs TRANSCRIPTION_URL`, `… needs TRANSLATION_URL` (also with `both`) | An API transport without the address of its service | Set the address, or use `bus` |
 | `EVENTS_ENABLED=false stops every order on the bus: …` | Events are off while a transport still uses orders | Turn events on, or set `SERVICES_TRANSPORT=api` and `FILE_MANAGER_TRANSPORT=api` |
-| `ENOENT … file-manager-key` (or transcription, translation) in the worker | The transport of that service uses its API and its `*_KEY_FILE` points at a file that does not exist. Keys are read only when their transport uses them | Create the file, or fix the path |
+| `ENOENT … file-manager-key` (or transcription, translation) in the worker | A `*_KEY_FILE` that is read points at a file that does not exist. The transcription and translation keys are read when `SERVICES_TRANSPORT` uses their APIs; the file manager key whenever `FILE_MANAGER_URL` is set | Create the file, or fix the path |
+| `FILE_MANAGER_REVOKES_BY_BUS needs FILE_MANAGER_TRANSPORT=bus: …` | Revoking by orders is on while the file manager is reached through its API | Turn it off, or set `FILE_MANAGER_TRANSPORT=bus` |
 | `DATABASE_URL: must be a PostgreSQL address` | The address does not start with `postgres://` or `postgresql://` | Correct it |
 | `RABBITMQ_URL: must be an amqp:// or amqps:// address` | The subscriber or the publisher have no broker | Set it, or do not run them |
 
@@ -52,7 +53,7 @@ The worker environment is not usable:
 | `401` for a token | Wrong issuer, audience, algorithm or key; expired; no `sub` | Compare the token with the `AUTH_JWT_*` variables |
 | `403 insufficient_scope` | The credential lacks the scope named in `detail` | Use another credential |
 | `404 not_found` for a captioning that exists | It belongs to another requester: an order (`order`), a new file (`file-manager`) or another key | Use a key with `captionings:read_all` |
-| `409 request_uuid_taken` | Another requester used that `request.uuid` | Use another uuid |
+| `409 request_uuid_taken` | Another requester used that `request.uuid`, or it belonged to a captioning that retention removed | Use another uuid |
 | `409 captioning_in_progress` | The file already has a captioning in progress (`waiting` to `publishing`, or `needs_review`) | Wait for it to end, or cancel it |
 | `409 auto_captions_exist` | `EXISTING_AUTO_CAPTIONS=keep` and the file has automatic captions stored by this service | Send `"force": true` |
 | `422 too_many_languages` | More than `MAX_TARGETS` languages, counting `DEFAULT_TARGET_LANGUAGES` when none were given | Ask for fewer, or check `DEFAULT_TARGET_LANGUAGES` |
@@ -61,28 +62,28 @@ The worker environment is not usable:
 
 ## Stuck in `waiting`
 
-A captioning in `waiting` has not been sent to the transcription service yet. `transcription.uuid` is `null`.
+A captioning in `waiting` has not been sent to the transcription service yet. `transcription.uuid` is `null`. The rows about the read grant apply here when the grant is asked before the order (`TRANSCRIPTION_MEDIA_ON_DEMAND=false`, or the transcription service through its API); with the medium given on demand, the same causes stop the captioning in `transcription_requested`.
 
 | Cause | How to tell | What to do |
 |---|---|---|
-| It waits in the queue of the transcription service | `transcription_requested` for a long time | Normal with a long queue; the requests made through the API of that service go first. Look at its queue and engine capacity |
+| The file is not available yet: its upload or its processing has not finished | `waiting_on` is `file_manager.file` | Wait; the worker looks again every 30 seconds, until the deadline of the stage |
 | No worker runs | `CAPTIONING_START` pending and none processing | Start the worker |
 | No publisher runs, with the file manager on the bus | The outbox grows; the file manager never receives `issue_read_grant` | Start the publisher (in Compose, the profile `events`) |
 | The file manager does not take the order | Nothing arrives there | Check that both use the same exchange, that `FILE_MANAGER_EVENT_NAMESPACE` is its namespace, and that it trusts the signing key of this service if it checks signatures |
 | The answer `read_grant_issued` does not arrive here | The subscriber is not running, `FILE_MANAGER_TRANSPORT` differs between the worker and the subscriber, or the answer names another `requester` than `EVENT_NAMESPACE` and is ignored | Run the subscriber with the same configuration as the worker |
-| The answer is rejected | The subscriber logs `Rejected the message file-manager.read_grant_issued …` | A signature not trusted, a sealed address that no key of `EVENT_ENCRYPTION_KEY_FILE` opens, or an address in clear with `EVENT_ENCRYPTION_CHECK=require`. Fix the keys; the captioning stays `waiting` and must be canceled and asked for again |
+| The answer is rejected | The subscriber logs `Rejected the message file-manager.read_grant_issued …` | A signature not trusted, a sealed address that no key of `EVENT_ENCRYPTION_KEY_FILE` opens, or an address in clear with `EVENT_ENCRYPTION_CHECK=require`. Fix the keys, then wait for the order to be sent again at the deadline, or cancel the captioning and ask again |
 | The file manager refused with a retryable reason | The history shows no change; the next try is one minute later, up to `MEDIA_GRANT_RENEWALS` times | Wait; it fails with `file_manager_<code>` after the last one |
 | The file manager is busy or failing, through its API | `CAPTIONING_START` retrying; failed calls to `file-manager` in the metrics | Fix the file manager; the job goes on by itself |
 
 ## Stuck in `transcribing`
 
-`transcription.uuid` is set: read that request in the transcription service.
+`transcription.uuid` is set and the status is `transcription_requested` or `transcribing`: read that request in the transcription service.
 
 | Cause | How to tell | What to do |
 |---|---|---|
-| The transcription is long or queued there | The transcription service shows it in progress | Wait. Long media take as long as their transcription |
+| The transcription is long or queued there | The transcription service shows it queued or in progress; `transcription_requested` for a long time is a long queue | Wait. Long media take as long as their transcription; look at its queue and engine capacity |
 | The order did not reach the transcription service | It does not know the `uuid` | Check the publisher, the exchange, `TRANSCRIPTION_EVENT_NAMESPACE`, and that it trusts this service's key if it checks signatures |
-| Its events do not reach this service | It shows the transcription completed or failed | Check that the subscriber runs and that the namespaces match; the subscriber may have rejected them (see Messages). With `SERVICES_TRANSPORT=bus` nothing recovers a lost answer: cancel and ask again, or use `both` |
+| Its events do not reach this service | It shows the transcription completed or failed | Check that the subscriber runs and that the namespaces match; the subscriber may have rejected them (see Messages). With `SERVICES_TRANSPORT=bus`, the deadline of the stage sends the order again once and then fails it with `transcription_timeout`; with `both`, the API is polled too |
 | It cannot read the address | It failed with a refusal of the host or of access | Add the hosts of the file manager and of its storage provider to its list of allowed media hosts; see [Connect the three services](page:guides/connect-the-three-services) |
 | The original track waits to be stored | `languages` holds the original `ready` and no language to translate | See Tracks |
 
@@ -124,7 +125,7 @@ A captioning in `waiting` has not been sent to the transcription service yet. `t
 | `request_auto_captions_exist` | An order without `force` with `EXISTING_AUTO_CAPTIONS=keep` | Send the order with `force: true` |
 | `request_captioning_in_progress` | An order for a file that already had a captioning in progress | Wait for that one to end, or cancel it, and send the order again with a new `request.uuid` |
 | `request_too_many_languages` | An order with more target languages than `MAX_TARGETS` | Ask for fewer languages |
-| `captioning_retries_exhausted`, `captioning_internal_error` | A job kept failing for another reason, such as a message larger than `EVENT_MAX_BYTES` or a database error | Read the log of the worker for the errors of that job |
+| `captioning_retries_exhausted`, `captioning_internal_error` | A job kept failing for another reason, such as a database error | Read the log of the worker for the errors of that job |
 
 When no language was stored or kept, the captioning fails with the reason of its strongest language, listed below. When at least one was, it ends `completed` and each failed language keeps its own reason.
 
@@ -166,11 +167,11 @@ See [Caption every new medium](page:guides/caption-every-new-medium) for the con
 | `Ignored the order <type> <id>: <field>: <problem>` | The message does not follow its schema, or holds what the service cannot store: a NUL character or broken UTF-16 anywhere, the nil uuid as a file, a file name over 1024 characters, a provider over 40 or an `external_id` over 255, a language over 16, a part whose `index` is not lower than its `count`, a negative time | Correct the sender. The message is not retried |
 | `Rejected the message <type> <id>: it is not signed` | `EVENT_SIGNATURE_CHECK=require` and the message has no signature | Have the sender sign, or use `verify` meanwhile |
 | `… it is signed by an unknown key (<fingerprint>)` | The key is not in `EVENT_TRUSTED_KEYS_FILE` | Add the entry of the sender and restart the subscriber |
-| `… its signature by <name> does not hold` | The message was changed, or signed over another body or type | Check the sender; see the signing rules in [Events and orders](page:guides/events-and-orders) |
+| `… its signature by <name> does not hold` | The message was changed, or signed over another body or type | Check the sender; see the signing rules in [Sign and seal the messages](page:guides/sign-and-seal-messages) |
 | `… <name> may not sign <type>` | The `types` of that key do not include this type | Add the type to its entry |
 | `… a sealed field could not be opened: …` | No key of `EVENT_ENCRYPTION_KEY_FILE` opens the field, or it was sealed for another type or path | Give the file manager the current public key of this service |
 | `… fields expected sealed came in clear: grant.url` | `EVENT_ENCRYPTION_CHECK=require` and the file manager did not seal the address | Give the file manager the public key of this service, or use `off` meanwhile |
 
-A rejected or ignored message is acknowledged and never retried; nothing is stored for it. If it was an answer to this service, the captioning it concerned stays where it was: cancel it and ask again once the cause is fixed.
+A rejected or ignored message is acknowledged and never retried; nothing is stored for it. If it was an answer to this service, the captioning it concerned stays where it was until the deadline of its stage: the order is then sent again once, and after that the stage fails with `<stage>_timeout`. Fix the cause, and cancel the captioning and ask again if you do not want to wait.
 
 Messages that could not be stored go to `ORDER_RETRY_QUEUE` (`captioning.inbox.retry` by default) and, after `ORDER_MAX_ATTEMPTS`, to `ORDER_DEAD_LETTER_QUEUE` (`captioning.inbox.dead` by default); see [Operations](page:guides/operations).

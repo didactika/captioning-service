@@ -11,6 +11,13 @@ export CP=https://captioning.example.org
 export AUTH="authorization: Bearer svk_review.…"
 ```
 
+## Qué necesita
+
+| Qué | Dónde |
+|---|---|
+| Una clave con `captionings:review`, y con `captionings:read` y `captionings:read_all` para listar todos los subtitulados | [Autenticación](page:guides/authentication) |
+| Un subtitulado en `needs_review` | El paso 1 de más abajo |
+
 ## Cuándo un subtitulado necesita una revisión
 
 | Lo indica | Pistas retenidas | Pistas que se guardan enseguida |
@@ -28,7 +35,7 @@ Cuando todos los textos están listos y todas las pistas que no están retenidas
 
 Un subtitulado sin nada indicado sigue exactamente como antes. Los mensajes de versiones anteriores de los otros servicios, sin `review`, no tienen nada que revisar.
 
-## Encontrar los subtitulados que revisar
+## 1. Encontrar los subtitulados que revisar
 
 ```bash
 curl -H "$AUTH" "$CP/v1/captionings?status=needs_review&limit=50"
@@ -51,7 +58,7 @@ Listarlos necesita `captionings:read`, y `captionings:read_all` para ver los de 
 | `start_ms`, `end_ms` | Dónde escuchar, en milisegundos desde el inicio del medio. Una traducción nombra un segmento de la transcripción; sus tiempos son los de ese segmento |
 | `reason` | `repetition`: ahí se dejaron palabras fuera de la transcripción. `broken`: ese segmento quedó sin traducir |
 
-## Leer el texto retenido y después decidir
+## 2. Leer el texto retenido
 
 El texto de cada idioma retenido se conserva y se puede leer como WebVTT, para leer los tramos indicados donde están antes de decidir:
 
@@ -68,7 +75,9 @@ Y entonces, como decíamos, el tema dos.
 
 Necesita `captionings:review`, que lee el subtitulado de cualquier solicitante, o `captionings:read` para los subtitulados propios (todos con `captionings:read_all`). La respuesta es `text/vtt`; cuando el texto ya no se conserva (el idioma se guardó o falló y ningún reintento lo necesita), `404 content_not_kept`. `content_kept` en cada idioma del subtitulado indica cuáles se pueden leer. Compare los tiempos de `review` con las entradas del texto: una traducción nombra un segmento de la transcripción por sus tiempos.
 
-## Decidir
+Resultado esperado: `200` con el texto retenido como `text/vtt`.
+
+## 3. Decidir
 
 Cada decisión necesita `captionings:review`, actúa sobre el subtitulado de cualquier solicitante, no lleva cuerpo y responde con el subtitulado.
 
@@ -81,6 +90,8 @@ Cada decisión necesita `captionings:review`, actúa sobre el subtitulado de cua
 ```bash
 curl -X POST -H "$AUTH" $CP/v1/captionings/3a7d9c21-5e4b-4f8a-9b6c-1d2e3f4a5b6c/approve
 ```
+
+Resultado esperado: el estado y el código de la fila elegida, con el subtitulado.
 
 ### Volver a transcribir en modo limpio cuando vuelve un bucle
 
