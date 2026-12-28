@@ -7,18 +7,20 @@ top to bottom direction
 class "Requester" as user <<actor>>
 class "Captionings API" as api <<boundary>>
 class "Order consumer" as consumer <<boundary>>
+class "CaptioningController" as ctrl <<control>>
 class "Captioning ledger" as ledger <<control>>
 class "Remote cancellation runner" as remote <<control>>
 class "Event outbox" as outbox <<control>>
 class "Captioning" as captioning <<entity>>
 class "Track" as track <<entity>>
 
-user --> api : 1: DELETE
-consumer --> ledger : 1b: cancel_captioning or file_deleted
-api --> ledger : 2: cancel(uuid)
-ledger --> captioning : 3: CANCELED, if in progress (needs_review too)
-ledger --> track : 4: open and held tracks CANCELED
-ledger --> outbox : 5: captioning_canceled, cancel orders
-ledger --> remote : 6: REMOTE_CANCELLATION with the API transport
+user -down-> api : 1: DELETE
+api -down-> ctrl : 2: cancel(requester, uuid)
+consumer -down-> ctrl : 1b: cancelOrder(order)\n1c: fromFileDeleted(event)
+ctrl -down-> ledger : 3: cancel(uuid, reason)
+ledger -down-> captioning : 4: transition\n(CANCELED)
+ledger -down-> track : 5: closeTracks\n(CANCELED)
+ledger -down-> outbox : 6: record(captioningCanceled)\n6b: cancelOrders()
+ledger -down-> remote : 7: [API]\nqueueRemoteCancellation()
 
 @enduml

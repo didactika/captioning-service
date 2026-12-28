@@ -1,29 +1,30 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 110
 autonumber
 
-participant "ordering service" as O
-participant "OrderSubscriberService" as S
+participant "servicio que\nordena" as O
+participant "OrderSubscriber\nService" as S
 participant "MessageGuard" as G
-participant "CaptioningsService" as CS
+participant "Captionings\nService" as CS
 database "PostgreSQL" as D
-participant "EventPublisherService" as P
+participant "EventPublisher\nService" as P
 
 O -> S : caption_file
-S -> D : inbox: applied once
-S -> G : check the signature
-alt off schema, bad signature or repeated
-  S --> O : ack, nothing changes
+S -> D : bandeja de entrada: se aplica una vez
+S -> G : comprueba la firma
+alt fuera de esquema, firma\nincorrecta o repetida
+  S --> O : ack, no cambia nada
 else
   S -> CS : submitOrder(order)
-  alt in progress, too many languages or automatic captions kept
-    CS -> D : captioning FAILED, captioning_failed
+  alt en curso, demasiados idiomas\no subtítulos automáticos conservados
+    CS -> D : subtitulado FAILED, captioning_failed
   else
-    CS -> D : captioning WAITING, CAPTIONING_START, captioning_started
+    CS -> D : subtitulado WAITING, CAPTIONING_START, captioning_started
   end
 end
-P -> D : read the outbox
-P -> O : captioning_started, caption_published,\ncaptioning_completed or captioning_failed
+P -> D : lee la bandeja de salida
+P -> O : captioning_started, caption_published,\ncaptioning_completed o captioning_failed
 
 @enduml

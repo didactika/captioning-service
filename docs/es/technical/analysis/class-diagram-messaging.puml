@@ -1,0 +1,32 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class "Consumidor de órdenes" as consumer <<boundary>>
+class "Guardián de mensajes" as guard <<control>>
+class "CaptioningController" as ctrl <<control>>
+class "Recepción" as inbound <<control>>
+class "Registro de subtitulados" as ledger <<control>>
+class "ResultPart" as part <<entity>>
+class "Job" as job <<entity>>
+class "Dispatcher" as dispatcher <<control>>
+class "Bandeja de salida de eventos" as outbox <<control>>
+class "Message" as message <<entity>>
+class "Emisor de eventos" as relay <<boundary>>
+
+consumer --> guard
+consumer --> ctrl
+consumer --> inbound
+consumer --> ledger
+inbound --> part
+inbound --> job
+dispatcher --> outbox
+outbox --> message
+relay --> message
+
+legend
+  No dibujado: las clases y relaciones de las otras vistas
+end legend
+@enduml

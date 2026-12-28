@@ -20,6 +20,7 @@ Requirements: [README](../../../requirements/use-cases/captionFile/README.md)
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
 | Worker | boundary | Takes the jobs of the queue. |
+| CaptionFileController | control | Claims the jobs of the captioning and hands each to its runner. |
 | Start runner | control | Gets the grant and asks for the transcription. |
 | Dispatcher | control | Sends work to transcription and translation by the bus, the API or both. |
 | Inbound | control | Takes what the other services tell, without calling the network. |
@@ -29,11 +30,17 @@ Requirements: [README](../../../requirements/use-cases/captionFile/README.md)
 | Captioning ledger | control | Moves, fails or closes the captioning, or makes it wait in `needs_review` when tracks are held. |
 | Captioning sweeper | control | Sends the order of a stage again past its deadline, and fails it past the next. |
 | File manager, Transcription service, Translation service | boundary | The services that do each step. |
-| Captioning, Track, Result part, Review entry | entity | What is kept at each step. |
+| Captioning, Track, ResultPart, ReviewEntry | entity | What is kept at each step. |
 
 ## Collaboration
 
-![Collaboration](./collaboration.svg)
+### Grant and transcription
+
+![Collaboration: grant and transcription](./collaboration.svg)
+
+### Translation and publication
+
+![Collaboration: translation and publication](./collaboration-publication.svg)
 
 ## Notes
 

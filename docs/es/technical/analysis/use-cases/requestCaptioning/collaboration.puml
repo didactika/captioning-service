@@ -4,16 +4,16 @@ hide empty members
 skinparam linetype polyline
 top to bottom direction
 
-class "Requester" as user <<actor>>
-class "Captionings API" as api <<boundary>>
-class "Captioning intake" as intake <<control>>
+class "Solicitante" as user <<actor>>
+class "API de subtitulados" as api <<boundary>>
+class "CaptioningController" as ctrl <<control>>
 class "Captioning" as captioning <<entity>>
 class "Job" as job <<entity>>
 
-user --> api : 1: file, languages, priority
-api --> intake : 2: submit(requester, body)
-intake --> captioning : 3: same uuid? one in progress? kept captions?
-intake --> captioning : 4: stores it
-intake --> job : 5: queues CAPTIONING_START
+user -down-> api : 1: archivo, idiomas, prioridad
+api -down-> ctrl : 2: submit(requester, body)
+ctrl -down-> captioning : 3: findDuplicate(request)
+ctrl -down-> captioning : 4: create(captioning)
+ctrl -down-> job : 5: enqueue(CAPTIONING_START)
 
 @enduml

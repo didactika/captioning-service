@@ -4,18 +4,18 @@ skinparam linetype polyline
 hide empty description
 
 state "followCaptioning" as followCaptioning {
-  state " " as Asked
-  state " " as Allowed
-  state " " as Shown
-  state " " as Listed
-  state " " as Refused
+  state "Consulta recibida" as Asked
+  state "Autorizada" as Allowed
+  state "Mostrado" as Shown
+  state "Listados" as Listed
+  state "Rechazada" as Refused
 
-  [*] --> Asked : Requester or Reviewer: GET /v1/captionings/{uuid},\n.../languages/{language}, .../content, or GET /v1/captionings
-  Asked --> Refused : System answers 401, 403 or 429
-  Asked --> Allowed : System accepts the credential and the scope
-  Allowed --> Refused : System answers 404 for a captioning the caller may not see\nor a language it does not have, 404 content_not_kept,\nor 400 for a bad cursor, page, limit or filter
-  Allowed --> Shown : System shows status, deadline, history, languages\n(each with uuid, history, attempts), requests sent, failure\nand review; one language; or its WebVTT
-  Allowed --> Listed : System answers a page in HAL, newest first,\nfiltered by status (needs_review too), reference, its prefix,\nfile, target language or status of a language
+  [*] --> Asked : Solicitante o revisor: GET /v1/captionings/{uuid},\n.../languages/{language}, .../content, o GET /v1/captionings
+  Asked --> Refused : Sistema responde 401, 403 o 429
+  Asked --> Allowed : Sistema acepta la credencial y el permiso
+  Allowed --> Refused : Sistema responde 404 para un subtitulado que no puede ver\no un idioma que no tiene, 404 content_not_kept,\no 400 por cursor, página, límite o filtro no válidos
+  Allowed --> Shown : Sistema muestra estado, plazo, historial, idiomas\n(cada uno con uuid, historial, attempts), peticiones enviadas,\nfallo y revisión; un idioma; o su WebVTT
+  Allowed --> Listed : Sistema responde una página en HAL, lo más nuevo primero,\nfiltrada por estado (también needs_review), reference, su prefijo,\narchivo, idioma de destino o estado de un idioma
   Shown --> [*]
   Listed --> [*]
   Refused --> [*]

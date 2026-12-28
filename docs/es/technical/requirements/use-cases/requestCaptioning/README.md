@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: POST /v1/captionings
 requirement: RF-002
 includes: captionFile
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Requester |
+| Actor | Solicitante |
 | Actores secundarios | Ninguno al pedir; los demás servicios durante [Subtitular un archivo](../captionFile/README.md) |
-| Paquete | Captionings |
+| Paquete | Subtitulados |
 | Objetivo | Conseguir que se subtitule un archivo cuando hace falta, en los idiomas elegidos. |
 | Tipo | Principal, esencial |
 | Nivel | Objetivo de usuario |
 | Disparador | `POST /v1/captionings`. |
 | Requisito | RF-002 |
-| Entidades del dominio | Captioning, File, Job |
+| Entidades del dominio | Subtitulado, Archivo, Trabajo |
 
 ## Contexto
 

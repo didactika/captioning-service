@@ -1,0 +1,20 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Context - File manager
+
+state "CAPTIONING_QUEUED" as CAPTIONING_QUEUED
+state "CAPTIONS_STORED" as CAPTIONS_STORED
+state "CAPTIONING_CANCELED" as CAPTIONING_CANCELED
+
+[*] -down-> CAPTIONING_QUEUED : captionNewMedium
+CAPTIONING_QUEUED -down-> CAPTIONS_STORED : captionFile
+CAPTIONING_QUEUED -down-> CAPTIONING_CANCELED : cancelCaptioning
+CAPTIONS_STORED -down-> [*]
+CAPTIONING_CANCELED -down-> [*]
+
+@enduml

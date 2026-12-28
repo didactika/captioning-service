@@ -3,7 +3,7 @@
 hide empty members
 hide circle
 skinparam linetype polyline
-skinparam nodesep 60
+skinparam nodesep 30
 skinparam ranksep 70
 top to bottom direction
 
@@ -21,12 +21,12 @@ package "Level 1 - Core" <<level1>> {
   }
 }
 
-package "Level 2 - Structural" <<level2>> {
+package "Level 2 - Structural\n " <<level2>> {
   class File {
     uuid
     media_type
   }
-  class "Language (track)" as Track {
+  class Track as "Language (track)" {
     uuid
     language
     kind
@@ -36,7 +36,7 @@ package "Level 2 - Structural" <<level2>> {
     attempts
     key
   }
-  class "Remote request" as Remote {
+  class RemoteRequest as "Remote request" {
     service
     request uuid
   }
@@ -48,7 +48,7 @@ package "Level 3 - Detail" <<level3>> {
     has_audio
     size
   }
-  class "Result part" as Part {
+  class ResultPart as "Result part" {
     origin
     index, count
     segments
@@ -58,7 +58,7 @@ package "Level 3 - Detail" <<level3>> {
     status
     attempts
   }
-  class "Review entry" as Review {
+  class ReviewEntry as "Review entry" {
     stage
     language
     start_ms, end_ms
@@ -67,13 +67,18 @@ package "Level 3 - Detail" <<level3>> {
 }
 
 package "Level 4 - Support" <<level4>> {
-  class "Read grant" as Grant {
+  class ReadGrant as "Read grant" {
     url
     expires_at
   }
   class Credential {
     id
     scopes
+  }
+  class MessageKeys as "Message keys" {
+    namespace
+    types
+    public_key
   }
   class Message {
     type
@@ -84,13 +89,13 @@ package "Level 4 - Support" <<level4>> {
 Credential "1" -down- "0..*" Captioning : owns
 Captioning "0..*" -down- "1" File : captions
 Captioning "1" *-down- "0..*" Track : produces one per language
-Track "0..*" --> "0..1" Remote : translated by
-Captioning "1" o-down- "0..2" Remote : asks
+Track "0..*" --> "0..1" RemoteRequest : translated by
+Captioning "1" o-down- "0..2" RemoteRequest : asks
 File "1" *-down- "1..*" Rendition : has
-Remote "1" o-down- "0..*" Part : answers in
-Captioning "1" o-down- "0..*" Job : is worked by
-Captioning "1" *-down- "0..*" Review : holds its tracks for
-Remote "1" .down. "0..*" Review : reports
-Rendition "1" -down- "0..*" Grant : is read with
+RemoteRequest "1" o-down- "0..*" ResultPart : answers in
+Captioning "1" o-down- "0..*" Job : is worked\nby
+Captioning "1" *-down- "0..*" ReviewEntry : holds its\ntracks for
+RemoteRequest "1" .down. "0..*" ReviewEntry : reports
+Rendition "1" -down- "0..*" ReadGrant : is read with
 Captioning "1" .down. "0..*" Message : is announced by
 @enduml

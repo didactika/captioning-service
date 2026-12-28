@@ -1,0 +1,29 @@
+@startuml
+' generated (index); edit the use-case cards, not this file
+!theme plain
+skinparam linetype polyline
+left to right direction
+
+actor "Gestor de archivos" as A_FileManager
+
+rectangle "captioning-service" {
+  package "Automático" {
+    usecase "Subtitular por sí solo un medio nuevo" as UC_captionNewMedium
+  }
+  package "Proceso de subtitulado" {
+    usecase "Subtitular un archivo" as UC_captionFile
+  }
+  package "Subtitulados" {
+    usecase "Cancelar un subtitulado" as UC_cancelCaptioning
+  }
+}
+
+A_FileManager --> UC_captionNewMedium
+A_FileManager --> UC_cancelCaptioning
+UC_captionNewMedium ..> UC_captionFile : <<include>>
+
+legend
+  No dibujados: 7 casos de uso de otros actores
+end legend
+
+@enduml

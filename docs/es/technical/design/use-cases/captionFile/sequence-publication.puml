@@ -1,0 +1,28 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 110
+autonumber
+
+participant "ServiceWorker" as W
+participant "TrackPublication\nRunner" as PR
+participant "Captioning\nLedger" as L
+participant "gestor de\narchivos" as FM
+database "PostgreSQL" as D
+
+loop cada pista
+  W -> PR : TRACK_PUBLICATION
+  PR -> FM : lee el subtítulo en su clave
+  alt un subtítulo escrito por una persona
+    PR -> L : trackPublished(kept)
+  else ninguno, o uno generado y sin cambios
+    PR -> FM : PUT con condición, o store_attachment (pista STORING)
+    PR -> L : trackPublished(stored), con la respuesta
+  end
+  L -> D : bloquea el subtitulado; pista STORED o KEPT, caption_published;\ncuando todos los idiomas han terminado: COMPLETED (uno guardado o conservado) o FAILED,\ncaptioning_completed (todos los idiomas) o captioning_failed
+end
+opt algunas pistas HELD, todas las demás terminadas
+  L -> D : NEEDS_REVIEW, sin plazo, permisos revocados,\ncaptioning_review_required (véase reviewCaptioning)
+end
+
+@enduml

@@ -4,15 +4,15 @@ skinparam linetype polyline
 hide empty description
 
 state "createKeys" as createKeys {
-  state " " as Run
-  state " " as Printed
-  state " " as Accepted
-  state " " as Wrong
+  state "Comando ejecutado" as Run
+  state "Claves impresas" as Printed
+  state "Clave aceptada" as Accepted
+  state "Opciones erróneas" as Wrong
 
-  [*] --> Run : Operator: keys --id --scopes [--expires],\nor keys --event-keys --namespace [--types]
-  Run --> Wrong : System prints what is wrong and creates nothing
-  Run --> Printed : System prints the key and the entry for the key file,\nor the keys of the messages and the entries for the other services
-  Printed --> Accepted : Operator adds the entry;\nSystem takes it within AUTH_KEYS_RELOAD_SECONDS
+  [*] --> Run : Operador: keys --id --scopes [--expires],\no keys --event-keys --namespace [--types]
+  Run --> Wrong : Sistema imprime lo que está mal y no crea nada
+  Run --> Printed : Sistema imprime la clave y la entrada del archivo de claves,\no las claves de los mensajes y las entradas para los demás servicios
+  Printed --> Accepted : Operador añade la entrada;\nSistema la acepta en AUTH_KEYS_RELOAD_SECONDS
   Accepted --> [*]
   Printed --> [*]
   Wrong --> [*]

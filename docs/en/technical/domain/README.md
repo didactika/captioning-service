@@ -20,7 +20,7 @@ The vertical position of an entity expresses its importance to the project objec
 | 1 | Core: the project cannot exist without them | Captioning | The service exists to carry the captioning of one file from its start to its tracks. |
 | 2 | Structural: depend directly on the core | File, Language (track), Remote request | A captioning captions one file, produces one language record (its track) per language and asks the other services for work. |
 | 3 | Detail: qualify or specialise level 2 | Rendition, Result part, Job, Review entry | The audio is read from one rendition; the answers of the other services arrive in parts; each step is a job; what the other services could not do well is kept for a person to check. |
-| 4 | Support: catalogues, audit, configuration | Read grant, Credential, Message | They decide how the audio is reached, who may ask and how the services talk. |
+| 4 | Support: catalogues, audit, configuration | Read grant, Credential, Message keys, Message | They decide how the audio is reached, who may ask and how the services talk. |
 
 ## Diagrams
 
@@ -42,6 +42,7 @@ The vertical position of an entity expresses its importance to the project objec
 | Review entry | 3 | One stretch of the medium that the transcription service left out of the transcript (`repetition`) or that the translation service left without translation (`broken`), kept for a person to check. | `stage` (`transcription` or `translation`), `language`, `start_ms`, `end_ms`, `reason` | Kept as the `review` list of the captioning, sorted by stage, language and start; a translation is mapped to the times of the segment it names. |
 | Read grant | 4 | A short-lived address of one rendition, given by the file manager to the transcription service. | url, expiry | Never stored; it can travel sealed. |
 | Credential | 4 | A service key or a token that names a requester and carries scopes. | id, scopes, expiry | Only the hash of a service key is kept, in a file. |
+| Message keys | 4 | The Ed25519 key a service signs its messages with and the X25519 key it opens sealed fields with. | namespace, types, public key | Kept in files; the `keys` command creates them and stores nothing. |
 | Message | 4 | An order or an event received or sent on the bus. | type, `uuid`, `fired_at` | Kept by the messaging library. |
 
 ## Business rules
@@ -86,9 +87,37 @@ State diagram of a captioning. `completed`, `failed` and `canceled` end it, unti
 
 ![Lifecycle of a captioning](./entity-states/entity-states.svg)
 
+### Up to the transcript
+
+![Lifecycle of a captioning: up to the transcript](./entity-states/entity-states-transcription.svg)
+
+### From the transcript to the end
+
+![Lifecycle of a captioning: from the transcript to the end](./entity-states/entity-states-translation.svg)
+
+### Review
+
+![Lifecycle of a captioning: review](./entity-states/entity-states-review.svg)
+
+### Cancellation
+
+![Lifecycle of a captioning: cancellation](./entity-states/entity-states-cancellation.svg)
+
+### Retries
+
+![Lifecycle of a captioning: retries](./entity-states/entity-states-retry.svg)
+
 State diagram of a language. Each language moves on its own, with every move in its history (RN-027); a `held` one waits for the decision of a review (RN-020), and a `failed` one may be retried (RN-028).
 
 ![Lifecycle of a language](./entity-states/track-states.svg)
+
+### Storing
+
+![Lifecycle of a language: storing](./entity-states/track-states-store.svg)
+
+### Failures, retries and cancellation
+
+![Lifecycle of a language: failures, retries and cancellation](./entity-states/track-states-end.svg)
 
 State diagram of a job of the queue.
 

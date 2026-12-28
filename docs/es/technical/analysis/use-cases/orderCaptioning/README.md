@@ -19,10 +19,10 @@ Requisitos: [README](../../../requirements/use-cases/orderCaptioning/README.md)
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Order consumer | boundary | Toma las órdenes y los eventos de los demás servicios. |
-| Message guard | control | Comprueba firmas y abre campos sellados. |
-| Captioning intake | control | Guarda el subtitulado, o lo hace fallar. |
-| Event outbox, Event relay | control | Guardan cada evento con su cambio y lo envían después. |
+| Consumidor de órdenes | boundary | Toma las órdenes y los eventos de los demás servicios. |
+| Guardián de mensajes | control | Comprueba firmas y abre campos sellados. |
+| CaptioningController | control | Guarda el subtitulado, o lo hace fallar. |
+| Bandeja de salida de eventos, Emisor de eventos | control | Guardan cada evento con su cambio y lo envían después. |
 | Captioning, Message | entity | El subtitulado y los mensajes. |
 
 ## Colaboración

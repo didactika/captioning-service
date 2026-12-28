@@ -1,0 +1,16 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Context - Translation service
+
+state "TRANSLATION_RETURNED" as TRANSLATION_RETURNED
+
+[*] -down-> TRANSLATION_RETURNED : captionFile
+TRANSLATION_RETURNED --> TRANSLATION_RETURNED : retryLanguage
+TRANSLATION_RETURNED -down-> [*]
+
+@enduml

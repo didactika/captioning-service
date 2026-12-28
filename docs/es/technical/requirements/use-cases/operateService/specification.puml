@@ -4,24 +4,24 @@ skinparam linetype polyline
 hide empty description
 
 state "operateService" as operateService {
-  state " " as Watching
-  state " " as Figures
-  state " " as Unready
-  state " " as Refused
-  state " " as Housekeeping
-  state " " as Alerted
-  state " " as Replayed
+  state "Vigilando" as Watching
+  state "Cifras dadas" as Figures
+  state "No preparado" as Unready
+  state "Rechazada" as Refused
+  state "Limpieza" as Housekeeping
+  state "Aviso lanzado" as Alerted
+  state "Reenviados" as Replayed
 
-  [*] --> Watching : Operator or probe reads health and operations
-  Watching --> Figures : System answers live, ready, the queue, the metrics\n(JSON or Prometheus) and the captionings in needs_review
-  Watching --> Unready : database down: System answers 503
-  Watching --> Refused : System answers 401 or 403 on the operations routes
-  [*] --> Housekeeping : every RETENTION_INTERVAL_MS
-  Housekeeping --> [*] : System deletes what passed its retention, in batches
-  [*] --> Alerted : a job runs out of attempts, or a cancellation\ncannot be delivered
-  Alerted --> [*] : System fails the track or the captioning\nand publishes notification_generated
-  [*] --> Replayed : Operator runs replay once the cause is fixed
-  Replayed --> [*] : System sends the dead messages back to its queue\nand applies them
+  [*] --> Watching : Operador o sonda lee la salud y las operaciones
+  Watching --> Figures : Sistema responde live, ready,\nla cola, las métricas\n(JSON o Prometheus)\ny los subtitulados\nen needs_review
+  Watching --> Unready : base de datos caída: Sistema responde 503
+  Watching --> Refused : Sistema responde 401 o 403 en las rutas de operación
+  [*] --> Housekeeping : cada RETENTION_INTERVAL_MS
+  Housekeeping --> [*] : Sistema borra lo que superó su retención, por lotes
+  [*] --> Alerted : un trabajo agota sus intentos, o no se puede\nentregar una cancelación
+  Alerted --> [*] : Sistema hace fallar la pista\no el subtitulado y publica\nnotification_generated
+  [*] --> Replayed : Operador ejecuta replay una vez corregida la causa
+  Replayed --> [*] : Sistema devuelve los mensajes muertos\na su cola y los aplica
   Figures --> [*]
   Unready --> [*]
   Refused --> [*]

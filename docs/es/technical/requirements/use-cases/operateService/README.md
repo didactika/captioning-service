@@ -7,6 +7,7 @@ package: Operations
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: main.api, main.worker, main.subscriber, main.publisher, main.replay, GET /v1/openapi.json, GET /v1/openapi.yaml, GET /v1/asyncapi.json, GET /v1/asyncapi.yaml, GET /v1/operations/queue, GET /v1/operations/metrics, GET /health/live, GET /health/ready, RETENTION_CLEANUP
 requirement: RF-011, RF-012
 includes: 
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Operator |
+| Actor | Operador |
 | Actores secundarios | Monitorización (Prometheus o una sonda de Kubernetes), broker de mensajes |
-| Paquete | Operations |
+| Paquete | Operaciones |
 | Objetivo | Vigilar la salud, la cola y las métricas, oír las alertas, mantener los datos dentro de su retención y recuperar los mensajes apartados. |
 | Tipo | Principal, de soporte |
 | Nivel | Objetivo de usuario |
 | Disparador | Una sonda o una persona lee las rutas de salud y operaciones; el worker ejecuta la retención cada `RETENTION_INTERVAL_MS`; un trabajo agota sus intentos; el operador ejecuta `replay`. |
 | Requisito | RF-011, RF-012 |
-| Entidades del dominio | Job, Call log, Captioning, Message |
+| Entidades del dominio | Trabajo, Registro de llamadas, Subtitulado, Mensaje |
 
 ## Contexto
 

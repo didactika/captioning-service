@@ -1,164 +1,23 @@
 @startuml
 !theme plain
-hide empty members
 skinparam linetype polyline
-left to right direction
+top to bottom direction
 
-class CaptioningsController {
-  create()
-  list()
-  get()
-  cancel()
-  approve()
-  retranscribe()
-  reject()
-}
-class OperationsController {
-  queue()
-  metrics()
-  live()
-  ready()
-}
-class OrderSubscriberService {
-  start()
-  handlers()
-}
-class CaptioningsService {
-  submit()
-  submitOrder()
-  fromFileAvailable()
-  fromFileNoted()
-  fromFileEnded()
-  fromFileDeleted()
-  cancel()
-  cancelOrder()
-  review()
-  get()
-  list()
-}
-class InboundService {
-  grantIssued()
-  transcriptionPart()
-  transcriptionCanceled()
-  translationPart()
-  translationCanceled()
-  captionStored()
-  captionRefused()
-}
-class AdmissionPolicy {
-  refusal()
-  leavesAlone()
-}
-class CaptioningLedger {
-  opened()
-  transcriptionDispatching()
-  transcriptionRequested()
-  transcriptionPart()
-  transcribed()
-  translationPart()
-  translationEnded()
-  trackReady()
-  trackStoring()
-  trackPublished()
-  trackFailed()
-  settle()
-  approved()
-  retranscribed()
-  rejected()
-  fail()
-  cancel()
-  deadlinePassed()
-  stageFailed()
-}
-class Failures
-class RequestUuids
-class CaptioningSweeper {
-  sweep()
-}
-class OrderResender
-class ResultParts
-class GrantVault
-class UndeliveredOrders
-class DeadLetterReplay {
-  replay()
-}
-class CaptioningViews
-class ServiceWorker
-class StartRunner
-class TranscriptionPollRunner
-class TranscriptReadyRunner
-class TranslationPollRunner
-class TranslationReadyRunner
-class TrackPublicationRunner
-class RemoteCancellationRunner
-class RetentionRunner
-class Dispatcher
-class FileManagerOrders
-class ServiceOutcomes
-class FileManagerClient
-class TranscriptionClient
-class TranslationClient
-class HttpJsonClient
-class SubtitleFormats
-class TrackNaming
-class SegmentFingerprint
-class EventOutbox {
-  record()
-}
-class EventPublisherService
-class MessageGuard
+rectangle "captionings" as captionings
+rectangle "messaging" as messaging
+rectangle "jobs and operations" as jobs
+rectangle "start, results and publication" as results
+rectangle "other services" as clients
 
-CaptioningsController --> CaptioningsService
-CaptioningsService --> AdmissionPolicy
-CaptioningsService --> CaptioningLedger
-CaptioningsService --> CaptioningViews
-OrderSubscriberService --> MessageGuard
-OrderSubscriberService --> CaptioningsService
-OrderSubscriberService --> InboundService
-InboundService --> CaptioningLedger
-CaptioningLedger --> EventOutbox
-CaptioningLedger --> Failures
-CaptioningLedger --> RequestUuids
-ServiceWorker --> CaptioningSweeper
-CaptioningSweeper --> CaptioningLedger
-CaptioningSweeper --> OrderResender
-OrderResender --> EventOutbox
-InboundService --> GrantVault
-EventPublisherService --> UndeliveredOrders
-CaptioningSweeper ..> UndeliveredOrders : settles what it gave up
-ServiceWorker --> StartRunner
-ServiceWorker --> TranscriptionPollRunner
-ServiceWorker --> TranscriptReadyRunner
-ServiceWorker --> TranslationPollRunner
-ServiceWorker --> TranslationReadyRunner
-ServiceWorker --> TrackPublicationRunner
-ServiceWorker --> RemoteCancellationRunner
-ServiceWorker --> RetentionRunner
-StartRunner --> FileManagerClient
-StartRunner --> FileManagerOrders
-StartRunner --> Dispatcher
-TranscriptionPollRunner --> InboundService
-TranslationPollRunner --> InboundService
-TranscriptReadyRunner --> ResultParts
-TranslationReadyRunner --> ResultParts
-ResultParts --> SegmentFingerprint
-TranscriptReadyRunner --> CaptioningLedger
-TranslationReadyRunner --> CaptioningLedger
-StartRunner --> CaptioningLedger
-TranscriptReadyRunner --> SubtitleFormats
-TranscriptReadyRunner --> Dispatcher
-TranslationReadyRunner --> SubtitleFormats
-TrackPublicationRunner --> TrackNaming
-TrackPublicationRunner --> FileManagerClient
-TrackPublicationRunner --> FileManagerOrders
-TrackPublicationRunner --> CaptioningLedger
-TrackPublicationRunner --> ServiceOutcomes
-Dispatcher --> TranscriptionClient
-Dispatcher --> TranslationClient
-Dispatcher --> EventOutbox
-FileManagerOrders --> EventOutbox
-FileManagerClient --|> HttpJsonClient
-TranscriptionClient --|> HttpJsonClient
-TranslationClient --|> HttpJsonClient
-EventPublisherService ..> EventOutbox : sends what it saved
+captionings --> messaging
+messaging --> captionings
+jobs --> captionings
+jobs --> results
+results --> captionings
+results --> clients
+clients --> messaging
+
+legend
+  Not drawn: the classes, in one view per part
+end legend
 @enduml

@@ -3,12 +3,12 @@
 hide empty members
 hide circle
 skinparam linetype polyline
-skinparam nodesep 60
+skinparam nodesep 30
 skinparam ranksep 70
 top to bottom direction
 
-package "Level 1 - Core" <<level1>> {
-  class Captioning {
+package "Nivel 1 - Núcleo" <<level1>> {
+  class "Subtitulado" as Captioning {
     uuid
     reference
     priority
@@ -17,16 +17,16 @@ package "Level 1 - Core" <<level1>> {
     history
     targets
     review
-    transcription options
+    opciones de transcripción
   }
 }
 
-package "Level 2 - Structural" <<level2>> {
-  class File {
+package "Nivel 2 - Estructural\n " <<level2>> {
+  class "Archivo" as File {
     uuid
     media_type
   }
-  class "Language (track)" as Track {
+  class Track as "Idioma (pista)" {
     uuid
     language
     kind
@@ -36,29 +36,29 @@ package "Level 2 - Structural" <<level2>> {
     attempts
     key
   }
-  class "Remote request" as Remote {
+  class RemoteRequest as "Petición remota" {
     service
-    request uuid
+    uuid de la petición
   }
 }
 
-package "Level 3 - Detail" <<level3>> {
-  class Rendition {
+package "Nivel 3 - Detalle" <<level3>> {
+  class "Variante" as Rendition {
     key
     has_audio
     size
   }
-  class "Result part" as Part {
+  class ResultPart as "Parte del resultado" {
     origin
     index, count
     segments
   }
-  class Job {
+  class "Trabajo" as Job {
     type
     status
     attempts
   }
-  class "Review entry" as Review {
+  class ReviewEntry as "Entrada de revisión" {
     stage
     language
     start_ms, end_ms
@@ -66,31 +66,36 @@ package "Level 3 - Detail" <<level3>> {
   }
 }
 
-package "Level 4 - Support" <<level4>> {
-  class "Read grant" as Grant {
+package "Nivel 4 - Apoyo" <<level4>> {
+  class ReadGrant as "Permiso de lectura" {
     url
     expires_at
   }
-  class Credential {
+  class "Credencial" as Credential {
     id
     scopes
   }
-  class Message {
+  class MessageKeys as "Claves de mensajes" {
+    namespace
+    types
+    public_key
+  }
+  class "Mensaje" as Message {
     type
     fired_at
   }
 }
 
-Credential "1" -down- "0..*" Captioning : owns
-Captioning "0..*" -down- "1" File : captions
-Captioning "1" *-down- "0..*" Track : produces one per language
-Track "0..*" --> "0..1" Remote : translated by
-Captioning "1" o-down- "0..2" Remote : asks
-File "1" *-down- "1..*" Rendition : has
-Remote "1" o-down- "0..*" Part : answers in
-Captioning "1" o-down- "0..*" Job : is worked by
-Captioning "1" *-down- "0..*" Review : holds its tracks for
-Remote "1" .down. "0..*" Review : reports
-Rendition "1" -down- "0..*" Grant : is read with
-Captioning "1" .down. "0..*" Message : is announced by
+Credential "1" -down- "0..*" Captioning : posee
+Captioning "0..*" -down- "1" File : subtitula
+Captioning "1" *-down- "0..*" Track : produce una por idioma
+Track "0..*" --> "0..1" RemoteRequest : traducida por
+Captioning "1" o-down- "0..2" RemoteRequest : pide
+File "1" *-down- "1..*" Rendition : tiene
+RemoteRequest "1" o-down- "0..*" ResultPart : responde en
+Captioning "1" o-down- "0..*" Job : se trabaja\ncon
+Captioning "1" *-down- "0..*" ReviewEntry : retiene sus\npistas para
+RemoteRequest "1" .down. "0..*" ReviewEntry : informa
+Rendition "1" -down- "0..*" ReadGrant : se lee con
+Captioning "1" .down. "0..*" Message : se anuncia con
 @enduml

@@ -1,0 +1,37 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Worker" as worker <<boundary>>
+class "CaptionFileController" as jobs <<control>>
+class "Ejecutor de inicio" as start <<control>>
+class "Ejecutores de resultados listos" as ready <<control>>
+class "Ejecutor de publicación de pistas" as publish <<control>>
+class "Gestor de archivos" as fm <<boundary>>
+class "Dispatcher" as dispatcher <<control>>
+class "Track" as track <<entity>>
+class "ReviewEntry" as review <<entity>>
+class "Servicio de transcripción" as ts <<boundary>>
+class "Servicio de traducción" as tl <<boundary>>
+class "Registro de subtitulados" as ledger <<control>>
+
+worker --> jobs
+jobs --> start
+jobs --> ready
+jobs --> publish
+start --> fm
+start --> dispatcher
+ready --> track
+ready --> review
+ready --> dispatcher
+dispatcher --> ts
+dispatcher --> tl
+publish --> fm
+publish --> ledger
+
+legend
+  No dibujado: las clases y relaciones de las otras vistas
+end legend
+@enduml

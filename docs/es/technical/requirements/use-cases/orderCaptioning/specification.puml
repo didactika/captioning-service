@@ -4,22 +4,22 @@ skinparam linetype polyline
 hide empty description
 
 state "orderCaptioning" as orderCaptioning {
-  state " " as Received
-  state " " as Trusted
-  state " " as Taken
-  state " " as Stored
-  state " " as Refused
-  state " " as Ignored
-  state " " as Announced
+  state "Orden recibida" as Received
+  state "Firma comprobada" as Trusted
+  state "Orden tomada" as Taken
+  state "Subtitulado guardado" as Stored
+  state "Orden rechazada" as Refused
+  state "Ignorada" as Ignored
+  state "Eventos publicados" as Announced
 
-  [*] --> Received : Ordering service publishes caption_file
-  Received --> Ignored : System acknowledges and logs a message off schema,\nunsigned or altered, or sets aside one it cannot store
-  Received --> Trusted : System checks the signature and opens sealed fields
-  Trusted --> Ignored : seen before, removed by the retention,\nor canceled before it arrived
-  Trusted --> Taken : System records the order in the inbox
-  Taken --> Refused : System stores a failed captioning (request_*)\nand publishes captioning_failed
-  Taken --> Stored : System stores the captioning, its start and captioning_started
-  Stored --> Announced : includes captionFile; System publishes caption_published,\ncaptioning_review_required, and the end
+  [*] --> Received : Servicio que ordena publica caption_file
+  Received --> Ignored : Sistema reconoce y registra un mensaje fuera de esquema,\nsin firma o alterado, o aparta uno que no puede guardar
+  Received --> Trusted : Sistema comprueba la firma y abre los campos sellados
+  Trusted --> Ignored : ya visto, borrado por la retención,\no cancelado antes de llegar
+  Trusted --> Taken : Sistema anota la orden en la bandeja de entrada
+  Taken --> Refused : Sistema guarda un subtitulado fallido (request_*)\ny publica captioning_failed
+  Taken --> Stored : Sistema guarda el subtitulado, su inicio y captioning_started
+  Stored --> Announced : incluye captionFile; Sistema publica caption_published,\ncaptioning_review_required y el final
   Announced --> [*]
   Refused --> [*]
   Ignored --> [*]

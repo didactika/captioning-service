@@ -1,28 +1,29 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+left to right direction
 
-node "Container platform (Compose or Kubernetes)" {
-  node "api pod" {
+node "Plataforma de contenedores (Compose o Kubernetes)" {
+  node "pod de api" {
     artifact "main.api" as api
   }
-  node "subscriber pod" {
+  node "pod de subscriber" {
     artifact "main.subscriber" as subscriber
   }
-  node "worker pods" {
+  node "pods de worker" {
     artifact "main.worker" as worker
   }
-  node "publisher pod" {
+  node "pod de publisher" {
     artifact "main.publisher" as publisher
   }
-  node "migrate job" {
+  node "tarea de migración" {
     artifact "prisma migrate deploy" as migrate
   }
 }
 database "PostgreSQL" as db
 queue "RabbitMQ" as bus
-actor "Requester" as requester
-cloud "File manager, transcription\nand translation services" as others
+actor "Solicitante" as requester
+cloud "Gestor de archivos y servicios\nde transcripción y traducción" as others
 
 requester --> api : HTTPS
 api --> db
@@ -32,6 +33,6 @@ publisher --> db
 migrate --> db
 bus --> subscriber
 publisher --> bus
-worker --> others : HTTPS, service keys
-others --> bus
+worker -down-> others : HTTPS, claves de servicio
+others -left-> bus
 @enduml

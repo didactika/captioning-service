@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "captionFile" as captionFile {
+  state "Transcribed" as Transcribed
+  state "Translating" as Translating
+  state "Publishing" as Publishing
+  state "In review" as Review
+  state "Closed" as Closed
+  state "Failed" as Failed
+
+  Transcribed --> Closed : System completes a medium without speech
+  Transcribed --> Translating : System writes the original track (held when\nthe transcript reports stretches) and asks for the translation
+  Transcribed --> Publishing : no other language
+  Translating --> Publishing : Translation service sends each language;\nSystem writes its track, held when it reports pieces,\nor fails only that track
+  Publishing --> Publishing : File manager stores each track,\nor System keeps a caption of a person
+  Publishing --> Review : System holds tracks and every other one ended;\nneeds_review, captioning_review_required
+  Publishing --> Closed : System closes with the last language:\ncompleted (at least one stored or kept)
+  Review --> [*] : extended by reviewCaptioning
+  Publishing --> Failed : no track stored or kept, or the file is gone
+  Closed --> [*]
+  Failed --> [*]
+}
+
+legend
+  Not drawn: start and transcription, in their own view
+end legend
+
+@enduml

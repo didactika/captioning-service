@@ -4,14 +4,14 @@ skinparam linetype polyline
 hide empty description
 
 state "retryLanguage" as retryLanguage {
-  state " " as Failed
-  state " " as Asked
-  state " " as Checked
-  state " " as Reopened
-  state " " as Translating
-  state " " as Storing
-  state " " as Refused
-  state " " as Ended
+  state "Language failed" as Failed
+  state "Retry asked" as Asked
+  state "Language checked" as Checked
+  state "Reopened" as Reopened
+  state "Translating" as Translating
+  state "Storing" as Storing
+  state "Refused" as Refused
+  state "Ended" as Ended
 
   [*] --> Failed : System publishes caption_failed;\nthe language keeps its failure
   Failed --> Asked : Requester reads the language\nand sends retry

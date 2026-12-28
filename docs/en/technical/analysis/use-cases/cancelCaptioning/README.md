@@ -20,6 +20,7 @@ Requirements: [README](../../../requirements/use-cases/cancelCaptioning/README.m
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
 | Captionings API, Order consumer | boundary | Receive the cancellation. |
+| CaptioningController | control | Checks that the requester may see the captioning and asks the ledger to cancel it. |
 | Captioning ledger | control | The only place that changes the status of a captioning. |
 | Remote cancellation runner | control | Cancels the remote requests through their API. |
 | Event outbox | control | Saves `captioning_canceled`, the cancel orders and `revoke_read_grant` with the change. |

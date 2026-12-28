@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: POST /v1/captionings
 requirement: RF-002
 includes: captionFile
 extends: 

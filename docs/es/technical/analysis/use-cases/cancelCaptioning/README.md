@@ -19,10 +19,11 @@ Requisitos: [README](../../../requirements/use-cases/cancelCaptioning/README.md)
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Captionings API, Order consumer | boundary | Reciben la cancelación. |
-| Captioning ledger | control | El único sitio que cambia el estado de un subtitulado. |
-| Remote cancellation runner | control | Cancela las peticiones remotas por su API. |
-| Event outbox | control | Guarda `captioning_canceled`, las órdenes de cancelación y `revoke_read_grant` con el cambio. |
+| API de subtitulados, Consumidor de órdenes | boundary | Reciben la cancelación. |
+| CaptioningController | control | Comprueba que el solicitante puede ver el subtitulado y pide al registro de subtitulados que lo cancele. |
+| Registro de subtitulados | control | El único sitio que cambia el estado de un subtitulado. |
+| Ejecutor de cancelación remota | control | Cancela las peticiones remotas por su API. |
+| Bandeja de salida de eventos | control | Guarda `captioning_canceled`, las órdenes de cancelación y `revoke_read_grant` con el cambio. |
 | Captioning, Track | entity | Lo que cambia la cancelación; se cancelan las pistas abiertas y las retenidas. |
 
 ## Colaboración

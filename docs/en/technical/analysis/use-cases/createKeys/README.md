@@ -19,9 +19,9 @@ Requirements: [README](../../../requirements/use-cases/createKeys/README.md)
 
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
-| keys command | boundary | Reads the arguments and prints. |
-| Key factory | control | Creates secrets and key pairs. |
-| Service key, Message keys | entity | What is printed. |
+| CreateKeysCommand | boundary | Reads the arguments and prints. |
+| CreateKeysController | control | Creates secrets and key pairs. |
+| Credential, MessageKeys | entity | The entry of the service key, and the keys of the messages: what is printed. The command stores neither. |
 
 ## Collaboration
 

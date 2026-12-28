@@ -1,0 +1,27 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 160
+autonumber
+
+participant "ServiceWorker" as W
+participant "InboundService" as IN
+participant "TranslationReady\nRunner" as LR
+participant "Captioning\nLedger" as L
+participant "translation" as TL
+database "PostgreSQL" as D
+
+loop each language, in any order
+  TL --> IN : translation_completed in parts, translation_failed,\ntranslation_request_completed or translation_canceled
+  IN -> L : translationPart, translationEnded…
+  L -> D : lock; keep each part once; the last queues TRANSLATION_READY
+  W -> LR : TRANSLATION_READY
+  LR -> L : trackReady(uuid, language, text, review)
+  alt the language or the transcript reported something
+    L -> D : track HELD, review kept
+  else
+    L -> D : track READY, TRACK_PUBLICATION
+  end
+  L -> D : PUBLISHING once no track waits for its text
+end
+@enduml

@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+left to right direction
+
+state "translation_requested" as TranslationRequested
+state "publishing" as Publishing
+state "needs_review" as NeedsReview
+state "completed" as Completed
+state "failed" as Failed
+state "canceled" as Canceled
+
+NeedsReview --> TranslationRequested : retry of a failed\ntranslation
+NeedsReview --> Publishing : retry of a failed\noriginal store
+Publishing --> TranslationRequested : retry of a failed\ntranslation
+Completed --> TranslationRequested : reopened:\nretry of a failed\ntranslation
+Completed --> Publishing : reopened:\nretry of a failed\noriginal store
+Failed --> TranslationRequested : reopened:\nretry of a failed\ntranslation
+Failed --> Publishing : reopened:\nretry of a failed\noriginal store
+Canceled --> TranslationRequested : reopened:\nretry of a language\nthat had failed before the cancellation
+
+legend
+  Not drawn: every move that is not a retry
+end legend
+@enduml

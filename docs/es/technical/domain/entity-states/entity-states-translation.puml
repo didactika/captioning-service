@@ -1,0 +1,28 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+top to bottom direction
+
+state "transcribed" as Transcribed
+state "translation_requested" as TranslationRequested
+state "translating" as Translating
+state "publishing" as Publishing
+state "completed" as Completed
+state "failed" as Failed
+
+Transcribed --> TranslationRequested : pista original escrita,\ntranslate_content enviado
+Transcribed --> Publishing : sin idioma de destino
+Transcribed --> Completed : sin habla
+TranslationRequested --> Translating : translation_started,\no un idioma hecho
+TranslationRequested --> Publishing : todos los idiomas terminados
+Translating --> Publishing : todos los idiomas terminados\n(completed o partially_completed)
+Publishing --> Completed : todos los idiomas terminados,\nal menos uno guardado o conservado
+Publishing --> Failed : ningún idioma guardado ni conservado
+Completed --> [*]
+Failed --> [*]
+
+legend
+  No dibujado: transcripción, revisión, cancelación y reintentos
+end legend
+@enduml

@@ -4,21 +4,21 @@ skinparam linetype polyline
 hide empty description
 
 state "cancelCaptioning" as cancelCaptioning {
-  state " " as Asked
-  state " " as Found
-  state " " as Canceled
-  state " " as Told
-  state " " as Unchanged
-  state " " as Refused
+  state "Cancelación pedida" as Asked
+  state "Subtitulado bloqueado" as Found
+  state "Cancelado" as Canceled
+  state "Servicios avisados" as Told
+  state "Sin cambios" as Unchanged
+  state "Rechazada" as Refused
 
-  [*] --> Asked : Requester: DELETE /v1/captionings/{uuid};\nOrdering service: cancel_captioning;\nFile manager: file_deleted
-  Asked --> Refused : System answers 401, 403 or 404,\nor acknowledges an unreadable order
-  Asked --> Canceled : cancel_captioning before its caption_file:\nSystem stores a canceled placeholder
-  Asked --> Found : System locks the captioning
-  Found --> Unchanged : the captioning has ended: System answers it as it is
-  Found --> Canceled : System cancels it with its open and held languages\n(caption_canceled each), publishes captioning_canceled,\nrevokes the grants
-  Canceled --> Told : System tells the other services by the bus,\nor REMOTE_CANCELLATION through their API
-  Told --> [*] : 404 counts as canceled; out of attempts,\nnotification_generated
+  [*] --> Asked : Solicitante: DELETE /v1/captionings/{uuid};\nServicio que ordena: cancel_captioning;\nGestor de archivos: file_deleted
+  Asked --> Refused : Sistema responde 401, 403 o 404,\no reconoce una orden ilegible
+  Asked --> Canceled : cancel_captioning antes que su caption_file:\nSistema guarda un marcador cancelado
+  Asked --> Found : Sistema bloquea el subtitulado
+  Found --> Unchanged : el subtitulado ya terminó: Sistema lo devuelve como está
+  Found --> Canceled : Sistema lo cancela con sus idiomas abiertos y retenidos\n(caption_canceled cada uno), publica captioning_canceled\ny revoca los permisos
+  Canceled --> Told : Sistema avisa a los demás servicios por el bus,\no con REMOTE_CANCELLATION por su API
+  Told --> [*] : 404 cuenta como cancelado; sin intentos,\nnotification_generated
   Canceled --> [*]
   Unchanged --> [*]
   Refused --> [*]

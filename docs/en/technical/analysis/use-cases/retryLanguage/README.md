@@ -20,17 +20,23 @@ Requirements: [README](../../../requirements/use-cases/retryLanguage/README.md)
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
 | Captionings API | boundary | Receives the retry and the reads of one language, and answers the refusals. |
-| Captioning reader | control | Finds the captioning as its own requester, and reads one language. |
+| CaptioningController | control | Finds the captioning as its own requester, and reads one language. |
 | Captioning ledger | control | Checks the language on the locked row, reopens the captioning, moves the language with its history and queues the job. |
 | Retranslation runner | control | Sends the one language to the translation service, from the text of the original. |
 | Publication runner | control | Stores the original again. |
 | Translation poll, Order consumer | boundary | Bring the result of the retry by its own request uuid. |
 | Event outbox | control | Saves `translate_content`, `caption_published` or `caption_failed`, and the end of the captioning, with their change. |
-| Captioning, Language, Remote request, Job | entity | What the retry reads and changes. |
+| Captioning, Track, RemoteRequest, Job | entity | What the retry reads and changes. |
 
 ## Collaboration
 
-![Collaboration](./collaboration.svg)
+### The retry
+
+![Collaboration: the retry](./collaboration.svg)
+
+### Sending and result
+
+![Collaboration: sending and result](./collaboration-result.svg)
 
 ## Notes
 

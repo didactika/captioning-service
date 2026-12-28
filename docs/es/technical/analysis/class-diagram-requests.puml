@@ -1,0 +1,27 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "API de subtitulados" as api <<boundary>>
+class "CaptioningController" as ctrl <<control>>
+class "Registro de subtitulados" as ledger <<control>>
+class "Captioning" as captioning <<entity>>
+class "Job" as job <<entity>>
+class "Track" as track <<entity>>
+class "Bandeja de salida de eventos" as outbox <<control>>
+
+api --> ctrl
+api --> ledger
+ctrl --> ledger
+ctrl --> captioning
+ctrl --> job
+ctrl --> track
+ledger --> captioning
+ledger --> outbox
+
+legend
+  No dibujado: las clases y relaciones de las otras vistas
+end legend
+@enduml

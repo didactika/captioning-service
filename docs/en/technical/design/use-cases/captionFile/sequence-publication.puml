@@ -1,0 +1,28 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 110
+autonumber
+
+participant "ServiceWorker" as W
+participant "TrackPublication\nRunner" as PR
+participant "Captioning\nLedger" as L
+participant "file manager" as FM
+database "PostgreSQL" as D
+
+loop each track
+  W -> PR : TRACK_PUBLICATION
+  PR -> FM : read the caption at its key
+  alt a caption written by a person
+    PR -> L : trackPublished(kept)
+  else none, or one generated and unchanged
+    PR -> FM : PUT with a condition, or store_attachment (track STORING)
+    PR -> L : trackPublished(stored), on the answer
+  end
+  L -> D : lock the captioning; track STORED or KEPT, caption_published;\nonce every language ended: COMPLETED (one stored or kept) or FAILED,\ncaptioning_completed (every language) or captioning_failed
+end
+opt some tracks HELD, every other one ended
+  L -> D : NEEDS_REVIEW, no deadline, grants revoked,\ncaptioning_review_required (see reviewCaptioning)
+end
+
+@enduml

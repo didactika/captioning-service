@@ -1,0 +1,28 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam wrapWidth 160
+top to bottom direction
+
+state "ready" as Ready
+state "storing" as Storing
+state "failed" as Failed
+state "stored" as Stored
+state "kept" as Kept
+
+Ready --> Storing : sent by the bus
+Storing --> Stored : caption stored\n(caption_published)
+Ready --> Stored : caption stored through the API\n(caption_published)
+Ready --> Kept : a caption of a person\nis at its key
+Storing --> Kept : a caption of a person\nis at its key
+Ready --> Failed : publication runs out of attempts
+Storing --> Failed : store refused or timed out
+Stored --> [*]
+Kept --> [*]
+
+legend
+  Not drawn: the text, cancellation and retries
+end legend
+
+@enduml

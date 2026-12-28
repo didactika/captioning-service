@@ -14,56 +14,90 @@ sourceOfTruth: code
 
 ## Casos de uso
 
-<!-- rup-flow:use-cases:start -->
+<!-- use-cases:start -->
 
-| ID | Use case | Actor | Package | Requirement | Analysis | Design | Implementation | Status |
+10 casos de uso, 7 actores.
+
+| ID | Caso de uso | Actor | Paquete | Requisito | Análisis | Diseño | Implementación | Estado |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| UC-001 | [Subtitular por sí solo un medio nuevo](./use-cases/captionNewMedium/README.md) | File manager | Automatic | RF-001, RF-005 | [card](../analysis/use-cases/captionNewMedium/README.md) | [card](../design/use-cases/captionNewMedium/README.md) | [card](../implementation/use-cases/captionNewMedium/README.md) | draft |
-| UC-002 | [Pedir un subtitulado](./use-cases/requestCaptioning/README.md) | Requester | Captionings | RF-002 | [card](../analysis/use-cases/requestCaptioning/README.md) | [card](../design/use-cases/requestCaptioning/README.md) | [card](../implementation/use-cases/requestCaptioning/README.md) | draft |
-| UC-003 | [Pedir un subtitulado por el bus](./use-cases/orderCaptioning/README.md) | Ordering service | Messaging | RF-003, RF-009 | [card](../analysis/use-cases/orderCaptioning/README.md) | [card](../design/use-cases/orderCaptioning/README.md) | [card](../implementation/use-cases/orderCaptioning/README.md) | draft |
-| UC-004 | [Subtitular un archivo](./use-cases/captionFile/README.md) | File manager, Transcription service, Translation service | Captioning | RF-004, RF-005, RF-006, RF-010, RF-014 | [card](../analysis/use-cases/captionFile/README.md) | [card](../design/use-cases/captionFile/README.md) | [card](../implementation/use-cases/captionFile/README.md) | draft |
-| UC-005 | [Seguir los subtitulados](./use-cases/followCaptioning/README.md) | Requester, Reviewer | Captionings | RF-007, RF-015, RF-016 | [card](../analysis/use-cases/followCaptioning/README.md) | [card](../design/use-cases/followCaptioning/README.md) | [card](../implementation/use-cases/followCaptioning/README.md) | draft |
-| UC-006 | [Cancelar un subtitulado](./use-cases/cancelCaptioning/README.md) | Requester, Ordering service, File manager | Captionings | RF-008 | [card](../analysis/use-cases/cancelCaptioning/README.md) | [card](../design/use-cases/cancelCaptioning/README.md) | [card](../implementation/use-cases/cancelCaptioning/README.md) | draft |
-| UC-007 | [Operar el servicio](./use-cases/operateService/README.md) | Operator | Operations | RF-011, RF-012 | [card](../analysis/use-cases/operateService/README.md) | [card](../design/use-cases/operateService/README.md) | [card](../implementation/use-cases/operateService/README.md) | draft |
-| UC-008 | [Crear claves](./use-cases/createKeys/README.md) | Operator | Operations | RF-013 | [card](../analysis/use-cases/createKeys/README.md) | [card](../design/use-cases/createKeys/README.md) | [card](../implementation/use-cases/createKeys/README.md) | draft |
-| UC-009 | [Revisar un subtitulado](./use-cases/reviewCaptioning/README.md) | Reviewer | Captionings | RF-014, RF-015, RF-009, RF-016 | [card](../analysis/use-cases/reviewCaptioning/README.md) | [card](../design/use-cases/reviewCaptioning/README.md) | [card](../implementation/use-cases/reviewCaptioning/README.md) | draft |
-| UC-010 | [Reintentar un idioma](./use-cases/retryLanguage/README.md) | Requester | Captionings | RF-017, RF-016, RF-009 | [card](../analysis/use-cases/retryLanguage/README.md) | [card](../design/use-cases/retryLanguage/README.md) | [card](../implementation/use-cases/retryLanguage/README.md) | draft |
+| UC-001 | [Subtitular por sí solo un medio nuevo](./use-cases/captionNewMedium/README.md) | [Gestor de archivos](./context-file-manager.svg) | Automático | RF-001, RF-005 | [ficha](../analysis/use-cases/captionNewMedium/README.md) | [ficha](../design/use-cases/captionNewMedium/README.md) | [ficha](../implementation/use-cases/captionNewMedium/README.md) | borrador |
+| UC-002 | [Pedir un subtitulado](./use-cases/requestCaptioning/README.md) | [Solicitante](./context-requester.svg) | Subtitulados | RF-002 | [ficha](../analysis/use-cases/requestCaptioning/README.md) | [ficha](../design/use-cases/requestCaptioning/README.md) | [ficha](../implementation/use-cases/requestCaptioning/README.md) | borrador |
+| UC-003 | [Pedir un subtitulado por el bus](./use-cases/orderCaptioning/README.md) | [Servicio que ordena](./context-ordering-service.svg) | Mensajería | RF-003, RF-009 | [ficha](../analysis/use-cases/orderCaptioning/README.md) | [ficha](../design/use-cases/orderCaptioning/README.md) | [ficha](../implementation/use-cases/orderCaptioning/README.md) | borrador |
+| UC-004 | [Subtitular un archivo](./use-cases/captionFile/README.md) | [Gestor de archivos](./context-file-manager.svg), [Servicio de transcripción](./context-transcription-service.svg), [Servicio de traducción](./context-translation-service.svg) | Proceso de subtitulado | RF-004, RF-005, RF-006, RF-010, RF-014 | [ficha](../analysis/use-cases/captionFile/README.md) | [ficha](../design/use-cases/captionFile/README.md) | [ficha](../implementation/use-cases/captionFile/README.md) | borrador |
+| UC-005 | [Seguir los subtitulados](./use-cases/followCaptioning/README.md) | [Solicitante](./context-requester.svg), [Revisor](./context-reviewer.svg) | Subtitulados | RF-007, RF-015, RF-016 | [ficha](../analysis/use-cases/followCaptioning/README.md) | [ficha](../design/use-cases/followCaptioning/README.md) | [ficha](../implementation/use-cases/followCaptioning/README.md) | borrador |
+| UC-006 | [Cancelar un subtitulado](./use-cases/cancelCaptioning/README.md) | [Solicitante](./context-requester.svg), [Servicio que ordena](./context-ordering-service.svg), [Gestor de archivos](./context-file-manager.svg) | Subtitulados | RF-008 | [ficha](../analysis/use-cases/cancelCaptioning/README.md) | [ficha](../design/use-cases/cancelCaptioning/README.md) | [ficha](../implementation/use-cases/cancelCaptioning/README.md) | borrador |
+| UC-007 | [Operar el servicio](./use-cases/operateService/README.md) | [Operador](./context-operator.svg) | Operaciones | RF-011, RF-012 | [ficha](../analysis/use-cases/operateService/README.md) | [ficha](../design/use-cases/operateService/README.md) | [ficha](../implementation/use-cases/operateService/README.md) | borrador |
+| UC-008 | [Crear claves](./use-cases/createKeys/README.md) | [Operador](./context-operator.svg) | Operaciones | RF-013 | [ficha](../analysis/use-cases/createKeys/README.md) | [ficha](../design/use-cases/createKeys/README.md) | [ficha](../implementation/use-cases/createKeys/README.md) | borrador |
+| UC-009 | [Revisar un subtitulado](./use-cases/reviewCaptioning/README.md) | [Revisor](./context-reviewer.svg) | Subtitulados | RF-014, RF-015, RF-009, RF-016 | [ficha](../analysis/use-cases/reviewCaptioning/README.md) | [ficha](../design/use-cases/reviewCaptioning/README.md) | [ficha](../implementation/use-cases/reviewCaptioning/README.md) | borrador |
+| UC-010 | [Reintentar un idioma](./use-cases/retryLanguage/README.md) | [Solicitante](./context-requester.svg) | Subtitulados | RF-017, RF-016, RF-009 | [ficha](../analysis/use-cases/retryLanguage/README.md) | [ficha](../design/use-cases/retryLanguage/README.md) | [ficha](../implementation/use-cases/retryLanguage/README.md) | borrador |
 
-### Use-case diagram
+### Diagrama de casos de uso
 
-![Use cases](./use-case-overview.svg)
+![Casos de uso](./use-case-overview.svg)
 
-### By actor
+### Por actor
 
-#### File manager
+#### Gestor de archivos
 
-![File manager](./use-cases-file_manager.svg)
+![Gestor de archivos](./use-cases-filemanager.svg)
 
-#### Operator
+#### Operador
 
-![Operator](./use-cases-operator.svg)
+![Operador](./use-cases-operator.svg)
 
-#### Ordering service
+#### Servicio que ordena
 
-![Ordering service](./use-cases-ordering_service.svg)
+![Servicio que ordena](./use-cases-orderingservice.svg)
+
+#### Solicitante
+
+![Solicitante](./use-cases-requester.svg)
+
+#### Revisor
+
+![Revisor](./use-cases-reviewer.svg)
+
+#### Servicio de transcripción
+
+![Servicio de transcripción](./use-cases-transcriptionservice.svg)
+
+#### Servicio de traducción
+
+![Servicio de traducción](./use-cases-translationservice.svg)
+
+<!-- use-cases:end -->
+
+### Diagramas de contexto
+
+Las situaciones por las que pasa cada actor y el caso de uso que lleva de una a otra.
 
 #### Requester
 
-![Requester](./use-cases-requester.svg)
+![Contexto - Requester](./context-requester.svg)
 
-#### Reviewer
+#### Ordering service
 
-![Reviewer](./use-cases-reviewer.svg)
+![Contexto - Ordering service](./context-ordering-service.svg)
+
+#### File manager
+
+![Contexto - File manager](./context-file-manager.svg)
 
 #### Transcription service
 
-![Transcription service](./use-cases-transcription_service.svg)
+![Contexto - Transcription service](./context-transcription-service.svg)
 
 #### Translation service
 
-![Translation service](./use-cases-translation_service.svg)
+![Contexto - Translation service](./context-translation-service.svg)
 
-<!-- rup-flow:use-cases:end -->
+#### Operator
+
+![Contexto - Operator](./context-operator.svg)
+
+#### Reviewer
+
+![Contexto - Reviewer](./context-reviewer.svg)
 
 El índice y sus diagramas se generan a partir de las fichas de los casos de uso con el comando `index`. Se editan las fichas (front matter: `actor`, `package`, `includes`, `extends`), no este bloque.
 

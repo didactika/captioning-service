@@ -2,149 +2,20 @@
 !theme plain
 hide circle
 skinparam linetype polyline
+top to bottom direction
 
-package "captioning" {
-  entity captioning {
-    * uuid : uuid
-    --
-    reference : varchar
-    priority : high | normal | low
-    source : api | order | event
-    owner : varchar
-    file_uuid : uuid
-    library_provider : varchar
-    library_external_id : varchar
-    file_name : varchar
-    rendition : varchar
-    source_language : varchar
-    language : varchar
-    language_detected_at : timestamptz
-    targets : jsonb
-    status : CaptioningStatus
-    history : jsonb
-    failure : jsonb
-    transcription_uuid : uuid
-    translation_uuid : uuid
-    translation_done : boolean
-    grant_renewals : int
-    manual_caption_asked_at : timestamptz
-    transcribed_at : timestamptz
-    started_at : timestamptz
-    finished_at : timestamptz
-    waiting_on : varchar(40)
-    deadline_at : timestamptz
-    last_progress_at : timestamptz
-    resent_at : timestamptz
-    grants : jsonb
-    review : jsonb
-    retranscriptions : int
-    transcript_mode : varchar(16)
-    region_max_seconds : double precision
-    created_at : timestamptz
-    updated_at : timestamptz
-  }
-  entity track {
-    * captioning_uuid : uuid
-    * language : varchar
-    --
-    uuid : uuid <<unique>>
-    kind : original | translated
-    status : TrackStatus
-    history : jsonb
-    attempts : int
-    translation_uuid : uuid
-    content : text
-    sha256 : char(64)
-    model : varchar
-    key : varchar
-    failure : jsonb
-    stored_at : timestamptz
-    store_attempts : int
-  }
-  entity result_part {
-    * captioning_uuid : uuid
-    * origin : varchar
-    * index : int
-    --
-    count : int
-    payload : jsonb
-  }
-  entity captioning_tombstone {
-    * uuid : uuid
-    --
-    finished_at : timestamptz
-    removed_at : timestamptz
-  }
-  note bottom of captioning
-    CaptioningStatus: WAITING, TRANSCRIPTION_REQUESTED, TRANSCRIBING,
-    TRANSCRIBED, TRANSLATION_REQUESTED, TRANSLATING, PUBLISHING,
-    NEEDS_REVIEW, COMPLETED, FAILED, CANCELED (COMPLETED_WITH_FAILURES
-    kept in the type, no longer written: migrated to COMPLETED).
-    Indexes: GIN on targets (filter language); varchar_pattern_ops
-    on reference (filter reference_prefix).
-    Unique: file_uuid while the status has not ended (NEEDS_REVIEW included).
-    review: [{stage, language, start_ms, end_ms, reason}].
-  end note
-  note bottom of track
-    TrackStatus: PENDING, READY, STORING, HELD, STORED, KEPT, FAILED, CANCELED.
-    One record per language: uuid = UUID v5 of captioning and language.
-    history: [{status, at, reason?}]; attempts: 1 + retries;
-    translation_uuid: the request that produces it (a retry names its own).
-    content: the text of a translation until stored or failed; of the
-    original while a language is failed.
-    Indexes: (status, language, captioning_uuid) for language_status;
-    translation_uuid for the messages of a translation.
-  end note
+package "captioning" as schema {
+  entity captioning
+  entity track
+  entity result_part
+  entity captioning_tombstone
 }
 package "mirror_file_manager" {
-  entity file {
-    * external_id : uuid
-    --
-    status : FileStatus
-    failure_reason : varchar(80)
-    last_event_fired_at : timestamptz
-    last_event_uuid : uuid
-    last_synced_at : timestamptz
-    created_at : timestamptz
-    updated_at : timestamptz
-  }
-  note bottom of file
-    Fed by the events of the file manager only; one row per external_id (file.uuid).
-    Status: pending_upload, processing, available, failed, expired
-    (deleted only on rows written before deleted_record).
-    Applied only when fired_at is newer than last_event_fired_at
-    and no live mark of deleted_record is at or after it.
-  end note
+  entity file
 }
 package "operations" {
-  entity process_queue {
-    * id : int
-    --
-    type : ProcessType
-    status : ProcessStatus
-    details : jsonb
-    priority : int
-    attempts : int
-    dedupe_key : varchar(255)
-    available_at : timestamptz
-    locked_by : varchar(100)
-    locked_at : timestamptz
-    last_error : text
-  }
-  entity deleted_record {
-    * id : int
-    --
-    model_name : text
-    campus_uuid : text
-    external_id : text
-    deleted_at : timestamptz
-    event_uuid : text
-    expires_at : timestamptz
-  }
-  note bottom of deleted_record
-    Unique: model_name, campus_uuid, external_id.
-    Left by file_deleted; expires DELETED_RECORD_RETENTION_MS after it.
-  end note
+  entity process_queue
+  entity deleted_record
   entity service_call
   entity audit_log
 }
@@ -156,4 +27,9 @@ package "resilientmq" {
 
 captioning ||--o{ track
 captioning ||--o{ result_part
+result_part -[hidden]down- file
+
+legend
+  Not drawn: the columns, in one view per part
+end legend
 @enduml

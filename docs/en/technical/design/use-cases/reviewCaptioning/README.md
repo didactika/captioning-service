@@ -33,7 +33,13 @@ Analysis: [README](../../../analysis/use-cases/reviewCaptioning/README.md)
 
 ## Sequence
 
-![Sequence](./sequence.svg)
+### The decision
+
+![Sequence: the decision](./sequence.svg)
+
+### Holding the tracks
+
+![Sequence: holding the tracks](./sequence-holding.svg)
 
 ## Contracts
 

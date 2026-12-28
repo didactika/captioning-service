@@ -1,0 +1,50 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class ServiceWorker
+class CaptioningSweeper {
+  sweep()
+}
+class OrderResender
+class RetentionRunner
+class RemoteCancellationRunner
+class TranscriptionPollRunner
+class TranslationPollRunner
+class OperationsController {
+  queue()
+  metrics()
+  live()
+  ready()
+}
+class CaptioningLedger
+class EventOutbox
+class UndeliveredOrders
+class StartRunner
+class TranscriptReadyRunner
+class TranslationReadyRunner
+class TrackPublicationRunner
+class InboundService
+
+ServiceWorker --> CaptioningSweeper
+CaptioningSweeper --> CaptioningLedger
+CaptioningSweeper --> OrderResender
+OrderResender --> EventOutbox
+CaptioningSweeper ..> UndeliveredOrders : cierra lo que dio por perdido
+ServiceWorker --> StartRunner
+ServiceWorker --> TranscriptionPollRunner
+ServiceWorker --> TranscriptReadyRunner
+ServiceWorker --> TranslationPollRunner
+ServiceWorker --> TranslationReadyRunner
+ServiceWorker --> TrackPublicationRunner
+ServiceWorker --> RemoteCancellationRunner
+ServiceWorker --> RetentionRunner
+TranscriptionPollRunner --> InboundService
+TranslationPollRunner --> InboundService
+
+legend
+  No dibujado: las clases de las otras vistas, y los miembros de las que aquí solo se nombran
+end legend
+@enduml

@@ -4,12 +4,12 @@ skinparam linetype polyline
 hide empty description
 
 state "requestCaptioning" as requestCaptioning {
-  state " " as Sent
-  state " " as Checked
-  state " " as Limited
-  state " " as Stored
-  state " " as Repeated
-  state " " as Refused
+  state "Request sent" as Sent
+  state "Request checked" as Checked
+  state "Within limits" as Limited
+  state "Captioning stored" as Stored
+  state "Repeated" as Repeated
+  state "Refused" as Refused
 
   [*] --> Sent : Requester: POST /v1/captionings
   Sent --> Refused : System answers 401 before reading the body,\n403, 413, 415, 400 or 429

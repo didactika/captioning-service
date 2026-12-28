@@ -1,0 +1,37 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "CaptionFileController" as jobs <<control>>
+class "Ejecutor de transcripción lista" as tready <<control>>
+class "Dispatcher" as dispatcher <<control>>
+class "Servicio de traducción" as tl <<boundary>>
+class "Recepción" as inbound <<control>>
+class "Ejecutor de traducción lista" as lready <<control>>
+class "Ejecutor de publicación de pistas" as publish <<control>>
+class "Gestor de archivos" as fm <<boundary>>
+class "Registro de subtitulados" as ledger <<control>>
+class "Bandeja de salida de eventos" as outbox <<control>>
+class "Captioning" as captioning <<entity>>
+class "Track" as track <<entity>>
+class "ReviewEntry" as review <<entity>>
+
+tready -down-> dispatcher : 14: requestTranslation()
+dispatcher -down-> tl : 15: translate_content o POST
+tl -down-> inbound : 16: translationPart(part)
+jobs -down-> lready : 17: joinTranslation()
+lready -down-> review : 18: addStretches\n(review)
+lready -down-> track : 19: writeTrack\n(status)
+jobs -down-> publish : 20: publishTrack()
+publish -down-> fm : 21: guarda el subtítulo\ncon condición
+publish -down-> ledger : 22: trackPublished\n(language)
+ledger -down-> captioning : 23: settle()
+ledger -down-> outbox : 24: record\n(outcomeEvent)
+
+legend
+  No dibujado: el permiso y la transcripción, en su propia vista
+end legend
+
+@enduml

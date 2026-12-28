@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: GET /v1/captionings, GET /v1/captionings/:uuid, GET /v1/captionings/:uuid/languages/:language, GET /v1/captionings/:uuid/languages/:language/content
 requirement: RF-007, RF-015, RF-016
 includes: 
 extends: 

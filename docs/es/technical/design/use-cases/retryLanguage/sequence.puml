@@ -1,16 +1,14 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
-actor "Requester" as R
-participant "CaptioningsController" as CC
-participant "CaptioningsService" as CS
-participant "CaptioningLedger" as L
+actor "Solicitante" as R
+participant "Captionings\nController" as CC
+participant "Captionings\nService" as CS
+participant "Captioning\nLedger" as L
 database "PostgreSQL" as D
-participant "RetranslationRunner" as RT
-participant "Dispatcher" as DI
-participant "EventOutbox" as O
 
 R -> CC : POST /v1/captionings/{uuid}/languages/{language}/retry
 CC -> CS : retry(requester, uuid, language)
@@ -32,20 +30,9 @@ else existe
   else terminado y el archivo tiene otro subtitulado en curso
     L --> CS : file_busy
     CC --> R : 409 captioning_in_progress
-  else una traducción
-    L -> D : subtitulado a TRANSLATION_REQUESTED (reabierto: historial,\nfinished_at y failure vaciados, plazo)
-    L -> D : idioma PENDING, attempts + 1, translation_uuid nuevo,\nhistorial retry_requested; RETRANSLATION encolado
-    CC --> R : 202 el subtitulado
-    RT -> D : el idioma PENDING y el texto del original
-    RT -> DI : callApi(translate_content) con SERVICES_TRANSPORT=api
-    RT -> L : retranslationSent(uuid, language)
-    L -> O : translate_content (bus), TRANSLATION_POLL (api, both)
-  else el original
-    L -> D : subtitulado a PUBLISHING, idioma READY,\nattempts + 1, historial; TRACK_PUBLICATION encolado
+  else aceptado
+    note over CS, L : se encola como en el diagrama siguiente
     CC --> R : 202 el subtitulado
   end
 end
-== Como en Subtitular un archivo (UC-004), para este idioma ==
-L -> O : caption_published o caption_failed (track.uuid)
-L -> O : captioning_completed o captioning_failed de nuevo
 @enduml

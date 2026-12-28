@@ -1,59 +1,49 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
-actor "Reviewer" as R
-participant "TranscriptReadyRunner\nTranslationReadyRunner" as RR
-participant "CaptioningsController" as CC
-participant "CaptioningsService" as CS
-participant "CaptioningLedger" as L
+actor "Revisor" as R
+participant "Captionings\nController" as CC
+participant "Captionings\nService" as CS
+participant "Captioning\nLedger" as L
 database "PostgreSQL" as D
 participant "EventOutbox" as O
 
-== While the captioning is worked (UC-004) ==
-RR -> L : transcriptReady / trackReady(uuid, language, text, review)
-L -> D : review kept, track HELD instead of READY
-L -> L : settle(uuid)
-alt some tracks HELD, every other one ended
-  L -> D : NEEDS_REVIEW, waiting_on captioning.review,\ndeadline_at null, result parts deleted, grants emptied
-  L -> O : revoke_read_grant (bus) and captioning_review_required
-end
-
-== The decision ==
 R -> CC : GET /v1/captionings/{uuid}/languages/{language}/content
-CC --> R : 200 text/vtt (held text), or 404 content_not_kept
+CC --> R : 200 text/vtt (texto retenido), o 404 content_not_kept
 R -> CC : POST /v1/captionings/{uuid}/approve | retranscribe {transcript_mode?, region_max_seconds?} | reject
 CC -> CS : review(uuid, decision)
-CS -> D : find the captioning (any requester)
-alt not found
+CS -> D : busca el subtitulado (cualquier solicitante)
+alt no existe
   CC --> R : 404 not_found
-else found
+else existe
   CS -> L : approved / retranscribed / rejected(uuid)
-  L -> D : SELECT ... FOR UPDATE, status NEEDS_REVIEW?
-  alt not in NEEDS_REVIEW
+  L -> D : SELECT ... FOR UPDATE, ¿estado NEEDS_REVIEW?
+  alt no está en NEEDS_REVIEW
     L --> CS : false
     CC --> R : 409 not_in_review
-  else approve
-    L -> D : PUBLISHING (review_approved), HELD tracks READY,\nTRACK_PUBLICATION per held track
+  else aprobar
+    L -> D : PUBLISHING (review_approved), pistas HELD a READY,\nTRACK_PUBLICATION por cada pista retenida
     CC --> R : 202 publishing
-  else retranscribe
-    L -> D : WAITING, retranscriptions + 1, languages and parts deleted,\nreview emptied, transcription options kept, CAPTIONING_START
+  else retranscribir
+    L -> D : WAITING, retranscriptions + 1, idiomas y partes borrados,\nrevisión vaciada, opciones de transcripción guardadas, CAPTIONING_START
     CC --> R : 202 waiting
-  else reject
-    L -> D : HELD languages FAILED (review_rejected), history
-    L -> O : caption_failed per held language
-    alt a language was stored before
+  else rechazar
+    L -> D : idiomas HELD a FAILED (review_rejected), historial
+    L -> O : caption_failed por cada idioma retenido
+    alt se había guardado antes un idioma
       L -> D : COMPLETED
       L -> O : captioning_completed
-    else none was
+    else no se guardó ninguno
       L -> D : FAILED review_rejected
       L -> O : captioning_failed
     end
-    CC --> R : 200 completed or failed
+    CC --> R : 200 completed o failed
   end
-  opt the decision was taken
-    CC -> D : audit <decision>_captioning
+  opt se tomó la decisión
+    CC -> D : auditoría <decision>_captioning
   end
 end
 

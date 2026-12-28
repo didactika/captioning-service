@@ -1,0 +1,29 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+top to bottom direction
+
+state "waiting" as Waiting
+state "transcription_requested" as TranscriptionRequested
+state "transcribing" as Transcribing
+state "transcribed" as Transcribed
+state "failed" as Failed
+
+[*] --> Waiting : guardado, inicio en cola
+[*] --> Failed : orden rechazada
+Waiting --> Waiting : archivo pending_upload o processing\n(waiting_on file_manager.file),\npermiso de lectura o subtítulo de una persona pendiente
+Waiting --> TranscriptionRequested : archivo disponible,\ntranscribe_media enviado
+TranscriptionRequested --> Transcribing : transcription_started,\no la consulta la ve en marcha
+TranscriptionRequested --> Waiting : la dirección dejó de funcionar,\nquedan renovaciones
+Transcribing --> Waiting : la dirección dejó de funcionar,\nquedan renovaciones
+Transcribing --> Transcribed : todas las partes del resultado guardadas
+Waiting --> Transcribed : hallado un subtítulo de una persona
+Waiting --> Failed : archivo fallido, caducado o borrado,\nsin audio, plazo vencido dos veces
+TranscriptionRequested --> Failed : transcripción rechazada o fallida,\narchivo fallido o caducado, plazo
+Transcribing --> Failed : transcripción fallida,\npartes que no cuadran, plazo
+
+legend
+  No dibujado: traducción, publicación, revisión, cancelación y reintentos
+end legend
+@enduml

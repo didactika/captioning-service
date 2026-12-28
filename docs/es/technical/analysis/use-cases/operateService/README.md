@@ -19,11 +19,13 @@ Requisitos: [README](../../../requirements/use-cases/operateService/README.md)
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Operations API | boundary | Salud, cola y métricas. |
-| Operations reader | control | Calcula las cifras. |
-| Service worker, Retention runner | control | Ejecutan la retención y avisan de los trabajos fallidos. |
-| Dead letter replay | control | Reenvía al suscriptor los mensajes de la cola muerta (`replay`). |
-| Job, Call log, Captioning, Message | entity | Lo que se cuenta, se borra o se reenvía. |
+| API de operaciones | boundary | Salud, cola y métricas. |
+| Worker | boundary | Toma los trabajos de la cola. |
+| OperateServiceController | control | Calcula las cifras. |
+| Worker del servicio, Ejecutor de retención | control | Ejecutan la retención y avisan de los trabajos fallidos. |
+| Registro de subtitulados | control | Hace fallar la pista o el subtitulado de un trabajo fallido. |
+| Reenvío de mensajes muertos | control | Reenvía al suscriptor los mensajes de la cola muerta (`replay`). |
+| Job, Registro de llamadas, Captioning, Message | entity | Lo que se cuenta, se borra o se reenvía. |
 
 ## Colaboración
 

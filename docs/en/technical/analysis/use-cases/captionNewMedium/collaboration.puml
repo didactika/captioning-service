@@ -6,14 +6,14 @@ top to bottom direction
 
 class "File manager" as fm <<actor>>
 class "Order consumer" as consumer <<boundary>>
-class "Captioning intake" as intake <<control>>
+class "CaptioningController" as ctrl <<control>>
 class "Captioning" as captioning <<entity>>
 class "Job" as job <<entity>>
 
-fm --> consumer : 1: file_available
-consumer --> intake : 2: fromFileAvailable(event)
-intake --> captioning : 3: none in progress? automatic captions kept?
-intake --> captioning : 4: stores it, if a rendition has audio
-intake --> job : 5: queues CAPTIONING_START
+fm -down-> consumer : 1: file_available
+consumer -down-> ctrl : 2: fromFileAvailable(event)
+ctrl -down-> captioning : 3: hasCaptioningInProgress(file) : boolean
+ctrl -down-> captioning : 4: [hasAudio] create(captioning)
+ctrl -down-> job : 5: enqueue(CAPTIONING_START)
 
 @enduml

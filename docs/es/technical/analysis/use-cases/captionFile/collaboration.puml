@@ -5,45 +5,33 @@ skinparam linetype polyline
 top to bottom direction
 
 class "Worker" as worker <<boundary>>
-class "Start runner" as start <<control>>
-class "Media provision runner" as media <<control>>
+class "CaptionFileController" as jobs <<control>>
+class "Ejecutor de inicio" as start <<control>>
+class "Ejecutor de entrega del medio" as media <<control>>
 class "Dispatcher" as dispatcher <<control>>
-class "Inbound" as inbound <<control>>
-class "Transcript ready runner" as tready <<control>>
-class "Translation ready runner" as lready <<control>>
-class "Track publication runner" as publish <<control>>
-class "Captioning ledger" as ledger <<control>>
-class "Event outbox" as outbox <<control>>
-class "File manager" as fm <<boundary>>
-class "Transcription service" as ts <<boundary>>
-class "Translation service" as tl <<boundary>>
-class "Captioning" as captioning <<entity>>
+class "Servicio de transcripción" as ts <<boundary>>
+class "Recepción" as inbound <<control>>
+class "Gestor de archivos" as fm <<boundary>>
+class "Ejecutor de transcripción lista" as tready <<control>>
+class "ResultPart" as part <<entity>>
 class "Track" as track <<entity>>
-class "Result part" as part <<entity>>
-class "Review entry" as review <<entity>>
+class "ReviewEntry" as review <<entity>>
 
-worker --> start : 1: CAPTIONING_START
-start --> dispatcher : 2: transcribe (by the bus without the address)
-dispatcher --> ts : 3: transcribe_media or POST
-ts --> inbound : 4: media_requested
-worker --> media : 5: MEDIA_PROVISION
-media --> fm : 6: short read grant of the audio
-media --> ts : 7: provide_media
-ts --> inbound : 8: parts of the transcript (with review)
-inbound --> part : 9: keeps each part once
-worker --> tready : 10: TRANSCRIPT_READY
-tready --> review : 11: stretches the transcription reported
-tready --> track : 12: original track, READY or HELD
-tready --> dispatcher : 13: translate
-dispatcher --> tl : 14: translate_content or POST
-tl --> inbound : 15: parts of each language (with review)
-worker --> lready : 16: TRANSLATION_READY
-lready --> review : 17: pieces the translation reported
-lready --> track : 18: translated track, READY or HELD
-worker --> publish : 19: TRACK_PUBLICATION (READY tracks only)
-publish --> fm : 20: store the caption with a condition
-publish --> ledger : 21: settle with its last track
-ledger --> captioning : 22: completed (a language stored or kept),\nfailed (none), or needs_review when languages are held
-ledger --> outbox : 23: captioning_completed, captioning_failed\nor captioning_review_required
+worker -down-> jobs : 1: claim
+jobs -down-> start : 2: startCaptioning()
+start -down-> dispatcher : 3: requestTranscription()
+dispatcher -down-> ts : 4: transcribe_media o POST
+ts -down-> inbound : 5: mediaRequested(request)\n9: transcriptionPart(part)
+jobs -down-> media : 6: provideMedia()
+media -down-> fm : 7: permiso de lectura corto del audio
+media --> ts : 8: provide_media
+inbound -down-> part : 10: keepPart(part)
+jobs -down-> tready : 11: joinTranscript()
+tready -down-> review : 12: addStretches(review)
+tready -down-> track : 13: writeOriginalTrack()
+
+legend
+  No dibujado: la traducción y la publicación, en su propia vista
+end legend
 
 @enduml

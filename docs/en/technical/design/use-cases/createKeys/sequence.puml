@@ -1,6 +1,7 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
 actor "Operator" as O

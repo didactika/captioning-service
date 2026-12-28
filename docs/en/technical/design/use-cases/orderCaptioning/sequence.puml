@@ -1,14 +1,15 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 110
 autonumber
 
 participant "ordering service" as O
-participant "OrderSubscriberService" as S
+participant "OrderSubscriber\nService" as S
 participant "MessageGuard" as G
-participant "CaptioningsService" as CS
+participant "Captionings\nService" as CS
 database "PostgreSQL" as D
-participant "EventPublisherService" as P
+participant "EventPublisher\nService" as P
 
 O -> S : caption_file
 S -> D : inbox: applied once
@@ -17,7 +18,7 @@ alt off schema, bad signature or repeated
   S --> O : ack, nothing changes
 else
   S -> CS : submitOrder(order)
-  alt in progress, too many languages or automatic captions kept
+  alt in progress, too many languages\nor automatic captions kept
     CS -> D : captioning FAILED, captioning_failed
   else
     CS -> D : captioning WAITING, CAPTIONING_START, captioning_started

@@ -4,17 +4,17 @@ skinparam linetype polyline
 hide empty description
 
 state "retryLanguage" as retryLanguage {
-  state " " as Failed
-  state " " as Asked
-  state " " as Checked
-  state " " as Reopened
-  state " " as Translating
-  state " " as Storing
-  state " " as Refused
-  state " " as Ended
+  state "Idioma fallido" as Failed
+  state "Reintento pedido" as Asked
+  state "Idioma comprobado" as Checked
+  state "Reabierto" as Reopened
+  state "Traduciendo" as Translating
+  state "Guardando" as Storing
+  state "Rechazado" as Refused
+  state "Terminado" as Ended
 
   [*] --> Failed : Sistema publica caption_failed;\nel idioma conserva su fallo
-  Failed --> Asked : Requester lee el idioma\ny envía retry
+  Failed --> Asked : Solicitante lee el idioma\ny envía retry
   Asked --> Refused : Sistema responde 401, 403,\no 404 para otro solicitante o un idioma desconocido
   Asked --> Checked : Sistema bloquea la fila y lee el idioma
   Checked --> Refused : 409 language_not_failed (también un segundo reintento a la vez),\n409 language_not_retryable (rechazado, sin texto, transcripción fallida),\n409 captioning_in_progress (archivo ocupado)

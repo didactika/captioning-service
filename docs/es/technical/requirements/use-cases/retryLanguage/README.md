@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: POST /v1/captionings/:uuid/languages/:language/retry, RETRANSLATION
 requirement: RF-017, RF-016, RF-009
 includes: 
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Requester |
-| Actores secundarios | Translation service (vuelve a traducir el idioma), File manager (vuelve a guardar el original) |
-| Paquete | Captionings |
+| Actor | Solicitante |
+| Actores secundarios | Servicio de traducción (vuelve a traducir el idioma), Gestor de archivos (vuelve a guardar el original) |
+| Paquete | Subtitulados |
 | Objetivo | Conseguir un idioma que falló, sin volver a pedir todo el subtitulado ni pagar de nuevo su transcripción. |
 | Tipo | Principal, esencial |
 | Nivel | Objetivo de usuario |
 | Disparador | `POST /v1/captionings/{uuid}/languages/{language}/retry`, normalmente tras `caption_failed`, o tras encontrar el subtitulado con `GET /v1/captionings?language_status=failed`. |
 | Requisito | RF-017, RF-016, RF-009 |
-| Entidades del dominio | Captioning, Language (track), Remote request, Job |
+| Entidades del dominio | Subtitulado, Idioma (pista), Petición remota, Trabajo |
 
 ## Contexto
 

@@ -4,12 +4,12 @@ skinparam linetype polyline
 hide empty description
 
 state "cancelCaptioning" as cancelCaptioning {
-  state " " as Asked
-  state " " as Found
-  state " " as Canceled
-  state " " as Told
-  state " " as Unchanged
-  state " " as Refused
+  state "Asked" as Asked
+  state "Captioning locked" as Found
+  state "Canceled" as Canceled
+  state "Services told" as Told
+  state "Unchanged" as Unchanged
+  state "Refused" as Refused
 
   [*] --> Asked : Requester: DELETE /v1/captionings/{uuid};\nOrdering service: cancel_captioning;\nFile manager: file_deleted
   Asked --> Refused : System answers 401, 403 or 404,\nor acknowledges an unreadable order

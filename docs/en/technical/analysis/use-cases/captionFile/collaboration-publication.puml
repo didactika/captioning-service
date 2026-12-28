@@ -1,0 +1,37 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "CaptionFileController" as jobs <<control>>
+class "Transcript ready runner" as tready <<control>>
+class "Dispatcher" as dispatcher <<control>>
+class "Translation service" as tl <<boundary>>
+class "Inbound" as inbound <<control>>
+class "Translation ready runner" as lready <<control>>
+class "Track publication runner" as publish <<control>>
+class "File manager" as fm <<boundary>>
+class "Captioning ledger" as ledger <<control>>
+class "Event outbox" as outbox <<control>>
+class "Captioning" as captioning <<entity>>
+class "Track" as track <<entity>>
+class "ReviewEntry" as review <<entity>>
+
+tready -down-> dispatcher : 14: requestTranslation()
+dispatcher -down-> tl : 15: translate_content or POST
+tl -down-> inbound : 16: translationPart(part)
+jobs -down-> lready : 17: joinTranslation()
+lready -down-> review : 18: addStretches\n(review)
+lready -down-> track : 19: writeTrack\n(status)
+jobs -down-> publish : 20: publishTrack()
+publish -down-> fm : 21: store the caption with a condition
+publish -down-> ledger : 22: trackPublished\n(language)
+ledger -down-> captioning : 23: settle()
+ledger -down-> outbox : 24: record\n(outcomeEvent)
+
+legend
+  Not drawn: grant and transcription, in their own view
+end legend
+
+@enduml

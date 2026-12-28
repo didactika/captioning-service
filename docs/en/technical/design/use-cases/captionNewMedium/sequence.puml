@@ -1,11 +1,12 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
 participant "file manager" as FM
-participant "OrderSubscriberService" as S
-participant "CaptioningsService" as CS
+participant "OrderSubscriber\nService" as S
+participant "Captionings\nService" as CS
 database "PostgreSQL" as D
 
 FM -> S : file_available

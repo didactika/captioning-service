@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+left to right direction
+
+state "translation_requested" as TranslationRequested
+state "publishing" as Publishing
+state "needs_review" as NeedsReview
+state "completed" as Completed
+state "failed" as Failed
+state "canceled" as Canceled
+
+NeedsReview --> TranslationRequested : reintento de una\ntraducción fallida
+NeedsReview --> Publishing : reintento del guardado\noriginal fallido
+Publishing --> TranslationRequested : reintento de una\ntraducción fallida
+Completed --> TranslationRequested : reabierto:\nreintento de una\ntraducción fallida
+Completed --> Publishing : reabierto:\nreintento del guardado\noriginal fallido
+Failed --> TranslationRequested : reabierto:\nreintento de una\ntraducción fallida
+Failed --> Publishing : reabierto:\nreintento del guardado\noriginal fallido
+Canceled --> TranslationRequested : reabierto:\nreintento de un idioma\nque había fallado antes de la cancelación
+
+legend
+  No dibujado: los cambios que no son un reintento
+end legend
+@enduml

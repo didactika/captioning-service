@@ -1,0 +1,107 @@
+@startuml
+!theme plain
+hide circle
+skinparam linetype polyline
+top to bottom direction
+
+package "captioning" as schema {
+  entity captioning {
+    * uuid : uuid
+    --
+    reference : varchar
+    priority : high | normal | low
+    source : api | order | event
+    owner : varchar
+    file_uuid : uuid
+    library_provider : varchar
+    library_external_id : varchar
+    file_name : varchar
+    rendition : varchar
+    source_language : varchar
+    language : varchar
+    language_detected_at : timestamptz
+    targets : jsonb
+    status : CaptioningStatus
+    history : jsonb
+    failure : jsonb
+    transcription_uuid : uuid
+    translation_uuid : uuid
+    translation_done : boolean
+    grant_renewals : int
+    manual_caption_asked_at : timestamptz
+    transcribed_at : timestamptz
+    started_at : timestamptz
+    finished_at : timestamptz
+    waiting_on : varchar(40)
+    deadline_at : timestamptz
+    last_progress_at : timestamptz
+    resent_at : timestamptz
+    grants : jsonb
+    review : jsonb
+    retranscriptions : int
+    transcript_mode : varchar(16)
+    region_max_seconds : double precision
+    created_at : timestamptz
+    updated_at : timestamptz
+  }
+  entity track {
+    * captioning_uuid : uuid
+    * language : varchar
+    --
+    uuid : uuid <<unique>>
+    kind : original | translated
+    status : TrackStatus
+    history : jsonb
+    attempts : int
+    translation_uuid : uuid
+    content : text
+    sha256 : char(64)
+    model : varchar
+    key : varchar
+    failure : jsonb
+    stored_at : timestamptz
+    store_attempts : int
+  }
+  entity result_part {
+    * captioning_uuid : uuid
+    * origin : varchar
+    * index : int
+    --
+    count : int
+    payload : jsonb
+  }
+  entity captioning_tombstone {
+    * uuid : uuid
+    --
+    finished_at : timestamptz
+    removed_at : timestamptz
+  }
+  note bottom of captioning
+    CaptioningStatus: WAITING, TRANSCRIPTION_REQUESTED, TRANSCRIBING,
+    TRANSCRIBED, TRANSLATION_REQUESTED, TRANSLATING, PUBLISHING,
+    NEEDS_REVIEW, COMPLETED, FAILED, CANCELED (COMPLETED_WITH_FAILURES
+    se conserva en el tipo, ya no se escribe: migrado a COMPLETED).
+    Índices: GIN sobre targets (filtro language); varchar_pattern_ops
+    sobre reference (filtro reference_prefix).
+    Único: file_uuid mientras el estado no ha terminado (NEEDS_REVIEW incluido).
+    review: [{stage, language, start_ms, end_ms, reason}].
+  end note
+  note bottom of track
+    TrackStatus: PENDING, READY, STORING, HELD, STORED, KEPT, FAILED, CANCELED.
+    Un registro por idioma: uuid = UUID v5 del subtitulado y el idioma.
+    history: [{status, at, reason?}]; attempts: 1 + reintentos;
+    translation_uuid: la petición que lo produce (un reintento nombra la suya).
+    content: el texto de una traducción hasta que se guarda o falla; el del
+    original mientras un idioma está fallido.
+    Índices: (status, language, captioning_uuid) para language_status;
+    translation_uuid para los mensajes de una traducción.
+  end note
+}
+
+captioning ||--o{ track
+captioning ||--o{ result_part
+
+legend
+  No dibujado: los demás esquemas
+end legend
+@enduml

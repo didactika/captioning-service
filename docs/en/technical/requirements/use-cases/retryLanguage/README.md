@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: POST /v1/captionings/:uuid/languages/:language/retry, RETRANSLATION
 requirement: RF-017, RF-016, RF-009
 includes: 
 extends: 

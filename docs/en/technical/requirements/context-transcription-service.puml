@@ -1,0 +1,15 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Context - Transcription service
+
+state "TRANSCRIPT_RETURNED" as TRANSCRIPT_RETURNED
+
+[*] -down-> TRANSCRIPT_RETURNED : captionFile
+TRANSCRIPT_RETURNED -down-> [*]
+
+@enduml

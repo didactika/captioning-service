@@ -1,26 +1,27 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
-actor "Requester" as R
-participant "CaptioningsController" as CC
-participant "CaptioningsService" as CS
+actor "Solicitante" as R
+participant "Captionings\nController" as CC
+participant "Captionings\nService" as CS
 participant "CaptioningViews" as V
 database "PostgreSQL" as D
 
 R -> CC : GET /v1/captionings/{uuid}
 CC -> CS : get(requester, uuid)
-CS -> D : the captioning, if visible, and its tracks
-alt not visible
+CS -> D : el subtitulado, si es visible, y sus pistas
+alt no visible
   CS --> CC : 404
 else
-  CS -> V : view
-  CC --> R : 200 status, tracks, history, requests sent
+  CS -> V : vista
+  CC --> R : 200 estado, pistas, historial, peticiones enviadas
 end
 R -> CC : GET /v1/captionings?status=&reference=&file_uuid=&cursor=
 CC -> CS : list(requester, query)
-CS -> D : newest first, one page
+CS -> D : los más nuevos primero, una página
 CC --> R : 200 items, next_cursor
 
 @enduml

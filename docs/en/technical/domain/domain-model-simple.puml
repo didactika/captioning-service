@@ -3,39 +3,41 @@
 hide empty members
 hide circle
 skinparam linetype polyline
-skinparam nodesep 60
+skinparam nodesep 35
 skinparam ranksep 70
 top to bottom direction
 
 package "Level 1 - Core" <<level1>> {
   class Captioning
 }
-package "Level 2 - Structural" <<level2>> {
+package "Level 2 - Structural\n " <<level2>> {
   class File
-  class "Language (track)" as Track
-  class "Remote request" as Remote
+  class Track as "Language (track)"
+  class RemoteRequest as "Remote request"
 }
 package "Level 3 - Detail" <<level3>> {
   class Rendition
-  class "Result part" as Part
+  class ResultPart as "Result part"
   class Job
-  class "Review entry" as Review
+  class ReviewEntry as "Review entry"
 }
 package "Level 4 - Support" <<level4>> {
-  class "Read grant" as Grant
+  class ReadGrant as "Read grant"
   class Credential
+  class MessageKeys as "Message keys"
   class Message
 }
 
 Credential -down- Captioning
 Captioning -down- File
 Captioning *-down- Track
-Captioning o-down- Remote
+Captioning o-down- RemoteRequest
 File *-down- Rendition
-Remote o-down- Part
+RemoteRequest o-down- ResultPart
 Captioning o-down- Job
-Captioning *-down- Review
-Remote .down. Review
-Rendition -down- Grant
+Captioning *-down- ReviewEntry
+RemoteRequest .down. ReviewEntry
+Rendition -down- ReadGrant
 Captioning .down. Message
+Credential -[hidden]down- MessageKeys
 @enduml

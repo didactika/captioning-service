@@ -7,6 +7,7 @@ package: Operations
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: main.keys
 requirement: RF-013
 includes: 
 extends: 

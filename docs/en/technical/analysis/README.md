@@ -11,6 +11,22 @@ sourceOfTruth: code
 
 ![Analysis classes](./class-diagram.svg)
 
+### Requests
+
+![Analysis classes: requests](./class-diagram-requests.svg)
+
+### Messaging
+
+![Analysis classes: messaging](./class-diagram-messaging.svg)
+
+### Jobs
+
+![Analysis classes: jobs](./class-diagram-work.svg)
+
+### Operations and keys
+
+![Analysis classes: operations and keys](./class-diagram-operations.svg)
+
 Stereotypes: `<<boundary>>` interface, `<<control>>` coordination, `<<entity>>` domain information.
 
 | Class | Stereotype | Responsibility |
@@ -19,9 +35,8 @@ Stereotypes: `<<boundary>>` interface, `<<control>>` coordination, `<<entity>>` 
 | Order consumer, Event relay | boundary | Take the orders and the events of the other services from the bus, and send the events and orders of the service. |
 | Worker | boundary | Takes the jobs of the queue and hands each to its runner. |
 | File manager, Transcription service, Translation service | boundary | The services that store the files and do each step. |
-| keys command | boundary | Creates keys and prints them. |
-| Captioning intake | control | Decides whether a file is captioned, applies limits and idempotence, and stores the captioning with its start. |
-| Captioning reader | control | Shows a captioning or a page of captionings to whoever may see it. |
+| CreateKeysCommand | boundary | Creates keys and prints them. |
+| CaptioningController | control | Decides whether a file is captioned, applies limits and idempotence, stores the captioning with its start, and shows a captioning or a page of captionings to whoever may see it. |
 | Captioning ledger | control | The only place that changes the status of a captioning, holds the tracks a review must check, takes the decisions of a review, closes it, fails it and tells the other services. |
 | Inbound | control | Takes what the other services tell, from events or polls, without calling the network. |
 | Message guard | control | Checks signatures and opens sealed fields. |
@@ -29,8 +44,11 @@ Stereotypes: `<<boundary>>` interface, `<<control>>` coordination, `<<entity>>` 
 | Start runner, Ready runners, Track publication runner | control | Carry a captioning from its grant to its stored tracks; the ready runners turn what the other services report for review into review entries. |
 | Captioning sweeper | control | Moves every captioning past its deadline, except one in `needs_review`. |
 | Event outbox | control | Saves each event or order in the transaction of its change. |
-| Operations reader, Retention runner | control | Compute the figures of the service and delete what passed its retention. |
-| Captioning, Track, Result part, Review entry, Job, Message | entity | The stored information. |
+| CaptionFileController, Service worker | control | Claim the jobs of the queue and hand each to its runner. |
+| CreateKeysController | control | Creates secrets and key pairs. |
+| Captioning views | control | Turns what is stored into what the API shows. |
+| OperateServiceController, Retention runner | control | Compute the figures of the service and delete what passed its retention. |
+| Captioning, Track, ResultPart, ReviewEntry, RemoteRequest, Job, Message, Credential, MessageKeys | entity | The stored information. |
 
 ## Use-case realizations
 

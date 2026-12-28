@@ -1,0 +1,37 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Worker" as worker <<boundary>>
+class "CaptionFileController" as jobs <<control>>
+class "Start runner" as start <<control>>
+class "Ready runners" as ready <<control>>
+class "Track publication runner" as publish <<control>>
+class "File manager" as fm <<boundary>>
+class "Dispatcher" as dispatcher <<control>>
+class "Track" as track <<entity>>
+class "ReviewEntry" as review <<entity>>
+class "Transcription service" as ts <<boundary>>
+class "Translation service" as tl <<boundary>>
+class "Captioning ledger" as ledger <<control>>
+
+worker --> jobs
+jobs --> start
+jobs --> ready
+jobs --> publish
+start --> fm
+start --> dispatcher
+ready --> track
+ready --> review
+ready --> dispatcher
+dispatcher --> ts
+dispatcher --> tl
+publish --> fm
+publish --> ledger
+
+legend
+  Not drawn: the classes and relations of the other views
+end legend
+@enduml

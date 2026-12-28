@@ -2,11 +2,12 @@
 id: UC-006
 name: cancelCaptioning
 title: Cancel a captioning
-actor: Requester, Ordering service, File manager
+actor: Requester, OrderingService, FileManager
 package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "DELETE /v1/captionings/:uuid, {namespace}.cancel_captioning, {files}.file_deleted, REMOTE_CANCELLATION"
 requirement: RF-008
 includes: 
 extends: 
