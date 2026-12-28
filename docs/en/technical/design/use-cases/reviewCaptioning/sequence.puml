@@ -19,7 +19,7 @@ CS -> D : find the captioning (any requester)
 alt not found
   CC --> R : 404 not_found
 else found
-  CS -> L : approved / retranscribed / rejected(uuid)
+  CS -> L : approved(uuid) /\nretranscribed(uuid) /\nrejected(uuid)
   L -> D : SELECT ... FOR UPDATE, status NEEDS_REVIEW?
   alt not in NEEDS_REVIEW
     L --> CS : false

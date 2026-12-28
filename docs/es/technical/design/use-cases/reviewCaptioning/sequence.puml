@@ -19,7 +19,7 @@ CS -> D : busca el subtitulado (cualquier solicitante)
 alt no existe
   CC --> R : 404 not_found
 else existe
-  CS -> L : approved / retranscribed / rejected(uuid)
+  CS -> L : approved(uuid) /\nretranscribed(uuid) /\nrejected(uuid)
   L -> D : SELECT ... FOR UPDATE, ¿estado NEEDS_REVIEW?
   alt no está en NEEDS_REVIEW
     L --> CS : false
