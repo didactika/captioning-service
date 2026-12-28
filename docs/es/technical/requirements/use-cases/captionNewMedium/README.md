@@ -2,11 +2,12 @@
 id: UC-001
 name: captionNewMedium
 title: Subtitular por sí solo un medio nuevo
-actor: File manager
+actor: FileManager
 package: Automatic
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "{files}.file_available, {files}.file_created, {files}.file_imported"
 requirement: RF-001, RF-005
 includes: captionFile
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | File manager |
-| Actores secundarios | Transcription service, Translation service (durante [Subtitular un archivo](../captionFile/README.md)) |
-| Paquete | Automatic |
+| Actor | Gestor de archivos |
+| Actores secundarios | Servicio de transcripción, Servicio de traducción (durante [Subtitular un archivo](../captionFile/README.md)) |
+| Paquete | Automático |
 | Objetivo | Que cada audio o vídeo nuevo del gestor de archivos se subtitule en los idiomas por defecto sin que nadie lo pida. |
 | Tipo | Principal, esencial |
 | Nivel | Objetivo de usuario |
 | Disparador | El evento `file_available` del gestor de archivos. |
 | Requisito | RF-001, RF-005 |
-| Entidades del dominio | Captioning, File, Rendition, Job |
+| Entidades del dominio | Subtitulado, Archivo, Variante, Trabajo |
 
 ## Contexto
 
@@ -47,7 +48,7 @@ Un equipo de contenidos quiere subtítulos para todo lo de su biblioteca. El ges
 ## Precondiciones
 
 - `AUTO_CAPTION` está activo y el `subscriber` escucha los eventos del gestor de archivos.
-- El anuncio lista las versiones del archivo, indicando si cada una tiene audio.
+- El anuncio lista las variantes del archivo, indicando si cada una tiene audio.
 
 ## Postcondiciones
 
@@ -59,9 +60,9 @@ Un equipo de contenidos quiere subtítulos para todo lo de su biblioteca. El ges
 
 | Paso | Actor | Sistema |
 | --- | --- | --- |
-| 1 | Anuncia `file_available` con el archivo, sus versiones y, si los conoce, sus adjuntos. | Anota el evento en el inbox, para que una entrega repetida no haga nada. |
+| 1 | Anuncia `file_available` con el archivo, sus variantes y, si los conoce, sus adjuntos. | Anota el evento en la bandeja de entrada, para que una entrega repetida no haga nada. |
 | 2 |  | Escribe el archivo como `available` en su espejo, solo si el evento es más reciente (`fired_at`) que lo que conoce y que cualquier marca de su borrado. |
-| 3 |  | Comprueba que `AUTO_CAPTION` está activo, que el tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES`, que una versión tiene audio y que el archivo no tiene un subtitulado en curso. |
+| 3 |  | Comprueba que `AUTO_CAPTION` está activo, que el tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES`, que una variante tiene audio y que el archivo no tiene un subtitulado en curso. |
 | 4 |  | Con `EXISTING_AUTO_CAPTIONS=keep`, comprueba que el servicio no guardó subtítulos automáticos del archivo. |
 | 5 |  | Anota si el archivo tiene un subtítulo escrito por una persona, cuando el evento lista sus adjuntos, para no tener que preguntar al gestor de archivos después. |
 | 6 |  | Guarda el subtitulado (origen `event`), su `CAPTIONING_START` y `captioning_started`, en una transacción. |
@@ -71,7 +72,7 @@ Un equipo de contenidos quiere subtítulos para todo lo de su biblioteca. El ges
 
 | ID | Empieza en el paso | Condición | Comportamiento | Termina |
 | --- | --- | --- | --- | --- |
-| A1 | 3 | El subtitulado automático está apagado, el tipo de medio no cumple, ninguna versión tiene audio o hay un subtitulado en curso. | Deja el archivo como está. | Fin |
+| A1 | 3 | El subtitulado automático está apagado, el tipo de medio no cumple, ninguna variante tiene audio o hay un subtitulado en curso. | Deja el archivo como está. | Fin |
 | A2 | 4 | El archivo ya tiene subtítulos automáticos guardados por el servicio. | Deja el archivo como está. | Fin |
 | A3 | 2 | El evento es más antiguo que lo que se sabe del archivo, o que su borrado. | No cambia nada. | Fin |
 | A4 | 1 | El gestor de archivos anuncia `file_created` o `file_imported`. | Anota dónde está el archivo. Un archivo importado nunca se subtitula por sí solo. Un subtitulado que espera el archivo sigue cuando está disponible. | Fin |
@@ -89,7 +90,7 @@ Un equipo de contenidos quiere subtítulos para todo lo de su biblioteca. El ges
 
 | ID | Regla |
 | --- | --- |
-| RN-001 | Un medio nuevo solo se subtitula si `AUTO_CAPTION` está activo, su tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES`, una de sus versiones tiene audio y no tiene un subtitulado en curso. |
+| RN-001 | Un medio nuevo solo se subtitula si `AUTO_CAPTION` está activo, su tipo de medio empieza por uno de `CAPTION_MEDIA_TYPES`, una de sus variantes tiene audio y no tiene un subtitulado en curso. |
 | RN-003 | Un archivo nunca tiene dos subtitulados en curso; un anuncio nuevo se deja como está. |
 | RN-004 | El subtitulado automático toma los primeros `MAX_TARGETS` idiomas de `DEFAULT_TARGET_LANGUAGES`. |
 | RN-005 | Con `EXISTING_AUTO_CAPTIONS=keep`, un archivo con subtítulos automáticos del servicio solo se vuelve a subtitular con `force`. |

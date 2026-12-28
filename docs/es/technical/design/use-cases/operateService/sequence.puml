@@ -1,24 +1,25 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
-actor "Operator" as O
-participant "OperationsController" as OC
-participant "OperationsService" as OS
+actor "Operador" as O
+participant "Operations\nController" as OC
+participant "Operations\nService" as OS
 participant "ServiceWorker" as W
-participant "RetentionRunner" as RR
-participant "CaptioningLedger" as L
+participant "Retention\nRunner" as RR
+participant "Captioning\nLedger" as L
 database "PostgreSQL" as D
 
 O -> OC : GET /v1/operations/queue, /v1/operations/metrics
-OC -> OS : figures
-OS -> D : jobs by type and status, durations
-OC --> O : JSON or Prometheus text
-W -> D : every RETENTION_INTERVAL_MS, RETENTION_CLEANUP per kind
+OC -> OS : cifras
+OS -> D : trabajos por tipo y estado, duraciones
+OC --> O : texto JSON o Prometheus
+W -> D : cada RETENTION_INTERVAL_MS, RETENTION_CLEANUP por clase
 W -> RR : RETENTION_CLEANUP
-RR -> D : delete in batches of 5,000
-W -> L : a job reached WORKER_MAX_ATTEMPTS
-L -> D : track or captioning FAILED, notification_generated
+RR -> D : borra en lotes de 5000
+W -> L : un trabajo llegó a WORKER_MAX_ATTEMPTS
+L -> D : pista o subtitulado FAILED, notification_generated
 
 @enduml

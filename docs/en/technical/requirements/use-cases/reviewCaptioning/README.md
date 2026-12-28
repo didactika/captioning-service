@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: POST /v1/captionings/:uuid/approve, POST /v1/captionings/:uuid/retranscribe, POST /v1/captionings/:uuid/reject
 requirement: RF-014, RF-015, RF-009, RF-016
 includes: 
 extends: captionFile

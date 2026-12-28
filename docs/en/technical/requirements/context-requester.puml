@@ -1,0 +1,22 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Context - Requester
+
+state "CAPTIONING_IN_PROGRESS" as CAPTIONING_IN_PROGRESS
+state "CAPTIONING_ENDED" as CAPTIONING_ENDED
+state "CAPTIONING_CANCELED" as CAPTIONING_CANCELED
+
+[*] -down-> CAPTIONING_IN_PROGRESS : requestCaptioning
+CAPTIONING_IN_PROGRESS --> CAPTIONING_IN_PROGRESS : followCaptioning
+CAPTIONING_IN_PROGRESS -down-> CAPTIONING_ENDED : followCaptioning
+CAPTIONING_IN_PROGRESS -down-> CAPTIONING_CANCELED : cancelCaptioning
+CAPTIONING_ENDED -up-> CAPTIONING_IN_PROGRESS : retryLanguage
+CAPTIONING_ENDED -down-> [*]
+CAPTIONING_CANCELED -down-> [*]
+
+@enduml

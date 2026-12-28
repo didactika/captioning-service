@@ -11,26 +11,44 @@ sourceOfTruth: code
 
 ![Clases de análisis](./class-diagram.svg)
 
+### Peticiones
+
+![Clases de análisis: peticiones](./class-diagram-requests.svg)
+
+### Mensajería
+
+![Clases de análisis: mensajería](./class-diagram-messaging.svg)
+
+### Trabajos
+
+![Clases de análisis: trabajos](./class-diagram-work.svg)
+
+### Operación y claves
+
+![Clases de análisis: operación y claves](./class-diagram-operations.svg)
+
 Estereotipos: `<<boundary>>` interfaz, `<<control>>` coordinación, `<<entity>>` información del dominio.
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Captionings API, Operations API | boundary | Las rutas HTTP con las que trabajan solicitantes, revisores y operadores. |
-| Order consumer, Event relay | boundary | Toman del bus las órdenes y los eventos de los demás servicios, y envían los eventos y las órdenes del servicio. |
+| API de subtitulados, API de operaciones | boundary | Las rutas HTTP con las que trabajan solicitantes, revisores y operadores. |
+| Consumidor de órdenes, Emisor de eventos | boundary | Toman del bus las órdenes y los eventos de los demás servicios, y envían los eventos y las órdenes del servicio. |
 | Worker | boundary | Toma los trabajos de la cola y entrega cada uno a su ejecutor. |
-| File manager, Transcription service, Translation service | boundary | Los servicios que guardan los archivos y hacen cada paso. |
-| keys command | boundary | Crea claves y las imprime. |
-| Captioning intake | control | Decide si un archivo se subtitula, aplica límites e idempotencia y guarda el subtitulado con su inicio. |
-| Captioning reader | control | Muestra un subtitulado o una página de subtitulados a quien puede verlos. |
-| Captioning ledger | control | El único sitio que cambia el estado de un subtitulado, retiene las pistas que debe comprobar una revisión, toma las decisiones de una revisión, lo cierra, lo hace fallar y avisa a los demás servicios. |
-| Inbound | control | Recoge lo que dicen los demás servicios, por eventos o consultas, sin llamar a la red. |
-| Message guard | control | Comprueba firmas y abre campos sellados. |
+| Gestor de archivos, Servicio de transcripción, Servicio de traducción | boundary | Los servicios que guardan los archivos y hacen cada paso. |
+| CreateKeysCommand | boundary | Crea claves y las imprime. |
+| CaptioningController | control | Decide si un archivo se subtitula, aplica límites e idempotencia, guarda el subtitulado con su inicio, y muestra un subtitulado o una página de subtitulados a quien puede verlos. |
+| Registro de subtitulados | control | El único sitio que cambia el estado de un subtitulado, retiene las pistas que debe comprobar una revisión, toma las decisiones de una revisión, lo cierra, lo hace fallar y avisa a los demás servicios. |
+| Recepción | control | Recoge lo que dicen los demás servicios, por eventos o consultas, sin llamar a la red. |
+| Guardián de mensajes | control | Comprueba firmas y abre campos sellados. |
 | Dispatcher | control | Envía trabajo a transcripción y traducción por el bus, la API o ambos. |
-| Start runner, Ready runners, Track publication runner | control | Llevan un subtitulado desde su permiso hasta sus pistas guardadas; los ready runners convierten lo que los demás servicios informan para revisión en entradas de revisión. |
-| Captioning sweeper | control | Mueve todo subtitulado que pasó su plazo, salvo uno en `needs_review`. |
-| Event outbox | control | Guarda cada evento u orden en la transacción de su cambio. |
-| Operations reader, Retention runner | control | Calculan las cifras del servicio y borran lo que superó su retención. |
-| Captioning, Track, Result part, Review entry, Job, Message | entity | La información guardada. |
+| Ejecutor de inicio, Ejecutores de resultados listos, Ejecutor de publicación de pistas | control | Llevan un subtitulado desde su permiso hasta sus pistas guardadas; los ejecutores de resultados listos convierten lo que los demás servicios informan para revisión en entradas de revisión. |
+| Barrido de subtitulados | control | Mueve todo subtitulado que pasó su plazo, salvo uno en `needs_review`. |
+| Bandeja de salida de eventos | control | Guarda cada evento u orden en la transacción de su cambio. |
+| CaptionFileController, Worker del servicio | control | Toman los trabajos de la cola y entregan cada uno a su ejecutor. |
+| CreateKeysController | control | Crea secretos y pares de claves. |
+| Vistas del subtitulado | control | Convierte lo guardado en lo que muestra la API. |
+| OperateServiceController, Ejecutor de retención | control | Calculan las cifras del servicio y borran lo que superó su retención. |
+| Captioning, Track, ResultPart, ReviewEntry, RemoteRequest, Job, Message, Credential, MessageKeys | entity | La información guardada. |
 
 ## Realizaciones de los casos de uso
 

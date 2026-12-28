@@ -4,26 +4,26 @@ skinparam linetype polyline
 hide empty description
 
 state "reviewCaptioning" as reviewCaptioning {
-  state " " as Held
-  state " " as Read
-  state " " as Asked
-  state " " as Publishing
-  state " " as Again
-  state " " as Rejected
-  state " " as Refused
-  state " " as Canceled
+  state "Pistas retenidas" as Held
+  state "Revisión leída" as Read
+  state "Decisión enviada" as Asked
+  state "Publicando" as Publishing
+  state "Nueva transcripción" as Again
+  state "Pistas rechazadas" as Rejected
+  state "Decisión no admitida" as Refused
+  state "Cancelado" as Canceled
 
-  [*] --> Held : System holds the tracks, waits in needs_review\nand publishes captioning_review_required
-  Held --> Read : Reviewer lists needs_review, reads the captioning\nand the held text (content, 404 content_not_kept);\nSystem shows the review and the held languages
-  Held --> Canceled : Requester, order or file_deleted cancels;\nSystem cancels it with its held tracks
-  Read --> Asked : Reviewer sends approve, retranscribe or reject
-  Asked --> Refused : System answers 400 for a body it does not take,\n401, 403, 404, or 409 not_in_review when it no longer waits
-  Asked --> Publishing : approve: System moves it to publishing,\nqueues the held tracks and answers 202
-  Asked --> Again : retranscribe, with or without transcript_mode\nand region_max_seconds: System keeps the options,\ndiscards languages and review, moves it to waiting\nwith new request names, answers 202
-  Asked --> Rejected : reject: System fails each held language\nwith review_rejected (caption_failed), answers 200
-  Publishing --> [*] : System stores the tracks and closes the captioning
-  Again --> [*] : continues with captionFile from its start
-  Rejected --> [*] : System ends it completed when a language was stored,\nfailed with review_rejected when none was
+  [*] --> Held : Sistema retiene las pistas, espera en needs_review\ny publica captioning_review_required
+  Held --> Read : Revisor lista needs_review, lee el subtitulado\ny el texto retenido (content, 404 content_not_kept);\nSistema muestra la revisión y los idiomas retenidos
+  Held --> Canceled : Solicitante, orden o file_deleted cancelan;\nSistema lo cancela con sus pistas retenidas
+  Read --> Asked : Revisor envía approve, retranscribe o reject
+  Asked --> Refused : Sistema responde 400 a un cuerpo que no admite,\n401, 403, 404, o 409 not_in_review si ya no espera
+  Asked --> Publishing : approve: Sistema lo pasa a publishing,\nencola las pistas retenidas y responde 202
+  Asked --> Again : retranscribe, con o sin transcript_mode\ny region_max_seconds: Sistema guarda las opciones,\ndescarta idiomas y revisión, lo pasa a waiting\ncon nombres de petición nuevos, responde 202
+  Asked --> Rejected : reject: Sistema hace fallar cada idioma retenido\ncon review_rejected (caption_failed), responde 200
+  Publishing --> [*] : Sistema guarda las pistas y cierra el subtitulado
+  Again --> [*] : continúa con captionFile desde su inicio
+  Rejected --> [*] : Sistema lo termina completed si se guardó un idioma,\nfailed con review_rejected si no se guardó ninguno
   Refused --> [*]
   Canceled --> [*]
 }

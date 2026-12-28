@@ -4,21 +4,21 @@ skinparam linetype polyline
 hide empty description
 
 state "captionNewMedium" as captionNewMedium {
-  state " " as Announced
-  state " " as Mirrored
-  state " " as Qualifies
-  state " " as Started
-  state " " as LeftAlone
-  state " " as Other
+  state "Anunciado" as Announced
+  state "En el espejo" as Mirrored
+  state "Apto" as Qualifies
+  state "Subtitulado iniciado" as Started
+  state "Sin tocar" as LeftAlone
+  state "Otro evento" as Other
 
-  [*] --> Announced : File manager: file_available
-  [*] --> Other : File manager: file_created, file_imported,\nfile_failed, file_expired or file_deleted
-  Announced --> LeftAlone : System acknowledges a message off contract,\nor sees an event older than what it knows
-  Announced --> Mirrored : System writes the file available in its mirror
-  Mirrored --> LeftAlone : off, media type or audio do not qualify,\na captioning in progress, or automatic captions kept
-  Mirrored --> Qualifies : the file qualifies
-  Qualifies --> Started : System stores the captioning, its start\nand captioning_started; includes captionFile
-  Other --> [*] : System notes the file, fails its captionings\nor cancels them (cancelCaptioning)
+  [*] --> Announced : Gestor de archivos: file_available
+  [*] --> Other : Gestor de archivos: file_created, file_imported,\nfile_failed, file_expired o file_deleted
+  Announced --> LeftAlone : Sistema reconoce un mensaje fuera de contrato,\no ve un evento más antiguo que lo que sabe
+  Announced --> Mirrored : Sistema escribe el archivo como disponible en su espejo
+  Mirrored --> LeftAlone : desactivado, tipo de medio o audio que no sirven,\nun subtitulado en curso, o subtítulos automáticos conservados
+  Mirrored --> Qualifies : el archivo sirve
+  Qualifies --> Started : Sistema guarda el subtitulado, su inicio\ny captioning_started; incluye captionFile
+  Other --> [*] : Sistema anota el archivo, hace fallar sus subtitulados\no los cancela (cancelCaptioning)
   Started --> [*]
   LeftAlone --> [*]
 }

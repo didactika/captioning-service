@@ -2,53 +2,37 @@
 !theme plain
 skinparam linetype polyline
 hide empty description
+top to bottom direction
 
-[*] --> waiting : stored, start queued
-[*] --> failed : order refused
-[*] --> canceled : cancellation before its order
-waiting --> waiting : file pending_upload or processing\n(waiting_on file_manager.file),\nread grant or caption of a person awaited
-waiting --> transcription_requested : file available,\ntranscribe_media sent
-transcription_requested --> transcribing : transcription_started,\nor the poll sees it running
-transcription_requested --> waiting : address stopped working,\nrenewals left
-transcribing --> waiting : address stopped working,\nrenewals left
-transcribing --> transcribed : every part of the result kept
-waiting --> transcribed : caption of a person found
-transcribed --> translation_requested : original track written,\ntranslate_content sent
-transcribed --> publishing : no target language
-transcribed --> completed : no speech
-translation_requested --> translating : translation_started,\nor a language done
-translation_requested --> publishing : every language ended
-translating --> publishing : every language ended\n(completed or partially_completed)
-publishing --> completed : every language ended,\nat least one stored or kept
-publishing --> failed : no language stored or kept
-transcribed --> needs_review : tracks held for a review,\nevery other track ended
-translation_requested --> needs_review : tracks held for a review,\nevery other track ended
-translating --> needs_review : tracks held for a review,\nevery other track ended
-publishing --> needs_review : tracks held for a review,\nevery other track ended
-needs_review --> publishing : approve,\nheld tracks queued for their store
-needs_review --> waiting : retranscribe, languages and review\ndiscarded, new requests (with the\ntranscription options asked for)
-needs_review --> completed : reject, held languages fail;\na language was stored before
-needs_review --> failed : reject, nothing stored\n(review_rejected)
-needs_review --> translation_requested : retry of a failed translation
-needs_review --> publishing : retry of a failed original store
-publishing --> translation_requested : retry of a failed translation
-completed --> translation_requested : reopened: retry of a failed translation
-completed --> publishing : reopened: retry of a failed original store
-failed --> translation_requested : reopened: retry of a failed translation
-failed --> publishing : reopened: retry of a failed original store
-canceled --> translation_requested : reopened: retry of a language\nthat had failed before the cancellation
-waiting --> failed : file failed, expired or deleted,\nno audio, deadline passed twice
-transcription_requested --> failed : transcription rejected or failed,\nfile failed or expired, deadline
-transcribing --> failed : transcription failed,\nparts mismatch, deadline
-waiting --> canceled : cancel, file_deleted
-transcription_requested --> canceled
-transcribing --> canceled
-transcribed --> canceled
-translation_requested --> canceled
-translating --> canceled
-publishing --> canceled
-needs_review --> canceled : cancel, file_deleted
-completed --> [*]
-failed --> [*]
-canceled --> [*]
+state "in progress" as InProgress {
+  state "waiting" as Waiting
+  state "transcription_requested" as TranscriptionRequested
+  state "transcribing" as Transcribing
+  state "transcribed" as Transcribed
+  state "translation_requested" as TranslationRequested
+  state "translating" as Translating
+  state "publishing" as Publishing
+
+  Waiting -down-> TranscriptionRequested
+  TranscriptionRequested -down-> Transcribing
+  Transcribing -down-> Transcribed
+  Transcribed -down-> TranslationRequested
+  TranslationRequested -down-> Translating
+  Translating -down-> Publishing
+}
+state "needs_review" as NeedsReview
+state "completed" as Completed
+state "failed" as Failed
+state "canceled" as Canceled
+
+[*] -down-> InProgress
+InProgress -down-> NeedsReview : tracks held
+NeedsReview -up-> InProgress : approve, retranscribe
+InProgress -down-> Completed
+InProgress -down-> Failed
+InProgress -down-> Canceled
+
+legend
+  Not drawn: the conditions of each move and the retries, in the views
+end legend
 @enduml

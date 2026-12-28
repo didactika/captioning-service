@@ -1,0 +1,42 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class StartRunner
+class TranscriptReadyRunner
+class TranslationReadyRunner
+class TrackPublicationRunner
+class ResultParts
+class SegmentFingerprint
+class SubtitleFormats
+class TrackNaming
+class ServiceOutcomes
+class FileManagerClient
+class FileManagerOrders
+class Dispatcher
+class CaptioningLedger
+
+StartRunner --> FileManagerClient
+StartRunner --> FileManagerOrders
+StartRunner --> Dispatcher
+TranscriptReadyRunner --> ResultParts
+TranslationReadyRunner --> ResultParts
+ResultParts --> SegmentFingerprint
+TranscriptReadyRunner --> CaptioningLedger
+TranslationReadyRunner --> CaptioningLedger
+StartRunner --> CaptioningLedger
+TranscriptReadyRunner --> SubtitleFormats
+TranscriptReadyRunner --> Dispatcher
+TranslationReadyRunner --> SubtitleFormats
+TrackPublicationRunner --> TrackNaming
+TrackPublicationRunner --> FileManagerClient
+TrackPublicationRunner --> FileManagerOrders
+TrackPublicationRunner --> CaptioningLedger
+TrackPublicationRunner --> ServiceOutcomes
+
+legend
+  Not drawn: the classes of the other views, and the members of those named here only
+end legend
+@enduml

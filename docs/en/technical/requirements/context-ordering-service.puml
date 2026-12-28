@@ -1,0 +1,18 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Context - Ordering service
+
+state "CAPTIONING_ORDERED" as CAPTIONING_ORDERED
+state "CAPTIONING_CANCELED" as CAPTIONING_CANCELED
+
+[*] -down-> CAPTIONING_ORDERED : orderCaptioning
+CAPTIONING_ORDERED -down-> CAPTIONING_CANCELED : cancelCaptioning
+CAPTIONING_ORDERED -down-> [*]
+CAPTIONING_CANCELED -down-> [*]
+
+@enduml

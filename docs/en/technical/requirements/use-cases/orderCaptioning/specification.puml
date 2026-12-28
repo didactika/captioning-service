@@ -4,13 +4,13 @@ skinparam linetype polyline
 hide empty description
 
 state "orderCaptioning" as orderCaptioning {
-  state " " as Received
-  state " " as Trusted
-  state " " as Taken
-  state " " as Stored
-  state " " as Refused
-  state " " as Ignored
-  state " " as Announced
+  state "Order received" as Received
+  state "Signature checked" as Trusted
+  state "Order taken" as Taken
+  state "Captioning stored" as Stored
+  state "Order refused" as Refused
+  state "Ignored" as Ignored
+  state "Events published" as Announced
 
   [*] --> Received : Ordering service publishes caption_file
   Received --> Ignored : System acknowledges and logs a message off schema,\nunsigned or altered, or sets aside one it cannot store

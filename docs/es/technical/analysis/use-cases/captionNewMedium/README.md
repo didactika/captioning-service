@@ -19,8 +19,8 @@ Requisitos: [README](../../../requirements/use-cases/captionNewMedium/README.md)
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Order consumer | boundary | Toma los eventos del gestor de archivos. |
-| Captioning intake | control | Decide si el archivo cumple las condiciones y guarda el subtitulado. |
+| Consumidor de órdenes | boundary | Toma los eventos del gestor de archivos. |
+| CaptioningController | control | Decide si el archivo cumple las condiciones y guarda el subtitulado. |
 | Captioning, Job | entity | El subtitulado y el trabajo que lo inicia. |
 
 ## Colaboración

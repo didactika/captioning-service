@@ -55,6 +55,26 @@ El código se organiza por funcionalidad en `src/modules`, y cada `interface` y 
 
 ![Clases de diseño](./class-diagram.svg)
 
+### Subtitulados
+
+![Clases de diseño: subtitulados](./class-diagram-captionings.svg)
+
+### Mensajería
+
+![Clases de diseño: mensajería](./class-diagram-messaging.svg)
+
+### Trabajos y operación
+
+![Clases de diseño: trabajos y operación](./class-diagram-jobs.svg)
+
+### Inicio, resultados y publicación
+
+![Clases de diseño: inicio, resultados y publicación](./class-diagram-results.svg)
+
+### Otros servicios
+
+![Clases de diseño: otros servicios](./class-diagram-clients.svg)
+
 ## Componentes
 
 ![Componentes](./components/components.svg)
@@ -69,9 +89,18 @@ La misma imagen se ejecuta con Docker Compose (`etc/compose/docker-compose.yaml`
 
 ![Modelo de datos](./data-model/data-model.svg)
 
+### Subtitulados
+
+![Modelo de datos: subtitulados](./data-model/data-model-captioning.svg)
+
+### Espejo de archivos, operación y mensajería
+
+![Modelo de datos: espejo de archivos, operación y mensajería](./data-model/data-model-supporting.svg)
+
+
 | Esquema | Tabla | Guarda | Hasta |
 | --- | --- | --- | --- |
-| `captioning` | `captioning` | Cada subtitulado: quién lo inició y cómo, su `reference` y su prioridad, el archivo y la versión, los idiomas pedidos y detectados, los destinos, el estado y el historial, el fallo, las peticiones enviadas, cuántos permisos de lectura se renovaron, lo que debe comprobar una revisión (`review`) y cuántas veces una revisión lo devolvió a la transcripción (`retranscriptions`). | `RETENTION_REQUEST_DAYS` después de terminar |
+| `captioning` | `captioning` | Cada subtitulado: quién lo inició y cómo, su `reference` y su prioridad, el archivo y la variante, los idiomas pedidos y detectados, los destinos, el estado y el historial, el fallo, las peticiones enviadas, cuántos permisos de lectura se renovaron, lo que debe comprobar una revisión (`review`) y cuántas veces una revisión lo devolvió a la transcripción (`retranscriptions`). | `RETENTION_REQUEST_DAYS` después de terminar |
 | `captioning` | `captioning_tombstone` | El uuid de cada subtitulado que borró la retención, para que una orden entregada de nuevo no lo vuelva a empezar. | `RETENTION_TOMBSTONE_DAYS` después de borrarlo |
 | `captioning` | `track` | Cada idioma, un registro propio: uuid derivado del subtitulado y del idioma, tipo, estado (`held` mientras decide una revisión), historial, fallo, intentos, la petición de su traducción, el contenido WebVTT mientras hace falta, huella, modelo y clave. | Con su subtitulado; el contenido de una traducción se vacía cuando termina, el del original cuando ningún idioma está fallido |
 | `captioning` | `result_part` | Cada parte de un resultado recibido de otro servicio, con su índice y su número total. | Hasta que se unen las partes o termina el subtitulado |

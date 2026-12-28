@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 130
+autonumber
+
+participant "Captioning\nLedger" as L
+database "PostgreSQL" as D
+participant "Retranslation\nRunner" as RT
+participant "Dispatcher" as DI
+participant "EventOutbox" as O
+
+alt a translation
+  L -> D : captioning to TRANSLATION_REQUESTED (reopened: history,\nfinished_at and failure emptied, deadline)
+  L -> D : language PENDING, attempts + 1, new translation_uuid,\nhistory retry_requested; RETRANSLATION queued
+  RT -> D : the language PENDING and the text of the original
+  RT -> DI : callApi(translate_content) with SERVICES_TRANSPORT=api
+  RT -> L : retranslationSent(uuid, language)
+  L -> O : translate_content (bus), TRANSLATION_POLL (api, both)
+else the original
+  L -> D : captioning to PUBLISHING, language READY,\nattempts + 1, history; TRACK_PUBLICATION queued
+end
+== As in Caption a file (UC-004), for this language ==
+L -> O : caption_published or caption_failed (track.uuid)
+L -> O : captioning_completed or captioning_failed again
+@enduml

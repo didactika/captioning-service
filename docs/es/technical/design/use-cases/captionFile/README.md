@@ -30,7 +30,21 @@ Análisis: [README](../../../analysis/use-cases/captionFile/README.md)
 
 ## Secuencia
 
-![Secuencia](./sequence.svg)
+### Inicio y transcripción
+
+![Secuencia: inicio y transcripción](./sequence.svg)
+
+### Transcripción
+
+![Secuencia: transcripción](./sequence-transcript.svg)
+
+### Traducción
+
+![Secuencia: traducción](./sequence-translation.svg)
+
+### Publicación y final
+
+![Secuencia: publicación y final](./sequence-publication.svg)
 
 ## Contratos
 

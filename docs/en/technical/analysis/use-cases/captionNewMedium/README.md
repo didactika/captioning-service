@@ -20,7 +20,7 @@ Requirements: [README](../../../requirements/use-cases/captionNewMedium/README.m
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
 | Order consumer | boundary | Takes the events of the file manager. |
-| Captioning intake | control | Decides whether the file qualifies and stores the captioning. |
+| CaptioningController | control | Decides whether the file qualifies and stores the captioning. |
 | Captioning, Job | entity | The captioning and the job that starts it. |
 
 ## Collaboration

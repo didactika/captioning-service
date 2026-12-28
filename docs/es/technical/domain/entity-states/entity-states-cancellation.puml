@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+left to right direction
+
+state "waiting" as Waiting
+state "transcription_requested" as TranscriptionRequested
+state "transcribing" as Transcribing
+state "transcribed" as Transcribed
+state "translation_requested" as TranslationRequested
+state "translating" as Translating
+state "publishing" as Publishing
+state "needs_review" as NeedsReview
+state "canceled" as Canceled
+
+[*] --> Canceled : cancelación antes que su orden
+Waiting --> Canceled : cancel, file_deleted
+TranscriptionRequested --> Canceled
+Transcribing --> Canceled
+Transcribed --> Canceled
+TranslationRequested --> Canceled
+Translating --> Canceled
+Publishing --> Canceled
+NeedsReview --> Canceled : cancel, file_deleted
+Canceled --> [*]
+
+legend
+  No dibujado: los demás cambios de un subtitulado
+end legend
+@enduml

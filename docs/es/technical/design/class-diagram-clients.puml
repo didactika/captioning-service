@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class Dispatcher
+class FileManagerOrders
+class FileManagerClient
+class TranscriptionClient
+class TranslationClient
+class HttpJsonClient
+class EventOutbox
+
+Dispatcher --> TranscriptionClient
+Dispatcher --> TranslationClient
+Dispatcher --> EventOutbox
+FileManagerOrders --> EventOutbox
+FileManagerClient --|> HttpJsonClient
+TranscriptionClient --|> HttpJsonClient
+TranslationClient --|> HttpJsonClient
+
+legend
+  No dibujado: las clases de las otras vistas, y los miembros de las que aquí solo se nombran
+end legend
+@enduml

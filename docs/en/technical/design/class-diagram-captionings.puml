@@ -1,0 +1,76 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class CaptioningsController {
+  create()
+  list()
+  get()
+  language()
+  content()
+  retry()
+  cancel()
+  approve()
+  retranscribe()
+  reject()
+}
+class CaptioningsService {
+  submit()
+  submitOrder()
+  fromFileAvailable()
+  fromFileNoted()
+  fromFileEnded()
+  fromFileDeleted()
+  cancel()
+  cancelOrder()
+  review()
+  retry()
+  get()
+  list()
+  language()
+  content()
+}
+class CaptioningLedger {
+  opened()
+  transcriptionDispatching()
+  transcriptionRequested()
+  transcriptionPart()
+  transcribed()
+  translationPart()
+  translationEnded()
+  trackReady()
+  trackStoring()
+  trackPublished()
+  trackFailed()
+  settle()
+  approved()
+  retranscribed()
+  rejected()
+  fail()
+  cancel()
+  deadlinePassed()
+  stageFailed()
+}
+class AdmissionPolicy {
+  refusal()
+  leavesAlone()
+}
+class CaptioningViews
+class Failures
+class RequestUuids
+class EventOutbox
+
+CaptioningsController --> CaptioningsService
+CaptioningsService --> AdmissionPolicy
+CaptioningsService --> CaptioningLedger
+CaptioningsService --> CaptioningViews
+CaptioningLedger --> EventOutbox
+CaptioningLedger --> Failures
+CaptioningLedger --> RequestUuids
+
+legend
+  Not drawn: the classes of the other views, and the members of those named here only
+end legend
+@enduml

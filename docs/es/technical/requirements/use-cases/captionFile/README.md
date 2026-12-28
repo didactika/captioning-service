@@ -2,11 +2,12 @@
 id: UC-004
 name: captionFile
 title: Subtitular un archivo
-actor: File manager, Transcription service, Translation service
+actor: FileManager, TranscriptionService, TranslationService
 package: Captioning
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "CAPTIONING_START, MEDIA_PROVISION, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, {files}.read_grant_issued, {files}.read_grant_refused, {files}.attachment_read, {files}.attachment_read_refused, {files}.attachment_stored, {files}.attachment_refused, {files}.file_failed, {files}.file_expired, {transcription}.transcription_completed, {transcription}.transcription_failed, {transcription}.media_requested, {transcription}.transcription_started, {transcription}.transcription_canceled, {transcription}.language_detected, {translation}.translation_started, {translation}.translation_completed, {translation}.translation_failed, {translation}.translation_request_completed, {translation}.translation_canceled"
 requirement: RF-004, RF-005, RF-006, RF-010, RF-014
 includes: 
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | File manager, Transcription service, Translation service |
-| Actores secundarios | Requester u Ordering service (oyen los eventos) |
-| Paquete | Captioning |
+| Actor | Gestor de archivos, Servicio de transcripción, Servicio de traducción |
+| Actores secundarios | Solicitante o servicio que ordena (oyen los eventos) |
+| Paquete | Proceso de subtitulado |
 | Objetivo | Convertir el audio de un archivo en pistas de subtítulos en cada idioma y guardarlas en el gestor de archivos, sin sustituir un subtítulo de una persona y sin guardar un tramo que los demás servicios marcaron. |
 | Tipo | Secundario, esencial |
 | Nivel | Subfunción |
 | Disparador | El trabajo `CAPTIONING_START` que encolaron [Subtitular por sí solo un medio nuevo](../captionNewMedium/README.md), [Pedir un subtitulado](../requestCaptioning/README.md), [Pedir un subtitulado por el bus](../orderCaptioning/README.md) o una retranscripción de [Revisar un subtitulado](../reviewCaptioning/README.md). |
 | Requisito | RF-004, RF-005, RF-006, RF-010, RF-014 |
-| Entidades del dominio | Captioning, File, Rendition, Read grant, Remote request, Result part, Track, Review entry, Job |
+| Entidades del dominio | Subtitulado, Archivo, Variante, Permiso de lectura, Petición remota, Parte del resultado, Pista, Entrada de revisión, Trabajo |
 
 ## Contexto
 
@@ -64,7 +65,7 @@ Una vez guardado un subtitulado, el `worker` coordina a los otros tres servicios
 | --- | --- | --- |
 | 1 |  | El `worker` toma `CAPTIONING_START` y encuentra el archivo `available` en su espejo del gestor de archivos. |
 | 2 |  | Pide la transcripción: por el bus, `transcribe_media` va sin la dirección del medio (`TRANSCRIPTION_MEDIA_ON_DEMAND`); por la API, con un permiso de lectura obtenido antes. El uuid de la petición se deriva del subtitulado, así que repetirla no pide nada nuevo. El subtitulado pasa a `transcription_requested`. |
-| 3 | Servicio de transcripción: envía `media_requested` cuando le llega el turno. | `MEDIA_PROVISION` obtiene un permiso de lectura de la versión más ligera con audio por `MEDIA_GRANT_SECONDS`, del gestor de archivos o con la orden `issue_read_grant`, y responde `provide_media`, con la dirección sellada si el cifrado está activo. |
+| 3 | Servicio de transcripción: envía `media_requested` cuando le llega el turno. | `MEDIA_PROVISION` obtiene un permiso de lectura de la variante más ligera con audio por `MEDIA_GRANT_SECONDS`, del gestor de archivos o con la orden `issue_read_grant`, y responde `provide_media`, con la dirección sellada si el cifrado está activo. |
 | 4 | Servicio de transcripción: envía `transcription_started` y `language_detected`. | Pasa el subtitulado a `transcribing` y guarda el idioma del habla. Por la API, la consulta ve lo mismo. |
 | 5 | Servicio de transcripción: envía las partes de `transcription_completed`. | Guarda cada parte una vez, en cualquier orden. La última encola `TRANSCRIPT_READY` y el subtitulado pasa a `transcribed`. |
 | 6 |  | Une las partes en orden y comprueba su huella. Escribe la pista original en WebVTT y encola su `TRACK_PUBLICATION`. |
@@ -96,7 +97,7 @@ Una vez guardado un subtitulado, el `worker` coordina a los otros tres servicios
 
 | ID | Empieza en el paso | Condición | Comportamiento | Termina |
 | --- | --- | --- | --- | --- |
-| E1 | 1 | El archivo falló, caducó o se borró antes del inicio, o ninguna versión tiene audio. | Falla con `file_manager_file_failed`, `file_manager_file_expired`, `file_manager_file_deleted` o `file_manager_no_audio`. | Fin |
+| E1 | 1 | El archivo falló, caducó o se borró antes del inicio, o ninguna variante tiene audio. | Falla con `file_manager_file_failed`, `file_manager_file_expired`, `file_manager_file_deleted` o `file_manager_no_audio`. | Fin |
 | E2 | 2 | El otro servicio responde `404`/`410`, o rechaza la petición. | Falla con `<service>_not_found` o `<service>_rejected`. | Fin |
 | E3 | 4 | La dirección sigue sin poder leerse tras todas las renovaciones. | Falla con `transcription_media_access_denied`. | Fin |
 | E4 | 5 | La transcripción se rechaza, falla o la cancela su servicio. | Falla con `transcription_<code>` o `transcription_canceled`. | Fin |
@@ -175,3 +176,5 @@ Una vez guardado un subtitulado, el `worker` coordina a los otros tres servicios
 Fuente de verdad del comportamiento: [specification.puml](./specification.puml)
 
 ![Especificación](./specification.svg)
+
+![Especificación: traducción, publicación y revisión](./specification-publication.svg)

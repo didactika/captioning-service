@@ -4,12 +4,12 @@ skinparam linetype polyline
 hide empty description
 
 state "captionNewMedium" as captionNewMedium {
-  state " " as Announced
-  state " " as Mirrored
-  state " " as Qualifies
-  state " " as Started
-  state " " as LeftAlone
-  state " " as Other
+  state "Announced" as Announced
+  state "Mirrored" as Mirrored
+  state "Qualifies" as Qualifies
+  state "Captioning started" as Started
+  state "Left alone" as LeftAlone
+  state "Other event" as Other
 
   [*] --> Announced : File manager: file_available
   [*] --> Other : File manager: file_created, file_imported,\nfile_failed, file_expired or file_deleted

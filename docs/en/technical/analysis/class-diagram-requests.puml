@@ -1,0 +1,27 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Captionings API" as api <<boundary>>
+class "CaptioningController" as ctrl <<control>>
+class "Captioning ledger" as ledger <<control>>
+class "Captioning" as captioning <<entity>>
+class "Job" as job <<entity>>
+class "Track" as track <<entity>>
+class "Event outbox" as outbox <<control>>
+
+api --> ctrl
+api --> ledger
+ctrl --> ledger
+ctrl --> captioning
+ctrl --> job
+ctrl --> track
+ledger --> captioning
+ledger --> outbox
+
+legend
+  Not drawn: the classes and relations of the other views
+end legend
+@enduml

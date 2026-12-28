@@ -1,11 +1,12 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
 actor "Requester" as R
-participant "CaptioningsController" as CC
-participant "CaptioningsService" as CS
+participant "Captionings\nController" as CC
+participant "Captionings\nService" as CS
 participant "CaptioningViews" as V
 database "PostgreSQL" as D
 

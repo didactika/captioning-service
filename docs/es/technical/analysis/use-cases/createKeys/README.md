@@ -19,9 +19,9 @@ Requisitos: [README](../../../requirements/use-cases/createKeys/README.md)
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| keys command | boundary | Lee los argumentos e imprime. |
-| Key factory | control | Crea secretos y pares de claves. |
-| Service key, Message keys | entity | Lo que se imprime. |
+| CreateKeysCommand | boundary | Lee los argumentos e imprime. |
+| CreateKeysController | control | Crea secretos y pares de claves. |
+| Credential, MessageKeys | entity | La entrada de la clave de servicio y las claves de los mensajes: lo que se imprime. El comando no guarda ninguna. |
 
 ## Colaboración
 

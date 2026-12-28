@@ -1,0 +1,28 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+top to bottom direction
+
+state "waiting" as Waiting
+state "transcribed" as Transcribed
+state "translation_requested" as TranslationRequested
+state "translating" as Translating
+state "publishing" as Publishing
+state "needs_review" as NeedsReview
+state "completed" as Completed
+state "failed" as Failed
+
+Transcribed --> NeedsReview : pistas retenidas\npara revisión,\ntodas las demás\nterminadas
+TranslationRequested --> NeedsReview : pistas retenidas\npara revisión,\ntodas las demás\nterminadas
+Translating --> NeedsReview : pistas retenidas\npara revisión,\ntodas las demás\nterminadas
+Publishing --> NeedsReview : pistas retenidas\npara revisión,\ntodas las demás\nterminadas
+NeedsReview --> Publishing : aprobar,\npistas retenidas\nencoladas para\nguardarse
+NeedsReview --> Waiting : retranscribir, idiomas y revisión\ndescartados, peticiones nuevas (con las\nopciones de transcripción pedidas)
+NeedsReview --> Completed : rechazar, fallan los\nidiomas retenidos;\nse había guardado\nantes un idioma
+NeedsReview --> Failed : rechazar,\nnada guardado\n(review_rejected)
+
+legend
+  No dibujado: los demás pasos, la cancelación y los reintentos
+end legend
+@enduml

@@ -1,0 +1,21 @@
+@startuml
+' generated (index); edit the use-case cards, not this file
+!theme plain
+skinparam linetype polyline
+left to right direction
+
+actor "Servicio de transcripción" as A_TranscriptionService
+
+rectangle "captioning-service" {
+  package "Proceso de subtitulado" {
+    usecase "Subtitular un archivo" as UC_captionFile
+  }
+}
+
+A_TranscriptionService --> UC_captionFile
+
+legend
+  No dibujados: 9 casos de uso de otros actores
+end legend
+
+@enduml

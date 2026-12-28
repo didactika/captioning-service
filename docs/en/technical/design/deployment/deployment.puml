@@ -1,6 +1,7 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+left to right direction
 
 node "Container platform (Compose or Kubernetes)" {
   node "api pod" {
@@ -32,6 +33,6 @@ publisher --> db
 migrate --> db
 bus --> subscriber
 publisher --> bus
-worker --> others : HTTPS, service keys
-others --> bus
+worker -down-> others : HTTPS, service keys
+others -left-> bus
 @enduml

@@ -1,0 +1,17 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Contexto - Operador
+
+state "CLAVES_IMPRESAS" as KEYS_PRINTED
+state "SERVICIO_VIGILADO" as SERVICE_WATCHED
+
+[*] -down-> KEYS_PRINTED : createKeys
+KEYS_PRINTED -down-> SERVICE_WATCHED : operateService
+SERVICE_WATCHED -down-> [*]
+
+@enduml

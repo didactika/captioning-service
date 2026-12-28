@@ -20,7 +20,7 @@ Requirements: [README](../../../requirements/use-cases/requestCaptioning/README.
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
 | Captionings API | boundary | Receives the request. |
-| Captioning intake | control | Applies the limits and idempotence and stores. |
+| CaptioningController | control | Applies the limits and idempotence and stores. |
 | Captioning, Job | entity | The captioning and its start. |
 
 ## Collaboration

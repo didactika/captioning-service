@@ -21,7 +21,7 @@ Requirements: [README](../../../requirements/use-cases/orderCaptioning/README.md
 | --- | --- | --- |
 | Order consumer | boundary | Takes the orders and the events of the other services. |
 | Message guard | control | Checks signatures and opens sealed fields. |
-| Captioning intake | control | Stores the captioning, or fails it. |
+| CaptioningController | control | Stores the captioning, or fails it. |
 | Event outbox, Event relay | control | Save every event with its change and send it later. |
 | Captioning, Message | entity | The captioning and the messages. |
 

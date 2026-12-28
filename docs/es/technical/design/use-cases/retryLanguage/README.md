@@ -32,7 +32,13 @@ Análisis: [README](../../../analysis/use-cases/retryLanguage/README.md)
 
 ## Secuencia
 
-![Secuencia](./sequence.svg)
+### La petición
+
+![Secuencia: la petición](./sequence.svg)
+
+### Encolado y resultado
+
+![Secuencia: encolado y resultado](./sequence-result.svg)
 
 ## Contratos
 

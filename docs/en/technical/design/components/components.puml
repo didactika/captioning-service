@@ -2,32 +2,40 @@
 !theme plain
 skinparam linetype polyline
 skinparam componentStyle rectangle
+skinparam nodesep 30
+skinparam ranksep 80
+top to bottom direction
 
-package "Captioning service (one image)" {
-  [api] as api
-  [subscriber] as subscriber
-  [worker] as worker
-  [publisher] as publisher
-  [keys] as keys
-}
-database "PostgreSQL" as db
-queue "RabbitMQ" as bus
 package "Other services" {
   [file manager] as fm
   [transcription] as ts
   [translation] as tl
 }
+queue "RabbitMQ" as bus
+package "Captioning service (one image)" {
+  [subscriber] as subscriber
+  [publisher] as publisher
+  [worker] as worker
+  [api] as api
+  [keys] as keys
+}
+database "PostgreSQL" as db
 
-api --> db
-subscriber --> db
-worker --> db
-publisher --> db
-bus --> subscriber : orders and events of the others
-publisher --> bus : events and orders
-worker --> fm : API, when FILE_MANAGER_TRANSPORT=api
-worker --> ts : API, when SERVICES_TRANSPORT=api or both
-worker --> tl : API, when SERVICES_TRANSPORT=api or both
-fm --> bus
-ts --> bus
-tl --> bus
+fm -down-> bus
+ts -down-> bus
+tl -down-> bus
+bus -down-> subscriber : orders and events
+publisher -up-> bus
+worker -up-> fm : API (1)
+worker -up-> ts : API (2)
+worker -up-> tl : API (2)
+subscriber -down-> db
+publisher -down-> db
+worker -down-> db
+api -down-> db
+
+legend
+  (1) when FILE_MANAGER_TRANSPORT=api
+  (2) when SERVICES_TRANSPORT=api or both
+end legend
 @enduml

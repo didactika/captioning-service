@@ -4,22 +4,22 @@ skinparam linetype polyline
 hide empty description
 
 state "requestCaptioning" as requestCaptioning {
-  state " " as Sent
-  state " " as Checked
-  state " " as Limited
-  state " " as Stored
-  state " " as Repeated
-  state " " as Refused
+  state "Petición enviada" as Sent
+  state "Petición comprobada" as Checked
+  state "Dentro de límites" as Limited
+  state "Subtitulado guardado" as Stored
+  state "Repetida" as Repeated
+  state "Rechazada" as Refused
 
-  [*] --> Sent : Requester: POST /v1/captionings
-  Sent --> Refused : System answers 401 before reading the body,\n403, 413, 415, 400 or 429
-  Sent --> Checked : System accepts credential, scope and body,\ntakes the default languages when none were given
-  Checked --> Refused : System answers 422 too_many_languages,\n409 captioning_in_progress or 409 auto_captions_exist
-  Checked --> Limited : within the limits
-  Limited --> Repeated : request.uuid already used
-  Repeated --> [*] : System answers 200 with the stored captioning,\nor 409 request_uuid_taken to another requester
-  Limited --> Stored : System stores the captioning, its start,\ncaptioning_started and the audit entry
-  Stored --> [*] : System answers 201; includes captionFile
+  [*] --> Sent : Solicitante: POST /v1/captionings
+  Sent --> Refused : Sistema responde 401 antes de leer el cuerpo,\n403, 413, 415, 400 o 429
+  Sent --> Checked : Sistema acepta credencial, permiso y cuerpo,\ntoma los idiomas por defecto si no se dio ninguno
+  Checked --> Refused : Sistema responde 422 too_many_languages,\n409 captioning_in_progress o 409 auto_captions_exist
+  Checked --> Limited : dentro de los límites
+  Limited --> Repeated : request.uuid ya usado
+  Repeated --> [*] : Sistema responde 200 con el subtitulado guardado,\no 409 request_uuid_taken a otro solicitante
+  Limited --> Stored : Sistema guarda el subtitulado, su inicio,\ncaptioning_started y la entrada de auditoría
+  Stored --> [*] : Sistema responde 201; incluye captionFile
   Refused --> [*]
 }
 

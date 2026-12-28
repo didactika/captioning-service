@@ -1,0 +1,29 @@
+@startuml
+' generated (index); edit the use-case cards, not this file
+!theme plain
+skinparam linetype polyline
+left to right direction
+
+actor "Servicio que ordena" as A_OrderingService
+
+rectangle "captioning-service" {
+  package "Mensajería" {
+    usecase "Pedir un subtitulado por el bus" as UC_orderCaptioning
+  }
+  package "Proceso de subtitulado" {
+    usecase "Subtitular un archivo" as UC_captionFile
+  }
+  package "Subtitulados" {
+    usecase "Cancelar un subtitulado" as UC_cancelCaptioning
+  }
+}
+
+A_OrderingService --> UC_orderCaptioning
+A_OrderingService --> UC_cancelCaptioning
+UC_orderCaptioning ..> UC_captionFile : <<include>>
+
+legend
+  No dibujados: 7 casos de uso de otros actores
+end legend
+
+@enduml

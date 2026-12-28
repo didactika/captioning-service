@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: POST /v1/captionings/:uuid/approve, POST /v1/captionings/:uuid/retranscribe, POST /v1/captionings/:uuid/reject
 requirement: RF-014, RF-015, RF-009, RF-016
 includes: 
 extends: captionFile
@@ -22,15 +23,15 @@ extends: captionFile
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Reviewer |
-| Actores secundarios | File manager (guarda las pistas aprobadas), Transcription service (vuelve a transcribir), Translation service (vuelve a traducir) |
-| Paquete | Captionings |
+| Actor | Revisor |
+| Actores secundarios | Gestor de archivos (guarda las pistas aprobadas), Servicio de transcripción (vuelve a transcribir), Servicio de traducción (vuelve a traducir) |
+| Paquete | Subtitulados |
 | Objetivo | Decidir sobre un subtitulado cuya transcripción o traducción informó de tramos que no pudo hacer bien, antes de que se guarde ninguna pista retenida. |
 | Tipo | Principal, esencial |
 | Nivel | Objetivo de usuario |
 | Disparador | El evento `captioning_review_required`, o un subtitulado encontrado con `GET /v1/captionings?status=needs_review`. |
 | Requisito | RF-014, RF-015, RF-009, RF-016 |
-| Entidades del dominio | Captioning, Language (track), Review entry, Remote request |
+| Entidades del dominio | Subtitulado, Idioma (pista), Entrada de revisión, Petición remota |
 
 ## Contexto
 

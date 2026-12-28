@@ -3,19 +3,27 @@
 skinparam linetype polyline
 hide empty description
 
-[*] --> PENDING : queued with a priority
-PENDING --> PROCESSING : a worker claims it and holds a lease
-RETRYING --> PROCESSING : available again
-PROCESSING --> COMPLETED : done
-PROCESSING --> RETRYING : retry later, one attempt spent
-PROCESSING --> PENDING : another service is busy, the file is not\navailable yet or no room in flight,\nno attempt spent
-PROCESSING --> PROCESSING : the lease expired, another worker takes it,\none attempt spent
-PROCESSING --> FAILED : attempts run out, or a refusal that cannot pass
-PROCESSING --> SKIPPED : the captioning was canceled, closed or is gone
-PROCESSING --> CANCELED : a kind of work no route of the worker knows
-COMPLETED --> [*]
-FAILED --> [*]
-SKIPPED --> [*]
-CANCELED --> [*]
-note "MISSING_INFORMATION exists in the shared queue\nbut no job of a captioning ever ends in it." as N1
+state "PENDING" as Pending
+state "RETRYING" as Retrying
+state "PROCESSING" as Processing
+state "COMPLETED" as Completed
+state "FAILED" as Failed
+state "SKIPPED" as Skipped
+state "CANCELED" as Canceled
+
+[*] --> Pending : encolado con una prioridad
+Pending --> Processing : un worker lo toma y lo bloquea
+Retrying --> Processing : disponible de nuevo
+Processing --> Completed : hecho
+Processing --> Retrying : reintentar más tarde, un intento gastado
+Processing --> Pending : otro servicio está ocupado, el archivo aún no está\ndisponible o no hay sitio en vuelo,\nsin gastar intento
+Processing --> Processing : el bloqueo caducó, lo toma otro worker,\nun intento gastado
+Processing --> Failed : intentos agotados, o un rechazo que no se puede pasar
+Processing --> Skipped : el subtitulado se canceló, se cerró o ya no existe
+Processing --> Canceled : un tipo de trabajo que ninguna ruta del worker conoce
+Completed --> [*]
+Failed --> [*]
+Skipped --> [*]
+Canceled --> [*]
+note "MISSING_INFORMATION existe en la cola compartida,\npero ningún trabajo de un subtitulado termina en él." as N1
 @enduml

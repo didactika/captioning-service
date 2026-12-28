@@ -1,0 +1,28 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Consumidor de órdenes" as consumer <<boundary>>
+class "Ejecutores de resultados listos" as ready <<control>>
+class "Registro de subtitulados" as ledger <<control>>
+class "Bandeja de salida de eventos" as outbox <<control>>
+class "Barrido de subtitulados" as sweeper <<control>>
+class "ReviewEntry" as review <<entity>>
+class "Track" as track <<entity>>
+class "Captioning" as captioning <<entity>>
+
+consumer -down-> ready : 1: transcriptionPart(review)
+ready -down-> review : 2: addStretches(review)
+ready -down-> track : 3: hold(language)
+ready -down-> ledger : 4: settle()
+ledger -down-> captioning : 5: transition(NEEDS_REVIEW)
+ledger -down-> outbox : 6: record(captioningReviewRequired)
+sweeper .up.> captioning : [NEEDS_REVIEW] skip()
+
+legend
+  No dibujado: la decisión, en su propia vista
+end legend
+
+@enduml

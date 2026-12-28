@@ -1,0 +1,28 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "Worker" as worker <<boundary>>
+class "Retranslation runner" as retranslation <<control>>
+class "Publication runner" as publication <<control>>
+class "Translation poll / Order consumer" as inbound <<boundary>>
+class "Captioning ledger" as ledger <<control>>
+class "Event outbox" as outbox <<control>>
+class "RemoteRequest" as remote <<entity>>
+class "Track" as track <<entity>>
+
+worker -down-> retranslation : 7: run()
+retranslation -down-> remote : 8: send(language, text)
+retranslation -down-> outbox : 9: record(translateContent)
+worker -down-> publication : 7b: run()
+publication -down-> track : 8b: storeAgain()
+inbound -down-> ledger : 10: translationEnded(requestUuid)
+ledger -down-> outbox : 11: record(outcomeEvent)
+
+legend
+  Not drawn: the retry request, in its own view
+end legend
+
+@enduml

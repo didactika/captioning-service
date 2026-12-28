@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+
+state "captionFile" as captionFile {
+  state "Transcrito" as Transcribed
+  state "Traduciendo" as Translating
+  state "Publicando" as Publishing
+  state "En revisión" as Review
+  state "Cerrado" as Closed
+  state "Fallido" as Failed
+
+  Transcribed --> Closed : Sistema completa un medio sin habla
+  Transcribed --> Translating : Sistema escribe la pista original (retenida si\nla transcripción indica tramos) y pide la traducción
+  Transcribed --> Publishing : sin otro idioma
+  Translating --> Publishing : Servicio de traducción envía cada idioma;\nSistema escribe su pista, retenida si indica fragmentos,\no hace fallar solo esa pista
+  Publishing --> Publishing : Gestor de archivos guarda cada pista,\no Sistema conserva un subtítulo de una persona
+  Publishing --> Review : Sistema retiene pistas y las demás han terminado;\nneeds_review, captioning_review_required
+  Publishing --> Closed : Sistema cierra con el último idioma:\ncompleted (al menos una guardada o conservada)
+  Review --> [*] : extendido por reviewCaptioning
+  Publishing --> Failed : ninguna pista guardada o conservada, o el archivo ya no está
+  Closed --> [*]
+  Failed --> [*]
+}
+
+legend
+  No dibujado: inicio y transcripción, en su propia vista
+end legend
+
+@enduml

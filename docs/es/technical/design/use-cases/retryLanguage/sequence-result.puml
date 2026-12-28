@@ -1,0 +1,26 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 130
+autonumber
+
+participant "Captioning\nLedger" as L
+database "PostgreSQL" as D
+participant "Retranslation\nRunner" as RT
+participant "Dispatcher" as DI
+participant "EventOutbox" as O
+
+alt una traducción
+  L -> D : subtitulado a TRANSLATION_REQUESTED (reabierto: historial,\nfinished_at y failure vaciados, plazo)
+  L -> D : idioma PENDING, attempts + 1, translation_uuid nuevo,\nhistorial retry_requested; RETRANSLATION encolado
+  RT -> D : el idioma PENDING y el texto del original
+  RT -> DI : callApi(translate_content) con SERVICES_TRANSPORT=api
+  RT -> L : retranslationSent(uuid, language)
+  L -> O : translate_content (bus), TRANSLATION_POLL (api, both)
+else el original
+  L -> D : subtitulado a PUBLISHING, idioma READY,\nattempts + 1, historial; TRACK_PUBLICATION encolado
+end
+== Como en Subtitular un archivo (UC-004), para este idioma ==
+L -> O : caption_published o caption_failed (track.uuid)
+L -> O : captioning_completed o captioning_failed de nuevo
+@enduml

@@ -1,0 +1,31 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam wrapWidth 160
+top to bottom direction
+
+state "ready" as Ready
+state "held" as Held
+state "pending" as Pending
+state "storing" as Storing
+state "failed" as Failed
+state "stored" as Stored
+state "canceled" as Canceled
+
+Held --> [*] : the review asks to transcribe\nagain: language discarded
+Failed --> Pending : retry of a translation:\nnew request, attempts + 1
+Failed --> Ready : retry of the original:\nstored again, attempts + 1
+Failed --> Stored : store answered after the end
+Pending --> Canceled : captioning canceled\n(caption_canceled)
+Held --> Canceled
+Ready --> Canceled
+Storing --> Canceled
+Failed --> [*] : not retried
+Canceled --> [*]
+
+legend
+  Not drawn: the text and the store
+end legend
+
+@enduml

@@ -1,0 +1,29 @@
+@startuml
+' generated (index); edit the use-case cards, not this file
+!theme plain
+skinparam linetype polyline
+left to right direction
+
+actor "File manager" as A_FileManager
+
+rectangle "captioning-service" {
+  package "Automatic" {
+    usecase "Caption a new medium on its own" as UC_captionNewMedium
+  }
+  package "Captioning" {
+    usecase "Caption a file" as UC_captionFile
+  }
+  package "Captionings" {
+    usecase "Cancel a captioning" as UC_cancelCaptioning
+  }
+}
+
+A_FileManager --> UC_captionNewMedium
+A_FileManager --> UC_cancelCaptioning
+UC_captionNewMedium ..> UC_captionFile : <<include>>
+
+legend
+  Not drawn: 7 use cases of other actors
+end legend
+
+@enduml

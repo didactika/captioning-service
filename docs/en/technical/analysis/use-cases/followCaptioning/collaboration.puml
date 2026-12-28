@@ -6,15 +6,15 @@ top to bottom direction
 
 class "Requester" as user <<actor>>
 class "Captionings API" as api <<boundary>>
-class "Captioning reader" as reader <<control>>
+class "CaptioningController" as ctrl <<control>>
 class "Captioning views" as views <<control>>
 class "Captioning" as captioning <<entity>>
 class "Track" as track <<entity>>
 
-user --> api : 1: one captioning, or a page
-api --> reader : 2: get or list
-reader --> captioning : 3: only what the requester may see
-reader --> track : 4: its tracks
-reader --> views : 5: what the API shows
+user -down-> api : 1: one captioning, or a page
+api -down-> ctrl : 2: get(requester, uuid)
+ctrl -down-> captioning : 3: findVisible(requester)
+ctrl -down-> track : 4: tracksOf(uuid)
+ctrl -right-> views : 5: toView(captioning, tracks)
 
 @enduml

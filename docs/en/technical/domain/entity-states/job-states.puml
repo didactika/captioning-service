@@ -3,19 +3,27 @@
 skinparam linetype polyline
 hide empty description
 
-[*] --> PENDING : queued with a priority
-PENDING --> PROCESSING : a worker claims it and holds a lease
-RETRYING --> PROCESSING : available again
-PROCESSING --> COMPLETED : done
-PROCESSING --> RETRYING : retry later, one attempt spent
-PROCESSING --> PENDING : another service is busy, the file is not\navailable yet or no room in flight,\nno attempt spent
-PROCESSING --> PROCESSING : the lease expired, another worker takes it,\none attempt spent
-PROCESSING --> FAILED : attempts run out, or a refusal that cannot pass
-PROCESSING --> SKIPPED : the captioning was canceled, closed or is gone
-PROCESSING --> CANCELED : a kind of work no route of the worker knows
-COMPLETED --> [*]
-FAILED --> [*]
-SKIPPED --> [*]
-CANCELED --> [*]
+state "PENDING" as Pending
+state "RETRYING" as Retrying
+state "PROCESSING" as Processing
+state "COMPLETED" as Completed
+state "FAILED" as Failed
+state "SKIPPED" as Skipped
+state "CANCELED" as Canceled
+
+[*] --> Pending : queued with a priority
+Pending --> Processing : a worker claims it and holds a lease
+Retrying --> Processing : available again
+Processing --> Completed : done
+Processing --> Retrying : retry later, one attempt spent
+Processing --> Pending : another service is busy, the file is not\navailable yet or no room in flight,\nno attempt spent
+Processing --> Processing : the lease expired, another worker takes it,\none attempt spent
+Processing --> Failed : attempts run out, or a refusal that cannot pass
+Processing --> Skipped : the captioning was canceled, closed or is gone
+Processing --> Canceled : a kind of work no route of the worker knows
+Completed --> [*]
+Failed --> [*]
+Skipped --> [*]
+Canceled --> [*]
 note "MISSING_INFORMATION exists in the shared queue\nbut no job of a captioning ever ends in it." as N1
 @enduml

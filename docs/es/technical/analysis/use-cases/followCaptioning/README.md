@@ -19,10 +19,10 @@ Requisitos: [README](../../../requirements/use-cases/followCaptioning/README.md)
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Captionings API | boundary | Lee un subtitulado o una página. |
-| Captioning reader | control | Aplica la visibilidad y la paginación. |
-| Captioning views | control | Convierte las filas guardadas en lo que muestra la API. |
-| Captioning, Track, Review entry | entity | El subtitulado, sus pistas y lo que debe comprobar una revisión. |
+| API de subtitulados | boundary | Lee un subtitulado o una página. |
+| CaptioningController | control | Aplica la visibilidad y la paginación. |
+| Vistas del subtitulado | control | Convierte las filas guardadas en lo que muestra la API. |
+| Captioning, Track, ReviewEntry | entity | El subtitulado, sus pistas y lo que debe comprobar una revisión. |
 
 ## Colaboración
 

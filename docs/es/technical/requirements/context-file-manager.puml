@@ -1,0 +1,20 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Contexto - Gestor de archivos
+
+state "SUBTITULADO_ENCOLADO" as CAPTIONING_QUEUED
+state "SUBTITULOS_GUARDADOS" as CAPTIONS_STORED
+state "SUBTITULADO_CANCELADO" as CAPTIONING_CANCELED
+
+[*] -down-> CAPTIONING_QUEUED : captionNewMedium
+CAPTIONING_QUEUED -down-> CAPTIONS_STORED : captionFile
+CAPTIONING_QUEUED -down-> CAPTIONING_CANCELED : cancelCaptioning
+CAPTIONS_STORED -down-> [*]
+CAPTIONING_CANCELED -down-> [*]
+
+@enduml

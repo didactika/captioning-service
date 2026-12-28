@@ -1,26 +1,27 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
-actor "Requester" as R
-participant "CaptioningsController" as CC
-participant "CaptioningsService" as CS
+actor "Solicitante" as R
+participant "Captionings\nController" as CC
+participant "Captionings\nService" as CS
 database "PostgreSQL" as D
 
 R -> CC : POST /v1/captionings
 CC -> CS : submit(requester, body)
-alt more than MAX_TARGETS languages
+alt más de MAX_TARGETS idiomas
   CS --> CC : 422 too_many_languages
-else a captioning of the file in progress
+else un subtitulado del archivo en curso
   CS --> CC : 409 captioning_in_progress
-else automatic captions kept, no force
+else subtítulos automáticos conservados, sin force
   CS --> CC : 409 auto_captions_exist
-else same request.uuid
-  CS --> CC : the stored captioning
+else mismo request.uuid
+  CS --> CC : el subtitulado guardado
 else
-  CS -> D : captioning WAITING, CAPTIONING_START,\ncaptioning_started, audit (one transaction)
+  CS -> D : subtitulado WAITING, CAPTIONING_START,\ncaptioning_started, auditoría (una transacción)
 end
-CC --> R : 201 or 200
+CC --> R : 201 o 200
 
 @enduml

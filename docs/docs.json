@@ -1,6 +1,6 @@
 {
   "kind": "service",
-  "standard": { "brand": "didactika" },
+  "standard": { "external": ["technical"], "brand": "didactika" },
   "slug": "captioning-service",
   "title": { "en": "Captioning service", "es": "Servicio de subtitulado" },
   "summary": {

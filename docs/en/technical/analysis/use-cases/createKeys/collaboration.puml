@@ -5,15 +5,14 @@ skinparam linetype polyline
 top to bottom direction
 
 class "Operator" as op <<actor>>
-class "keys command" as cmd <<boundary>>
-class "Key factory" as factory <<control>>
-class "Service key" as key <<entity>>
-class "Message keys" as mkeys <<entity>>
+class "CreateKeysCommand" as cmd <<boundary>>
+class "CreateKeysController" as factory <<control>>
+class "Credential" as key <<entity>>
+class "MessageKeys" as mkeys <<entity>>
 
-op --> cmd : 1: arguments
-cmd --> factory : 2: create
-factory --> key : 3: secret and Argon2id hash
-factory --> mkeys : 4: Ed25519 and X25519 pairs
-cmd --> op : 5: prints
+op -right-> cmd : 1: arguments\n5: reads the printed keys
+cmd -down-> factory : 2: createKeys(options)
+factory -down-> key : 3: hashSecret(secret)
+factory -down-> mkeys : 4: generatePairs()
 
 @enduml

@@ -7,6 +7,7 @@ package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: GET /v1/captionings, GET /v1/captionings/:uuid, GET /v1/captionings/:uuid/languages/:language, GET /v1/captionings/:uuid/languages/:language/content
 requirement: RF-007, RF-015, RF-016
 includes: 
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Requester, Reviewer |
+| Actor | Solicitante, Revisor |
 | Actores secundarios | Ninguno |
-| Paquete | Captionings |
+| Paquete | Subtitulados |
 | Objetivo | Saber dónde están un subtitulado y sus pistas, qué se pidió a los demás servicios y qué debe comprobar una revisión. |
 | Tipo | Principal, esencial |
 | Nivel | Objetivo de usuario |
 | Disparador | `GET /v1/captionings/{uuid}` o `GET /v1/captionings`. |
 | Requisito | RF-007, RF-015 |
-| Entidades del dominio | Captioning, Track, Review entry |
+| Entidades del dominio | Subtitulado, Pista, Entrada de revisión |
 
 ## Contexto
 

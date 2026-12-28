@@ -3,39 +3,41 @@
 hide empty members
 hide circle
 skinparam linetype polyline
-skinparam nodesep 60
+skinparam nodesep 35
 skinparam ranksep 70
 top to bottom direction
 
-package "Level 1 - Core" <<level1>> {
-  class Captioning
+package "Nivel 1 - Núcleo" <<level1>> {
+  class "Subtitulado" as Captioning
 }
-package "Level 2 - Structural" <<level2>> {
-  class File
-  class "Language (track)" as Track
-  class "Remote request" as Remote
+package "Nivel 2 - Estructural\n " <<level2>> {
+  class "Archivo" as File
+  class Track as "Idioma (pista)"
+  class RemoteRequest as "Petición remota"
 }
-package "Level 3 - Detail" <<level3>> {
-  class Rendition
-  class "Result part" as Part
-  class Job
-  class "Review entry" as Review
+package "Nivel 3 - Detalle" <<level3>> {
+  class "Variante" as Rendition
+  class ResultPart as "Parte del resultado"
+  class "Trabajo" as Job
+  class ReviewEntry as "Entrada de revisión"
 }
-package "Level 4 - Support" <<level4>> {
-  class "Read grant" as Grant
-  class Credential
-  class Message
+package "Nivel 4 - Apoyo" <<level4>> {
+  class ReadGrant as "Permiso de lectura"
+  class "Credencial" as Credential
+  class MessageKeys as "Claves de mensajes"
+  class "Mensaje" as Message
 }
 
 Credential -down- Captioning
 Captioning -down- File
 Captioning *-down- Track
-Captioning o-down- Remote
+Captioning o-down- RemoteRequest
 File *-down- Rendition
-Remote o-down- Part
+RemoteRequest o-down- ResultPart
 Captioning o-down- Job
-Captioning *-down- Review
-Remote .down. Review
-Rendition -down- Grant
+Captioning *-down- ReviewEntry
+RemoteRequest .down. ReviewEntry
+Rendition -down- ReadGrant
 Captioning .down. Message
+Credential -[hidden]down- MessageKeys
 @enduml

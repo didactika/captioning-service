@@ -7,6 +7,7 @@ package: Operations
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: main.keys
 requirement: RF-013
 includes: 
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Operator |
+| Actor | Operador |
 | Actores secundarios | El cliente que recibe la clave; los demás servicios que confían en las claves de los mensajes |
-| Paquete | Operations |
+| Paquete | Operaciones |
 | Objetivo | Dar a un cliente una clave de servicio, o dar al servicio las claves que firman y sellan sus mensajes. |
 | Tipo | Principal, de soporte |
 | Nivel | Objetivo de usuario |
 | Disparador | El operador ejecuta el comando `keys` de la imagen. |
 | Requisito | RF-013 |
-| Entidades del dominio | Credential, Message keys |
+| Entidades del dominio | Credencial, Claves de mensajes |
 
 ## Contexto
 

@@ -1,0 +1,25 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 160
+autonumber
+
+participant "ServiceWorker" as W
+participant "Dispatcher" as DI
+participant "TranscriptReady\nRunner" as TR
+participant "Captioning\nLedger" as L
+participant "file manager" as FM
+participant "translation" as TL
+database "PostgreSQL" as D
+
+W -> TR : TRANSCRIPT_READY
+TR -> D : join the parts a page at a time, check the fingerprint
+TR -> FM : the caption a person wrote in the language of the speech
+alt no speech and no such caption
+  TR -> L : completedWithoutSpeech(uuid)
+end
+TR -> DI : translate the other languages (at once)
+DI -> TL : translate_content, POST /v1/translations, or both
+TR -> L : transcribed(uuid)
+L -> D : original track READY and TRACK_PUBLICATION,\nor HELD with the review when the transcript reported stretches;\nTRANSLATION_REQUESTED with one PENDING track per language,\nor PUBLISHING when there is nothing to translate
+@enduml

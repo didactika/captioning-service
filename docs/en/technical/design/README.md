@@ -55,6 +55,26 @@ The code is organised by feature under `src/modules`, and every `interface` and 
 
 ![Design classes](./class-diagram.svg)
 
+### Captionings
+
+![Design classes: captionings](./class-diagram-captionings.svg)
+
+### Messaging
+
+![Design classes: messaging](./class-diagram-messaging.svg)
+
+### Jobs and operations
+
+![Design classes: jobs and operations](./class-diagram-jobs.svg)
+
+### Start, results and publication
+
+![Design classes: start, results and publication](./class-diagram-results.svg)
+
+### Other services
+
+![Design classes: other services](./class-diagram-clients.svg)
+
 ## Components
 
 ![Components](./components/components.svg)
@@ -68,6 +88,15 @@ The same image runs with Docker Compose (`etc/compose/docker-compose.yaml`) and 
 ## Data model
 
 ![Data model](./data-model/data-model.svg)
+
+### Captionings
+
+![Data model: captionings](./data-model/data-model-captioning.svg)
+
+### File mirror, operations and messaging
+
+![Data model: file mirror, operations and messaging](./data-model/data-model-supporting.svg)
+
 
 | Schema | Table | Keeps | Until |
 | --- | --- | --- | --- |

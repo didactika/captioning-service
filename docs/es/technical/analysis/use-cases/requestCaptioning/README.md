@@ -19,8 +19,8 @@ Requisitos: [README](../../../requirements/use-cases/requestCaptioning/README.md
 
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
-| Captionings API | boundary | Recibe la petición. |
-| Captioning intake | control | Aplica los límites y la idempotencia y guarda. |
+| API de subtitulados | boundary | Recibe la petición. |
+| CaptioningController | control | Aplica los límites y la idempotencia y guarda. |
 | Captioning, Job | entity | El subtitulado y su inicio. |
 
 ## Colaboración

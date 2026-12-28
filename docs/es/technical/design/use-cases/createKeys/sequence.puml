@@ -1,18 +1,19 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 130
 autonumber
 
-actor "Operator" as O
+actor "Operador" as O
 participant "main.keys" as K
 participant "ServiceKeyFormat" as F
 participant "MessageKeys" as M
 
 O -> K : keys --id <id> --scopes <scopes>
-K -> F : secret, hash, entry
-K --> O : the key, once, and the entry for AUTH_KEYS_FILE
+K -> F : secreto, hash, entrada
+K --> O : la clave, una vez, y la entrada para AUTH_KEYS_FILE
 O -> K : keys --event-keys --namespace <namespace>
-K -> M : signing and encryption pairs
-K --> O : the key files and the entries for the other services
+K -> M : pares de firma y de cifrado
+K --> O : los archivos de claves y las entradas para los demás servicios
 
 @enduml

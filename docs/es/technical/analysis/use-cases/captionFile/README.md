@@ -20,20 +20,27 @@ Requisitos: [README](../../../requirements/use-cases/captionFile/README.md)
 | Clase | Estereotipo | Responsabilidad |
 | --- | --- | --- |
 | Worker | boundary | Toma los trabajos de la cola. |
-| Start runner | control | Consigue el permiso y pide la transcripción. |
+| CaptionFileController | control | Toma los trabajos del subtitulado y entrega cada uno a su ejecutor. |
+| Ejecutor de inicio | control | Consigue el permiso y pide la transcripción. |
 | Dispatcher | control | Envía trabajo a transcripción y traducción por el bus, la API o ambos. |
-| Inbound | control | Recoge lo que dicen los demás servicios, sin llamar a la red. |
-| Transcript ready runner, Translation ready runner | control | Unen las partes, escriben las pistas y las retienen, con las entradas de revisión, cuando el otro servicio informó de tramos. |
-| Media provision runner | control | Da al servicio de transcripción un permiso de lectura corto cuando pide el medio. |
-| Track publication runner | control | Guarda una pista con una condición. |
-| Captioning ledger | control | Mueve, hace fallar o cierra el subtitulado, o lo deja esperando en `needs_review` cuando hay pistas retenidas. |
-| Captioning sweeper | control | Vuelve a enviar la orden de una etapa pasado su plazo, y la hace fallar pasado el siguiente. |
-| File manager, Transcription service, Translation service | boundary | Los servicios que hacen cada paso. |
-| Captioning, Track, Result part, Review entry | entity | Lo que se guarda en cada paso. |
+| Recepción | control | Recoge lo que dicen los demás servicios, sin llamar a la red. |
+| Ejecutor de transcripción lista, Ejecutor de traducción lista | control | Unen las partes, escriben las pistas y las retienen, con las entradas de revisión, cuando el otro servicio informó de tramos. |
+| Ejecutor de entrega del medio | control | Da al servicio de transcripción un permiso de lectura corto cuando pide el medio. |
+| Ejecutor de publicación de pistas | control | Guarda una pista con una condición. |
+| Registro de subtitulados | control | Mueve, hace fallar o cierra el subtitulado, o lo deja esperando en `needs_review` cuando hay pistas retenidas. |
+| Barrido de subtitulados | control | Vuelve a enviar la orden de una etapa pasado su plazo, y la hace fallar pasado el siguiente. |
+| Gestor de archivos, Servicio de transcripción, Servicio de traducción | boundary | Los servicios que hacen cada paso. |
+| Captioning, Track, ResultPart, ReviewEntry | entity | Lo que se guarda en cada paso. |
 
 ## Colaboración
 
-![Colaboración](./collaboration.svg)
+### Permiso y transcripción
+
+![Colaboración: permiso y transcripción](./collaboration.svg)
+
+### Traducción y publicación
+
+![Colaboración: traducción y publicación](./collaboration-publication.svg)
 
 ## Notas
 

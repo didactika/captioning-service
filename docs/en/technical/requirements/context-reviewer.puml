@@ -1,0 +1,18 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+skinparam nodesep 80
+skinparam ranksep 60
+top to bottom direction
+title Context - Reviewer
+
+state "CAPTIONING_IN_REVIEW" as CAPTIONING_IN_REVIEW
+state "CAPTIONING_DECIDED" as CAPTIONING_DECIDED
+
+[*] -down-> CAPTIONING_IN_REVIEW : followCaptioning
+CAPTIONING_IN_REVIEW -down-> CAPTIONING_DECIDED : reviewCaptioning
+CAPTIONING_DECIDED -up-> CAPTIONING_IN_REVIEW : followCaptioning
+CAPTIONING_DECIDED -down-> [*]
+
+@enduml

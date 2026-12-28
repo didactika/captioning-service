@@ -1,19 +1,16 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 110
 autonumber
 
 participant "ServiceWorker" as W
 participant "StartRunner" as SR
 participant "Dispatcher" as DI
 participant "InboundService" as IN
-participant "TranscriptReadyRunner" as TR
-participant "TranslationReadyRunner" as LR
-participant "TrackPublicationRunner" as PR
-participant "CaptioningLedger" as L
+participant "Captioning\nLedger" as L
 participant "file manager" as FM
 participant "transcription" as TS
-participant "translation" as TL
 database "PostgreSQL" as D
 
 W -> SR : CAPTIONING_START
@@ -36,42 +33,4 @@ end
 TS --> IN : transcription_started, transcription_completed in parts,\nwith transcript.review (event or poll)
 IN -> L : transcriptionStarted, transcriptionPart
 L -> D : lock; TRANSCRIBING; keep each part once and count;\nthe last moves to TRANSCRIBED and queues TRANSCRIPT_READY
-W -> TR : TRANSCRIPT_READY
-TR -> D : join the parts a page at a time, check the fingerprint
-TR -> FM : the caption a person wrote in the language of the speech
-alt no speech and no such caption
-  TR -> L : completedWithoutSpeech(uuid)
-end
-TR -> DI : translate the other languages (at once)
-DI -> TL : translate_content, POST /v1/translations, or both
-TR -> L : transcribed(uuid)
-L -> D : original track READY and TRACK_PUBLICATION,\nor HELD with the review when the transcript reported stretches;\nTRANSLATION_REQUESTED with one PENDING track per language,\nor PUBLISHING when there is nothing to translate
-loop each language, in any order
-  TL --> IN : translation_completed in parts, translation_failed,\ntranslation_request_completed or translation_canceled
-  IN -> L : translationPart, translationEnded…
-  L -> D : lock; keep each part once; the last queues TRANSLATION_READY
-  W -> LR : TRANSLATION_READY
-  LR -> L : trackReady(uuid, language, text, review)
-  alt the language or the transcript reported something
-    L -> D : track HELD, review kept
-  else
-    L -> D : track READY, TRACK_PUBLICATION
-  end
-  L -> D : PUBLISHING once no track waits for its text
-end
-loop each track
-  W -> PR : TRACK_PUBLICATION
-  PR -> FM : read the caption at its key
-  alt a caption written by a person
-    PR -> L : trackPublished(kept)
-  else none, or one generated and unchanged
-    PR -> FM : PUT with a condition, or store_attachment (track STORING)
-    PR -> L : trackPublished(stored), on the answer
-  end
-  L -> D : lock the captioning; track STORED or KEPT, caption_published;\nonce every language ended: COMPLETED (one stored or kept) or FAILED,\ncaptioning_completed (every language) or captioning_failed
-end
-opt some tracks HELD, every other one ended
-  L -> D : NEEDS_REVIEW, no deadline, grants revoked,\ncaptioning_review_required (see reviewCaptioning)
-end
-
 @enduml

@@ -1,0 +1,29 @@
+@startuml
+' generated (index); edit the use-case cards, not this file
+!theme plain
+skinparam linetype polyline
+left to right direction
+
+actor "Ordering service" as A_OrderingService
+
+rectangle "captioning-service" {
+  package "Messaging" {
+    usecase "Order a captioning on the bus" as UC_orderCaptioning
+  }
+  package "Captioning" {
+    usecase "Caption a file" as UC_captionFile
+  }
+  package "Captionings" {
+    usecase "Cancel a captioning" as UC_cancelCaptioning
+  }
+}
+
+A_OrderingService --> UC_orderCaptioning
+A_OrderingService --> UC_cancelCaptioning
+UC_orderCaptioning ..> UC_captionFile : <<include>>
+
+legend
+  Not drawn: 7 use cases of other actors
+end legend
+
+@enduml

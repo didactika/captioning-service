@@ -1,0 +1,44 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+left to right direction
+
+class OrderSubscriberService {
+  start()
+  handlers()
+}
+class InboundService {
+  grantIssued()
+  transcriptionPart()
+  transcriptionCanceled()
+  translationPart()
+  translationCanceled()
+  captionStored()
+  captionRefused()
+}
+class MessageGuard
+class GrantVault
+class EventOutbox {
+  record()
+}
+class EventPublisherService
+class UndeliveredOrders
+class DeadLetterReplay {
+  replay()
+}
+class CaptioningsService
+class CaptioningLedger
+
+OrderSubscriberService --> MessageGuard
+OrderSubscriberService --> CaptioningsService
+OrderSubscriberService --> InboundService
+InboundService --> CaptioningLedger
+InboundService --> GrantVault
+EventPublisherService --> UndeliveredOrders
+EventPublisherService ..> EventOutbox : envía lo que guardó
+
+legend
+  No dibujado: las clases de las otras vistas, y los miembros de las que aquí solo se nombran
+end legend
+@enduml

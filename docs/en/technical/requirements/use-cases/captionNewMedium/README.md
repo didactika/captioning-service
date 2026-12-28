@@ -2,11 +2,12 @@
 id: UC-001
 name: captionNewMedium
 title: Caption a new medium on its own
-actor: File manager
+actor: FileManager
 package: Automatic
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "{files}.file_available, {files}.file_created, {files}.file_imported"
 requirement: RF-001, RF-005
 includes: captionFile
 extends: 

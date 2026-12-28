@@ -20,9 +20,9 @@ Requirements: [README](../../../requirements/use-cases/followCaptioning/README.m
 | Class | Stereotype | Responsibility |
 | --- | --- | --- |
 | Captionings API | boundary | Reads one captioning or a page. |
-| Captioning reader | control | Applies visibility and pagination. |
+| CaptioningController | control | Applies visibility and pagination. |
 | Captioning views | control | Turns stored rows into what the API shows. |
-| Captioning, Track, Review entry | entity | The captioning, its tracks and what a review must check. |
+| Captioning, Track, ReviewEntry | entity | The captioning, its tracks and what a review must check. |
 
 ## Collaboration
 

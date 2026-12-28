@@ -33,7 +33,13 @@ Análisis: [README](../../../analysis/use-cases/reviewCaptioning/README.md)
 
 ## Secuencia
 
-![Secuencia](./sequence.svg)
+### La decisión
+
+![Secuencia: la decisión](./sequence.svg)
+
+### Retención de las pistas
+
+![Secuencia: retención de las pistas](./sequence-holding.svg)
 
 ## Contratos
 

@@ -1,0 +1,20 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 130
+autonumber
+
+participant "TranscriptReadyRunner\nTranslationReadyRunner" as RR
+participant "Captioning\nLedger" as L
+database "PostgreSQL" as D
+participant "EventOutbox" as O
+
+RR -> L : transcriptReady / trackReady(uuid, language, text, review)
+L -> D : review kept, track HELD instead of READY
+L -> L : settle(uuid)
+alt some tracks HELD, every other one ended
+  L -> D : NEEDS_REVIEW, waiting_on captioning.review,\ndeadline_at null, result parts deleted, grants emptied
+  L -> O : revoke_read_grant (bus) and captioning_review_required
+end
+
+@enduml

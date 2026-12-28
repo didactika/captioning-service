@@ -2,11 +2,12 @@
 id: UC-004
 name: captionFile
 title: Caption a file
-actor: File manager, Transcription service, Translation service
+actor: FileManager, TranscriptionService, TranslationService
 package: Captioning
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "CAPTIONING_START, MEDIA_PROVISION, TRANSCRIPTION_POLL, TRANSCRIPT_READY, TRANSLATION_POLL, TRANSLATION_READY, TRACK_PUBLICATION, {files}.read_grant_issued, {files}.read_grant_refused, {files}.attachment_read, {files}.attachment_read_refused, {files}.attachment_stored, {files}.attachment_refused, {files}.file_failed, {files}.file_expired, {transcription}.transcription_completed, {transcription}.transcription_failed, {transcription}.media_requested, {transcription}.transcription_started, {transcription}.transcription_canceled, {transcription}.language_detected, {translation}.translation_started, {translation}.translation_completed, {translation}.translation_failed, {translation}.translation_request_completed, {translation}.translation_canceled"
 requirement: RF-004, RF-005, RF-006, RF-010, RF-014
 includes: 
 extends: 
@@ -175,3 +176,5 @@ Once a captioning is stored, the `worker` coordinates the other three services. 
 Behaviour source of truth: [specification.puml](./specification.puml)
 
 ![Specification](./specification.svg)
+
+![Specification: translation, publication and review](./specification-publication.svg)

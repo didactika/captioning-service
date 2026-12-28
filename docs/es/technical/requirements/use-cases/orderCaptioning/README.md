@@ -2,11 +2,12 @@
 id: UC-003
 name: orderCaptioning
 title: Pedir un subtitulado por el bus
-actor: Ordering service
+actor: OrderingService
 package: Messaging
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "{namespace}.caption_file"
 requirement: RF-003, RF-009
 includes: captionFile
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Ordering service |
+| Actor | Servicio que ordena |
 | Actores secundarios | Ninguno al tomar la orden; los demás servicios durante [Subtitular un archivo](../captionFile/README.md) |
-| Paquete | Messaging |
+| Paquete | Mensajería |
 | Objetivo | Pedir un subtitulado con un mensaje y oír lo que pasa como eventos. |
 | Tipo | Principal, esencial |
 | Nivel | Objetivo de usuario |
 | Disparador | La orden `<namespace>.caption_file` en el exchange de tipo topic. |
 | Requisito | RF-003, RF-009 |
-| Entidades del dominio | Captioning, Message |
+| Entidades del dominio | Subtitulado, Mensaje |
 
 ## Contexto
 
@@ -69,7 +70,7 @@ El suscriptor aplica cada mensaje una vez y nunca llama a la red. El publicador 
 | --- | --- | --- |
 | 1 | Publica `caption_file`. | El suscriptor, enlazado con una clave de enrutamiento exacta, la toma. |
 | 2 |  | Comprueba la firma, según diga `EVENT_SIGNATURE_CHECK`, y abre los campos sellados. |
-| 3 |  | Lee la orden con tolerancia: un campo que esta versión no conoce se descarta. La anota en el inbox, para que una entrega repetida no haga nada. |
+| 3 |  | Lee la orden con tolerancia: un campo que esta versión no conoce se descarta. La anota en la bandeja de entrada, para que una entrega repetida no haga nada. |
 | 4 |  | Aplica las mismas comprobaciones que [Pedir un subtitulado](../requestCaptioning/README.md). Guarda el subtitulado en `waiting` con su `CAPTIONING_START` y `captioning_started`, en una transacción. |
 | 5 |  | Sigue con [Subtitular un archivo](../captionFile/README.md). |
 | 6 | Oye `captioning_started`, `caption_published` por pista y `captioning_completed`. | El publicador envía los eventos guardados por orden de creación, con su clave de enrutamiento, firmados si hay clave de firma. |
@@ -78,7 +79,7 @@ El suscriptor aplica cada mensaje una vez y nunca llama a la red. El publicador 
 
 | ID | Empieza en el paso | Condición | Comportamiento | Termina |
 | --- | --- | --- | --- | --- |
-| A1 | 3 | La orden ya se vio, o la retención borró su subtitulado. | No hace nada: lo detienen el inbox o la lápida del subtitulado. | Fin |
+| A1 | 3 | La orden ya se vio, o la retención borró su subtitulado. | No hace nada: lo detienen la bandeja de entrada o la lápida del subtitulado. | Fin |
 | A2 | 3 | Su `cancel_captioning` llegó antes. | La orden no crea trabajo; el subtitulado sigue cancelado. | Fin |
 | A3 | 6 | Algunas pistas quedan retenidas para revisión. | Oye `captioning_review_required`, y el final cuando un revisor decide ([Revisar un subtitulado](../reviewCaptioning/README.md)). | Fin |
 | A4 | 6 | Nadie escucha un evento. | Cuenta como publicado y no se vuelve a enviar. | Fin |
@@ -101,7 +102,7 @@ El suscriptor aplica cada mensaje una vez y nunca llama a la red. El publicador 
 | RN-003 | Un archivo nunca tiene dos subtitulados en curso. |
 | RN-004 | Como mucho `MAX_TARGETS` idiomas. |
 | RN-005 | Se conservan los subtítulos automáticos salvo con `force`. |
-| RN-015 | Cada mensaje recibido se aplica una vez por el inbox; cada mensaje enviado se escribe en el outbox en la transacción de su cambio. |
+| RN-015 | Cada mensaje recibido se aplica una vez por la bandeja de entrada; cada mensaje enviado se escribe en el outbox en la transacción de su cambio. |
 | RN-017 | Con la comprobación de firmas activa, se rechaza un mensaje sin firmar, alterado o ajeno. |
 
 ## Requisitos especiales

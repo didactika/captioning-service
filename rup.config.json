@@ -2,6 +2,10 @@
   "project": "captioning-service",
   "outDir": "docs/en/technical",
   "docLanguage": "en",
+  "languages": {
+    "en": "docs/en/technical",
+    "es": "docs/es/technical"
+  },
   "codeRoot": "src",
   "paths": {
     "domain": "domain",
@@ -58,5 +62,10 @@
     "persistence": "PostgreSQL with Prisma 7",
     "testing": "Vitest"
   },
-  "traceTag": "@rup"
+  "traceTag": "@rup",
+  "interface": "api, commands",
+  "writtenBy": {
+    "edition": "pro",
+    "version": "2.2.0"
+  }
 }

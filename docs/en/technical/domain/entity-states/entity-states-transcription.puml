@@ -1,0 +1,29 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+hide empty description
+top to bottom direction
+
+state "waiting" as Waiting
+state "transcription_requested" as TranscriptionRequested
+state "transcribing" as Transcribing
+state "transcribed" as Transcribed
+state "failed" as Failed
+
+[*] --> Waiting : stored, start queued
+[*] --> Failed : order refused
+Waiting --> Waiting : file pending_upload or processing\n(waiting_on file_manager.file),\nread grant or caption of a person awaited
+Waiting --> TranscriptionRequested : file available,\ntranscribe_media sent
+TranscriptionRequested --> Transcribing : transcription_started,\nor the poll sees it running
+TranscriptionRequested --> Waiting : address stopped working,\nrenewals left
+Transcribing --> Waiting : address stopped working,\nrenewals left
+Transcribing --> Transcribed : every part of the result kept
+Waiting --> Transcribed : caption of a person found
+Waiting --> Failed : file failed, expired or deleted,\nno audio, deadline passed twice
+TranscriptionRequested --> Failed : transcription rejected or failed,\nfile failed or expired, deadline
+Transcribing --> Failed : transcription failed,\nparts mismatch, deadline
+
+legend
+  Not drawn: translation, publication, review, cancellation and retries
+end legend
+@enduml

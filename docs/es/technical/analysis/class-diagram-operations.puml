@@ -1,0 +1,33 @@
+@startuml
+!theme plain
+hide empty members
+skinparam linetype polyline
+top to bottom direction
+
+class "API de operaciones" as opsApi <<boundary>>
+class "OperateServiceController" as ops <<control>>
+class "Job" as job <<entity>>
+class "Worker" as worker <<boundary>>
+class "Ejecutor de retención" as retention <<control>>
+class "Barrido de subtitulados" as sweeper <<control>>
+class "Registro de subtitulados" as ledger <<control>>
+class "Captioning" as captioning <<entity>>
+class "CreateKeysCommand" as keys <<boundary>>
+class "CreateKeysController" as factory <<control>>
+class "Credential" as key <<entity>>
+class "MessageKeys" as mkeys <<entity>>
+
+opsApi --> ops
+ops --> job
+worker --> retention
+worker --> sweeper
+sweeper --> ledger
+retention --> captioning
+keys --> factory
+factory --> key
+factory --> mkeys
+
+legend
+  No dibujado: las clases y relaciones de las otras vistas
+end legend
+@enduml

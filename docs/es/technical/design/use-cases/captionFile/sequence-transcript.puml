@@ -1,0 +1,25 @@
+@startuml
+!theme plain
+skinparam linetype polyline
+skinparam maxMessageSize 160
+autonumber
+
+participant "ServiceWorker" as W
+participant "Dispatcher" as DI
+participant "TranscriptReady\nRunner" as TR
+participant "Captioning\nLedger" as L
+participant "gestor de\narchivos" as FM
+participant "traducción" as TL
+database "PostgreSQL" as D
+
+W -> TR : TRANSCRIPT_READY
+TR -> D : une las partes página a página, comprueba la huella
+TR -> FM : el subtítulo que escribió una persona en el idioma del habla
+alt sin habla y sin ese subtítulo
+  TR -> L : completedWithoutSpeech(uuid)
+end
+TR -> DI : traduce los demás idiomas (enseguida)
+DI -> TL : translate_content, POST /v1/translations, o ambos
+TR -> L : transcribed(uuid)
+L -> D : pista original READY y TRACK_PUBLICATION,\no HELD con la revisión cuando la transcripción indicó tramos;\nTRANSLATION_REQUESTED con una pista PENDING por idioma,\no PUBLISHING cuando no hay nada que traducir
+@enduml

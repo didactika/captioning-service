@@ -9,9 +9,9 @@ sourceOfTruth: code
 
 | Elemento del modelo | Tipo | Ubicación en el código | Verificado |
 | --- | --- | --- | --- |
-| Captioning, Track, Result part | tablas | `src/database/prisma/schemas/captioning.prisma` | sí |
-| Job | tabla | `src/database/prisma/schemas/operations.prisma` (`process_queue`) | sí |
-| Message | tablas | `src/database/prisma/schemas/resilientmq.prisma` | sí |
+| Subtitulado, Pista, Parte del resultado | tablas | `src/database/prisma/schemas/captioning.prisma` | sí |
+| Trabajo | tabla | `src/database/prisma/schemas/operations.prisma` (`process_queue`) | sí |
+| Mensaje | tablas | `src/database/prisma/schemas/resilientmq.prisma` | sí |
 | Entrada y lectura de subtitulados | clase | `src/modules/captionings/captionings.service.ts` | sí |
 | Cambios de estado de un subtitulado | clase | `src/modules/captionings/captioning-ledger.ts` | sí |
 | Conjuntos de estados (con plazo, activos, finales; pistas abiertas, sin terminar, finales) | constantes | `src/modules/captionings/captioning-statuses.ts` | sí |

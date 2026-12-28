@@ -4,11 +4,11 @@ skinparam linetype polyline
 hide empty description
 
 state "followCaptioning" as followCaptioning {
-  state " " as Asked
-  state " " as Allowed
-  state " " as Shown
-  state " " as Listed
-  state " " as Refused
+  state "Asked" as Asked
+  state "Allowed" as Allowed
+  state "Shown" as Shown
+  state "Listed" as Listed
+  state "Refused" as Refused
 
   [*] --> Asked : Requester or Reviewer: GET /v1/captionings/{uuid},\n.../languages/{language}, .../content, or GET /v1/captionings
   Asked --> Refused : System answers 401, 403 or 429

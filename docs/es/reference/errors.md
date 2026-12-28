@@ -116,6 +116,7 @@ El mismo objeto está en el evento `captioning_failed`. `retryable` sigue una so
 | `review_rejected` | Una persona con `captionings:review` rechazó el subtitulado mientras esperaba una revisión, y no se había guardado ningún idioma; sus idiomas retenidos no se guardaron | No | Vuelva a pedirlo con un `request.uuid` nuevo cuando el medio esté corregido |
 | `captioning_retries_exhausted`, `captioning_internal_error` | Un trabajo de este servicio falló hasta agotar sus intentos, por ejemplo por un error de la base de datos | Sí, cuando se corrija la causa | Lea el registro del worker |
 | `captioning_timeout` | Un trabajo de este servicio no movió el subtitulado antes de su plazo (por ejemplo, el worker estuvo parado durante horas) | Sí | Revise el worker |
+| `captioning_no_track_stored` | No se guardó ni conservó ningún idioma y ninguno dice por qué | No | Lea el registro del worker |
 
 Cuando no se guardó ni se conservó ningún idioma, el subtitulado falla con el motivo de su idioma más fuerte: el del original cuando falló por sí mismo, si no la primera traducción fallida por idioma; el mensaje nombra el idioma.
 

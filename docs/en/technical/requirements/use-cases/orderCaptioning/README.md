@@ -2,11 +2,12 @@
 id: UC-003
 name: orderCaptioning
 title: Order a captioning on the bus
-actor: Ordering service
+actor: OrderingService
 package: Messaging
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "{namespace}.caption_file"
 requirement: RF-003, RF-009
 includes: captionFile
 extends: 

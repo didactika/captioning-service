@@ -2,11 +2,12 @@
 id: UC-006
 name: cancelCaptioning
 title: Cancelar un subtitulado
-actor: Requester, Ordering service, File manager
+actor: Requester, OrderingService, FileManager
 package: Captionings
 status: draft
 origin: code
 sourceOfTruth: code
+entryPoints: "DELETE /v1/captionings/:uuid, {namespace}.cancel_captioning, {files}.file_deleted, REMOTE_CANCELLATION"
 requirement: RF-008
 includes: 
 extends: 
@@ -22,15 +23,15 @@ extends:
 
 | Campo | Valor |
 | --- | --- |
-| Actor | Requester, Ordering service, File manager |
-| Actores secundarios | Transcription service, Translation service (se cancela su trabajo), File manager (se revocan sus permisos de lectura) |
-| Paquete | Captionings |
+| Actor | Solicitante, Servicio que ordena, Gestor de archivos |
+| Actores secundarios | Servicio de transcripción, Servicio de traducción (se cancela su trabajo), Gestor de archivos (se revocan sus permisos de lectura) |
+| Paquete | Subtitulados |
 | Objetivo | Detener un subtitulado y el trabajo que pidió a los demás servicios. |
 | Tipo | Principal, esencial |
 | Nivel | Objetivo de usuario |
 | Disparador | `DELETE /v1/captionings/{uuid}`, la orden `cancel_captioning` o el evento `file_deleted`. |
 | Requisito | RF-008 |
-| Entidades del dominio | Captioning, Track, Remote request, Read grant |
+| Entidades del dominio | Subtitulado, Pista, Petición remota, Permiso de lectura |
 
 ## Contexto
 
@@ -70,7 +71,7 @@ Un solicitante cancela por la API, un servicio con `cancel_captioning` y el gest
 
 | ID | Empieza en el paso | Condición | Comportamiento | Termina |
 | --- | --- | --- | --- | --- |
-| A1 | 1 | El servicio que ordena envía `cancel_captioning`. | La toma una vez por el inbox, encuentra el subtitulado por su `request.uuid` y lo cancela como en los pasos 2 y 3. | Paso 6 |
+| A1 | 1 | El servicio que ordena envía `cancel_captioning`. | La toma una vez por la bandeja de entrada, encuentra el subtitulado por su `request.uuid` y lo cancela como en los pasos 2 y 3. | Paso 6 |
 | A2 | 1 | `cancel_captioning` llega antes que su `caption_file`. | Guarda un marcador cancelado; la orden, cuando llega, no crea trabajo, y el marcador no se lista. | Fin |
 | A3 | 1 | El gestor de archivos anuncia `file_deleted`. | Cancela todos los subtitulados en curso del archivo, lo quita de su espejo y guarda una marca del borrado. | Paso 6 |
 | A4 | 2 | El subtitulado ya terminó. | Responde con el subtitulado tal como está; no cambia nada. | Fin |
@@ -93,7 +94,7 @@ Un solicitante cancela por la API, un servicio con `cancel_captioning` y el gest
 | --- | --- |
 | RN-013 | Un solicitante solo cancela sus propios subtitulados, tenga los permisos que tenga. |
 | RN-014 | Un subtitulado en curso, `needs_review` incluido, se cancela con sus pistas abiertas y retenidas y el trabajo remoto que pidió. Una cancelación que llega antes que su orden deja el subtitulado cancelado. Un subtitulado que ya terminó se queda como está. |
-| RN-015 | Cada mensaje se aplica una vez por el inbox, en cualquier orden. |
+| RN-015 | Cada mensaje se aplica una vez por la bandeja de entrada, en cualquier orden. |
 | RN-016 | Un trabajo que agota sus intentos lanza `notification_generated`. |
 
 ## Requisitos especiales

@@ -1,25 +1,26 @@
 @startuml
 !theme plain
 skinparam linetype polyline
+skinparam maxMessageSize 110
 autonumber
 
-actor "Requester" as R
-participant "CaptioningsController" as CC
-participant "CaptioningsService" as CS
-participant "CaptioningLedger" as L
+actor "Solicitante" as R
+participant "Captionings\nController" as CC
+participant "Captionings\nService" as CS
+participant "Captioning\nLedger" as L
 database "PostgreSQL" as D
-participant "RemoteCancellationRunner" as RC
-participant "transcription, translation" as O
+participant "RemoteCancellation\nRunner" as RC
+participant "transcripción,\ntraducción" as O
 
 R -> CC : DELETE /v1/captionings/{uuid}
 CC -> CS : cancel(requester, uuid)
 CS -> L : cancel(uuid)
-alt not ended (waiting to publishing, or needs_review)
-  L -> D : CANCELED, open and held languages CANCELED with their history,\ncaption_canceled each, grants revoked, captioning_canceled,\ncancel_transcription or cancel_translation (bus, also for retried languages),\nor REMOTE_CANCELLATION (API)
-else ended
-  L --> CS : as it is
+alt sin terminar (de waiting\na publishing, o needs_review)
+  L -> D : CANCELED, idiomas abiertos y retenidos CANCELED con su historial,\ncaption_canceled cada uno, permisos revocados, captioning_canceled,\ncancel_transcription o cancel_translation (bus, también por idiomas reintentados),\no REMOTE_CANCELLATION (API)
+else terminado
+  L --> CS : tal como está
 end
 CC --> R : 202
-RC -> O : DELETE the request it had asked for; 404 counts as canceled
+RC -> O : DELETE de la petición que había pedido; 404 cuenta como cancelada
 
 @enduml

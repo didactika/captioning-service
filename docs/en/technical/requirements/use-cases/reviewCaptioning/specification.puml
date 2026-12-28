@@ -4,14 +4,14 @@ skinparam linetype polyline
 hide empty description
 
 state "reviewCaptioning" as reviewCaptioning {
-  state " " as Held
-  state " " as Read
-  state " " as Asked
-  state " " as Publishing
-  state " " as Again
-  state " " as Rejected
-  state " " as Refused
-  state " " as Canceled
+  state "Tracks held" as Held
+  state "Review read" as Read
+  state "Decision sent" as Asked
+  state "Publishing" as Publishing
+  state "Transcribing again" as Again
+  state "Tracks rejected" as Rejected
+  state "Decision refused" as Refused
+  state "Canceled" as Canceled
 
   [*] --> Held : System holds the tracks, waits in needs_review\nand publishes captioning_review_required
   Held --> Read : Reviewer lists needs_review, reads the captioning\nand the held text (content, 404 content_not_kept);\nSystem shows the review and the held languages

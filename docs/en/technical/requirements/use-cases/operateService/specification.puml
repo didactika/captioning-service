@@ -4,13 +4,13 @@ skinparam linetype polyline
 hide empty description
 
 state "operateService" as operateService {
-  state " " as Watching
-  state " " as Figures
-  state " " as Unready
-  state " " as Refused
-  state " " as Housekeeping
-  state " " as Alerted
-  state " " as Replayed
+  state "Watching" as Watching
+  state "Figures answered" as Figures
+  state "Not ready" as Unready
+  state "Refused" as Refused
+  state "Housekeeping" as Housekeeping
+  state "Alert raised" as Alerted
+  state "Replayed" as Replayed
 
   [*] --> Watching : Operator or probe reads health and operations
   Watching --> Figures : System answers live, ready, the queue, the metrics\n(JSON or Prometheus) and the captionings in needs_review

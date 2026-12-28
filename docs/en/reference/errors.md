@@ -116,6 +116,7 @@ The same object is in the event `captioning_failed`. `retryable` follows one rul
 | `review_rejected` | A person with `captionings:review` rejected the captioning while it waited for a review, and no language had been stored; its held languages were not stored | No | Ask again with a new `request.uuid` when the medium is fixed |
 | `captioning_retries_exhausted`, `captioning_internal_error` | A job of this service failed until it ran out of attempts, such as a database error | Yes, once the cause is fixed | Read the log of the worker |
 | `captioning_timeout` | A job of this service did not move the captioning before its deadline (for example the worker was stopped for hours) | Yes | Check the worker |
+| `captioning_no_track_stored` | No language was stored or kept and none of them says why | No | Read the log of the worker |
 
 When no language was stored or kept, the captioning fails with the reason of its strongest language: the original's when it failed by itself, otherwise the first failed translation by language; the message names the language.
 

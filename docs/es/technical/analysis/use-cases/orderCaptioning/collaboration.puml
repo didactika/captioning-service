@@ -4,21 +4,21 @@ hide empty members
 skinparam linetype polyline
 top to bottom direction
 
-class "Ordering service" as svc <<actor>>
-class "Order consumer" as consumer <<boundary>>
-class "Message guard" as guard <<control>>
-class "Captioning intake" as intake <<control>>
-class "Event outbox" as outbox <<control>>
-class "Event relay" as relay <<boundary>>
+class "Servicio que ordena" as svc <<actor>>
+class "Consumidor de órdenes" as consumer <<boundary>>
+class "Guardián de mensajes" as guard <<control>>
+class "CaptioningController" as ctrl <<control>>
+class "Bandeja de salida de eventos" as outbox <<control>>
+class "Emisor de eventos" as relay <<boundary>>
 class "Captioning" as captioning <<entity>>
 class "Message" as message <<entity>>
 
-svc --> consumer : 1: caption_file
-consumer --> message : 2: inbox, applied once
-consumer --> guard : 3: signature
-consumer --> intake : 4: submitOrder(order)
-intake --> captioning : 5: stores it, or fails it
-intake --> outbox : 6: captioning_started or captioning_failed
-relay --> svc : 7: the events, later
+svc -down-> consumer : 1: caption_file
+consumer -down-> message : 2: applyOnce(message)
+consumer -down-> guard : 3: verify(message)
+consumer -down-> ctrl : 4: submitOrder(order)
+ctrl -down-> captioning : 5: create(captioning)
+ctrl -down-> outbox : 6: record(outcomeEvent)
+relay -up-> svc : 7: los eventos, después
 
 @enduml
